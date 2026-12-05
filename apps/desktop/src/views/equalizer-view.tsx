@@ -14,9 +14,9 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_19rem] gap-4">
         <div className="flex min-h-0 flex-col gap-4">
           <Panel
-            title="Frequency response"
+            title="АЧХ (Кривая частот)"
             bodyClassName="px-4 pb-2 pt-4"
-            actions={<span className="text-sm text-muted">Drag points to shape the curve</span>}
+            actions={<span className="text-sm text-muted">Тяните точки для изменения кривой</span>}
           >
             <ResponseGraph settings={eq.settings} enabled={eq.enabled} onBandChange={eq.setBand} className="h-60" />
           </Panel>

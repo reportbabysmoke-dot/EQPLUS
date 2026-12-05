@@ -137,3 +137,8 @@ export async function pushPreferences(prefs: BackendPreferences): Promise<void> 
   if (!isTauriRuntime()) return
   await invoke('set_preferences', { prefs })
 }
+
+export async function toggleTestSound(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  return invoke<boolean>('toggle_test_sound')
+}

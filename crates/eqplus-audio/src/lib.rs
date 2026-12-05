@@ -13,6 +13,7 @@ use unix_backend as platform;
 use eqplus_core::{
     AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, TelemetrySnapshot,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub fn backend_name() -> &'static str {
@@ -36,6 +37,7 @@ pub struct AudioEngine {
     selected_device: Arc<Mutex<String>>,
     mic_settings: Arc<Mutex<MicSettings>>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
+    test_sound_running: Arc<AtomicBool>,
 }
 
 impl AudioEngine {
@@ -48,6 +50,7 @@ impl AudioEngine {
         let selected_device = Arc::new(Mutex::new(initial_device_id));
         let mic_settings = Arc::new(Mutex::new(initial_mic));
         let telemetry = Arc::new(Mutex::new(TelemetrySnapshot::default()));
+        let test_sound_running = Arc::new(AtomicBool::new(false));
 
         platform::spawn_engine_thread(
             Arc::clone(&settings),
@@ -61,6 +64,7 @@ impl AudioEngine {
             selected_device,
             mic_settings,
             telemetry,
+            test_sound_running,
         }
     }
 
@@ -82,6 +86,23 @@ impl AudioEngine {
     pub fn update_mic_settings(&self, next: MicSettings) {
         if let Ok(mut guard) = self.mic_settings.lock() {
             *guard = next;
+        }
+    }
+
+    pub fn toggle_test_sound(&self) -> bool {
+        let currently = self.test_sound_running.load(Ordering::SeqCst);
+        if currently {
+            self.test_sound_running.store(false, Ordering::SeqCst);
+            false
+        } else {
+            self.test_sound_running.store(true, Ordering::SeqCst);
+            #[cfg(windows)]
+            platform::spawn_test_sound_thread(
+                Arc::clone(&self.settings),
+                Arc::clone(&self.selected_device),
+                Arc::clone(&self.test_sound_running),
+            );
+            true
         }
     }
 

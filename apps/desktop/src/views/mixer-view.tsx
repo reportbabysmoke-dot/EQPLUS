@@ -27,7 +27,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
 }
 
 const FALLBACK_CHANNELS: Channel[] = [
-  { id: 'system', name: 'System sounds', icon: Monitor, volume: 45, muted: false, activity: -26 },
+  { id: 'system', name: 'Системные звуки', icon: Monitor, volume: 45, muted: false, activity: -26 },
   { id: 'spotify', name: 'Spotify', icon: Music, volume: 80, muted: false, activity: -12 },
   { id: 'chrome', name: 'Chrome', icon: Globe, volume: 65, muted: false, activity: -20 },
   { id: 'discord', name: 'Discord', icon: MessageCircle, volume: 70, muted: false, activity: -22 },
@@ -48,7 +48,7 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
   const MuteIcon = channel.muted ? VolumeX : Volume2
 
   return (
-    <div className="glow-hover flex w-36 shrink-0 flex-col items-center gap-3 rounded-lg border border-line bg-panel p-4">
+    <div className="glow-hover flex w-40 shrink-0 flex-col items-center gap-3 rounded-lg border border-line bg-panel p-4">
       <div className="flex size-10 items-center justify-center rounded-md border border-line bg-raised">
         <Icon className="size-5 text-accent" aria-hidden="true" />
       </div>
@@ -62,7 +62,7 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
           max={100}
           step={1}
           defaultValue={100}
-          label={`${channel.name} volume`}
+          label={`Громкость ${channel.name}`}
           valueText={`${channel.volume}%`}
           onChange={(v) => onChange({ ...channel, volume: v })}
           disabled={channel.muted}
@@ -78,14 +78,14 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
         aria-pressed={channel.muted}
         onClick={() => onChange({ ...channel, muted: !channel.muted })}
         className={cn(
-          'flex h-8 w-full items-center justify-center gap-2 border font-pixel text-xs uppercase outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60',
+          'flex h-8 w-full items-center justify-center gap-1.5 border font-pixel text-xs uppercase outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60',
           channel.muted
             ? 'border-hot/60 bg-hot/15 text-hot'
             : 'btn-pixel border-accent/30 bg-raised text-muted hover:border-accent/60 hover:text-fg',
         )}
       >
         <MuteIcon className="size-4" aria-hidden="true" />
-        {channel.muted ? 'Muted' : 'Mute'}
+        {channel.muted ? 'Без звука' : 'Заглушить'}
       </button>
     </div>
   )
@@ -134,8 +134,8 @@ export function MixerView() {
   return (
     <div className="flex h-full min-h-[620px] flex-col gap-4 p-5">
       <PageHeader
-        title="Mixer"
-        description="Live Windows per-application volume mixer"
+        title="Микшер"
+        description="Громкость каждого приложения Windows в реальном времени"
         actions={
           <button
             type="button"
@@ -143,13 +143,13 @@ export function MixerView() {
             className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
           >
             <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
-            Refresh
+            Обновить
           </button>
         }
       />
       {channels.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-panel p-8 text-sm text-muted">
-          No active Windows audio sessions yet — play audio in Chrome, Spotify, Discord, or a game and it will appear here.
+          Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto">

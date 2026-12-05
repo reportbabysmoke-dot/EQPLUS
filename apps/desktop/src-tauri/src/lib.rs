@@ -112,6 +112,11 @@ fn set_preferences(app: State<'_, AppState>, prefs: AppPreferences) {
     }
 }
 
+#[tauri::command]
+fn toggle_test_sound(app: State<'_, AppState>) -> bool {
+    app.engine.toggle_test_sound()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let persisted = load_persisted_state();
@@ -137,6 +142,7 @@ pub fn run() {
             get_telemetry,
             set_mic_settings,
             set_preferences,
+            toggle_test_sound,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

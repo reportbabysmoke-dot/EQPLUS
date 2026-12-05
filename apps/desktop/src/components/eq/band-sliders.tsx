@@ -15,10 +15,10 @@ const SCALE = [12, 6, 0, -6, -12]
 export function BandSliders({ bands, enabled, onChange, className }: BandSlidersProps) {
   return (
     <Panel
-      title="10-band graphic EQ"
+      title="10-полосный эквалайзер"
       className={className}
       bodyClassName="flex px-4 pb-3 pt-3"
-      actions={<span className="text-sm text-muted">Double-click a fader to reset</span>}
+      actions={<span className="text-sm text-muted">Двойной клик по ползунку — сброс</span>}
     >
       <div className="flex w-9 shrink-0 flex-col" aria-hidden="true">
         <div className="h-7" />
@@ -41,7 +41,7 @@ export function BandSliders({ bands, enabled, onChange, className }: BandSliders
       <div className="grid flex-1 grid-cols-10">
         {BAND_FREQS.map((freq, i) => {
           const value = bands[i]
-          const label = `${formatFreq(freq)} Hz`
+          const label = `${formatFreq(freq)} Гц`
           return (
             <div key={freq} className="flex min-h-0 flex-col items-center">
               <span
@@ -59,8 +59,8 @@ export function BandSliders({ bands, enabled, onChange, className }: BandSliders
                 step={0.5}
                 bipolar
                 disabled={!enabled}
-                label={`${label} band gain`}
-                valueText={`${formatDb(value)} dB`}
+                label={`Усиление ${label}`}
+                valueText={`${formatDb(value)} дБ`}
                 onChange={(v) => onChange(i, v)}
                 className="min-h-0 flex-1"
               />

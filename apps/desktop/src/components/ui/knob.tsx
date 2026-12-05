@@ -82,7 +82,7 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
-        aria-valuetext={`${formatDb(value)} dB`}
+        aria-valuetext={`${formatDb(value)} дБ`}
         aria-disabled={disabled || undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -123,7 +123,7 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         </svg>
       </div>
       <span className={cn('font-pixel text-sm', value === 0 ? 'text-muted' : 'text-accent-soft')}>
-        {formatDb(value)} dB
+        {formatDb(value)} дБ
       </span>
     </div>
   )

@@ -19,19 +19,19 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const device = eq.inputDevices.find((d) => d.id === mic.deviceId) ?? eq.inputDevices[0]
 
   const toggles = [
-    { key: 'noiseSuppression', label: 'Noise suppression', detail: 'Removes fans, keyboard and room hum' },
-    { key: 'echoCancellation', label: 'Echo cancellation', detail: 'For calls without headphones' },
-    { key: 'listenToDevice', label: 'Listen to this device', detail: 'Route input to the current output' },
+    { key: 'noiseSuppression', label: 'Шумоподавление', detail: 'Убирает шум вентиляторов, клавиатуры и фона комнаты' },
+    { key: 'echoCancellation', label: 'Подавление эха', detail: 'Для звонков и игр без наушников' },
+    { key: 'listenToDevice', label: 'Прослушивать микрофон', detail: 'Направлять сигнал микрофона на выбранный выход' },
   ] as const
 
   return (
     <div className="flex h-full min-h-[560px] flex-col gap-4 p-5">
       <PageHeader
-        title="Microphone"
-        description={`Input processing · ${device?.format ?? '48 kHz · 24-bit'}`}
+        title="Микрофон"
+        description={`Обработка входа · ${device?.format ?? '48 кГц · 24-бит'}`}
         actions={
           <SelectField
-            label="Input device"
+            label="Устройство ввода"
             value={device?.id ?? ''}
             onChange={(deviceId) => eq.setMic({ ...mic, deviceId })}
             options={eq.inputDevices.map((d) => ({ value: d.id, label: d.name }))}
@@ -42,9 +42,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       />
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_14rem] gap-4">
         <div className="flex flex-col gap-4">
-          <Panel title="Input stage" bodyClassName="flex gap-10 px-6 py-5">
+          <Panel title="Входной каскад" bodyClassName="flex gap-10 px-6 py-5">
             <Knob
-              label="Input gain"
+              label="Усиление входа"
               value={mic.inputGainDb}
               min={-12}
               max={24}
@@ -52,7 +52,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
             />
             <Knob
-              label="Gate threshold"
+              label="Порог гейта"
               value={mic.gateThresholdDb}
               min={-24}
               max={0}
@@ -60,7 +60,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
             />
           </Panel>
-          <Panel title="Processing" bodyClassName="flex flex-col">
+          <Panel title="Обработка" bodyClassName="flex flex-col">
             {toggles.map((t) => (
               <div key={t.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
                 <div className="flex flex-col">
@@ -76,7 +76,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             ))}
           </Panel>
         </div>
-        <Panel title="Input level" bodyClassName="flex justify-center gap-3 py-5">
+        <Panel title="Уровень входа" bodyClassName="flex justify-center gap-3 py-5">
           <LevelMeter label="L" level={left} peak={left} />
           <LevelMeter label="R" level={right} peak={right} />
         </Panel>

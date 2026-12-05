@@ -16,15 +16,15 @@ export type QuickKey = 'bass' | 'clarity' | 'treble'
 export type Preset = EqSettings & { id: string; name: string }
 
 export const PRESETS: Preset[] = [
-  { id: 'flat', name: 'Flat', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
-  { id: 'studio', name: 'Studio Warmth', bands: [2.5, 2, 1, 0, -0.5, 0, 0.5, 1, 1.5, 1], bass: 1, clarity: 0.5, treble: 0 },
-  { id: 'bass', name: 'Bass Boost', bands: [7, 6, 4.5, 2, 0, 0, 0, 0, 0, 0], bass: 2, clarity: 0, treble: 0 },
-  { id: 'vocal', name: 'Vocal Presence', bands: [-2, -1.5, -1, 0.5, 2, 3.5, 4, 3, 1.5, 0], bass: 0, clarity: 1.5, treble: 0 },
-  { id: 'rock', name: 'Rock', bands: [4.5, 3.5, 2, 0, -1.5, -1, 1.5, 3, 4, 4.5], bass: 0, clarity: 0, treble: 1 },
-  { id: 'electronic', name: 'Electronic', bands: [6, 5, 2, 0, -2, 0, 1, 2.5, 4.5, 5], bass: 1, clarity: 0, treble: 1 },
-  { id: 'acoustic', name: 'Acoustic', bands: [2, 2, 1.5, 1, 1, 0.5, 1.5, 2.5, 2, 1.5], bass: 0, clarity: 1, treble: 0 },
-  { id: 'podcast', name: 'Podcast & Speech', bands: [-6, -4, -1, 1, 2.5, 3, 3, 2, 0, -2], bass: -1, clarity: 2, treble: 0 },
-  { id: 'night', name: 'Night Listening', bands: [5, 4, 2, 0, 0, 0, 0, 1.5, 3, 4], bass: 0, clarity: 0, treble: -1 },
+  { id: 'flat', name: 'Ровный', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
+  { id: 'studio', name: 'Студийное тепло', bands: [2.5, 2, 1, 0, -0.5, 0, 0.5, 1, 1.5, 1], bass: 1, clarity: 0.5, treble: 0 },
+  { id: 'bass', name: 'Усиление баса', bands: [7, 6, 4.5, 2, 0, 0, 0, 0, 0, 0], bass: 4, clarity: 0, treble: 0 },
+  { id: 'vocal', name: 'Чистый вокал', bands: [-2, -1.5, -1, 0.5, 2, 3.5, 4, 3, 1.5, 0], bass: 0, clarity: 1.5, treble: 0 },
+  { id: 'rock', name: 'Рок', bands: [4.5, 3.5, 2, 0, -1.5, -1, 1.5, 3, 4, 4.5], bass: 0, clarity: 0, treble: 1 },
+  { id: 'electronic', name: 'Электроника', bands: [6, 5, 2, 0, -2, 0, 1, 2.5, 4.5, 5], bass: 2, clarity: 0, treble: 1 },
+  { id: 'acoustic', name: 'Акустика', bands: [2, 2, 1.5, 1, 1, 0.5, 1.5, 2.5, 2, 1.5], bass: 0, clarity: 1, treble: 0 },
+  { id: 'podcast', name: 'Подкаст и речь', bands: [-6, -4, -1, 1, 2.5, 3, 3, 2, 0, -2], bass: -1, clarity: 2, treble: 0 },
+  { id: 'night', name: 'Ночной режим', bands: [5, 4, 2, 0, 0, 0, 0, 1.5, 3, 4], bass: 0, clarity: 0, treble: -1 },
 ]
 
 export function settingsFromPreset(preset: Preset): EqSettings {

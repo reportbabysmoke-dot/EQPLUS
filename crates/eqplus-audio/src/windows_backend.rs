@@ -5,14 +5,16 @@ use eqplus_core::{
 };
 use eqplus_dsp::{linear_to_dbfs, EqDspProcessor, SpectrumAnalyzerDsp};
 use std::collections::HashMap;
+use std::f32::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::{PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eRender, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
+    eCapture, eConsole, eMultimedia, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
     IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
@@ -37,6 +39,17 @@ impl ComGuard {
         }
         Self
     }
+}
+
+unsafe fn default_render_device(enumerator: &IMMDeviceEnumerator) -> Option<IMMDevice> {
+    enumerator
+        .GetDefaultAudioEndpoint(windows::Win32::Media::Audio::eRender, eMultimedia)
+        .ok()
+        .or_else(|| {
+            enumerator
+                .GetDefaultAudioEndpoint(windows::Win32::Media::Audio::eRender, eConsole)
+                .ok()
+        })
 }
 
 unsafe fn device_id_string(device: &IMMDevice) -> String {
@@ -110,7 +123,7 @@ fn split_friendly_name(friendly: &str, desc: &str) -> (String, String) {
         }
     }
     let name = if friendly.is_empty() {
-        "Audio Device".to_string()
+        "Аудиоустройство".to_string()
     } else {
         friendly.to_string()
     };
@@ -141,11 +154,11 @@ unsafe fn query_device_format(device: &IMMDevice) -> (u32, u16, u16) {
 
 fn format_spec_label(sr: u32, bits: u16) -> String {
     let khz = if sr % 1000 == 0 {
-        format!("{} kHz", sr / 1000)
+        format!("{} кГц", sr / 1000)
     } else {
-        format!("{:.1} kHz", sr as f32 / 1000.0)
+        format!("{:.1} кГц", sr as f32 / 1000.0)
     };
-    format!("{} · {}-bit", khz, bits)
+    format!("{} · {}-бит", khz, bits)
 }
 
 pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
@@ -157,13 +170,13 @@ pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
             return Vec::new();
         };
 
-        let default_id = enumerator
-            .GetDefaultAudioEndpoint(eRender, eConsole)
-            .ok()
+        let default_id = default_render_device(&enumerator)
             .map(|d| device_id_string(&d))
             .unwrap_or_default();
 
-        let Ok(collection) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
+        let Ok(collection) = enumerator
+            .EnumAudioEndpoints(windows::Win32::Media::Audio::eRender, DEVICE_STATE_ACTIVE)
+        else {
             return Vec::new();
         };
         let count = collection.GetCount().unwrap_or(0);
@@ -192,7 +205,6 @@ pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
             });
         }
 
-        // Put default device first for clean UX.
         out.sort_by_key(|d| !d.is_default);
         out
     }
@@ -208,7 +220,8 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
         };
 
         let default_id = enumerator
-            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
             .ok()
             .map(|d| device_id_string(&d))
             .unwrap_or_default();
@@ -231,7 +244,7 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
                 is_default: id == default_id,
                 id,
                 name: if friendly.is_empty() {
-                    "Microphone".to_string()
+                    "Микрофон".to_string()
                 } else {
                     friendly
                 },
@@ -246,7 +259,7 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
 
 unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
     if pid == 0 {
-        return Some("System sounds".to_string());
+        return Some("Системные звуки".to_string());
     }
     let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
     let mut buf = [0u16; 260];
@@ -278,13 +291,14 @@ unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
 
 fn icon_hint_for_app(name: &str) -> String {
     let lower = name.to_lowercase();
-    if lower.contains("system") {
+    if lower.contains("system") || lower.contains("систем") {
         "system".into()
     } else if lower.contains("spotify")
         || lower.contains("music")
         || lower.contains("aimp")
         || lower.contains("foobar")
         || lower.contains("vlc")
+        || lower.contains("yandexmusic")
     {
         "music".into()
     } else if lower.contains("chrome")
@@ -293,6 +307,7 @@ fn icon_hint_for_app(name: &str) -> String {
         || lower.contains("opera")
         || lower.contains("brave")
         || lower.contains("yandex")
+        || lower.contains("browser")
     {
         "browser".into()
     } else if lower.contains("discord")
@@ -317,7 +332,7 @@ unsafe fn resolve_render_device(
             return Some(dev);
         }
     }
-    enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()
+    default_render_device(enumerator)
 }
 
 pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
@@ -339,7 +354,6 @@ pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
         };
         let count = session_enum.GetCount().unwrap_or(0);
 
-        // Merge duplicate sessions by PID so an app like Chrome appears once cleanly.
         let mut by_key: HashMap<String, MixerChannelInfo> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
 
@@ -350,7 +364,8 @@ pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
             };
-            let is_system = ctrl2.IsSystemSoundsSession().is_ok();
+            // IMPORTANT: IsSystemSoundsSession() returns S_OK (0) when true and S_FALSE (1) when false!
+            let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
             let pid = if is_system {
                 0
             } else {
@@ -358,12 +373,11 @@ pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
             };
 
             let display_name = if is_system {
-                "System sounds".to_string()
+                "Системные звуки".to_string()
             } else {
-                process_name_for_pid(pid).unwrap_or_else(|| format!("App #{pid}"))
+                process_name_for_pid(pid).unwrap_or_else(|| format!("Приложение #{pid}"))
             };
 
-            // Skip EQPLUS itself from the mixer strip.
             if display_name.to_lowercase().contains("eqplus") {
                 continue;
             }
@@ -429,7 +443,7 @@ pub fn set_mixer_channel(
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let device = resolve_render_device(&enumerator, device_id)
-            .ok_or_else(|| "No active render device".to_string())?;
+            .ok_or_else(|| "Нет активного устройства вывода".to_string())?;
         let manager = device
             .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
             .map_err(|e| e.to_string())?;
@@ -450,15 +464,15 @@ pub fn set_mixer_channel(
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
             };
-            let is_system = ctrl2.IsSystemSoundsSession().is_ok();
+            let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
             let pid = if is_system {
                 0
             } else {
                 ctrl2.GetProcessId().unwrap_or(0)
             };
 
-            let matched = (target_is_system && is_system)
-                || (!is_system && target_pid == Some(pid));
+            let matched =
+                (target_is_system && is_system) || (!is_system && target_pid == Some(pid));
 
             if matched {
                 if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
@@ -471,13 +485,18 @@ pub fn set_mixer_channel(
     }
 }
 
-unsafe fn is_ieee_float(fmt: &WAVEFORMATEX) -> bool {
+/// Inspects the ORIGINAL heap pointer from `GetMixFormat()` (never a truncated stack copy!).
+unsafe fn is_ieee_float_ptr(fmt_ptr: *const WAVEFORMATEX) -> bool {
+    if fmt_ptr.is_null() {
+        return false;
+    }
+    let fmt = &*fmt_ptr;
     if fmt.wFormatTag == WAVE_FORMAT_IEEE_FLOAT {
         return true;
     }
     if fmt.wFormatTag == WAVE_FORMAT_EXTENSIBLE as u16 && fmt.cbSize >= 22 {
-        let ext = &*(fmt as *const WAVEFORMATEX as *const WAVEFORMATEXTENSIBLE);
-        let sub = ext.SubFormat;
+        let ext = &*(fmt_ptr as *const WAVEFORMATEXTENSIBLE);
+        let sub = std::ptr::addr_of!(ext.SubFormat).read_unaligned();
         return sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
     }
     false
@@ -522,6 +541,38 @@ unsafe fn decode_to_stereo_f32(
             };
             out[f * 2] = l;
             out[f * 2 + 1] = r;
+        }
+    } else if !is_float && bits == 32 {
+        let slice = std::slice::from_raw_parts(data as *const i32, frames * channels);
+        for f in 0..frames {
+            let l = slice[f * channels] as f32 / 2_147_483_648.0;
+            let r = if channels > 1 {
+                slice[f * channels + 1] as f32 / 2_147_483_648.0
+            } else {
+                l
+            };
+            out[f * 2] = l;
+            out[f * 2 + 1] = r;
+        }
+    } else if !is_float && bits == 24 {
+        let bytes = std::slice::from_raw_parts(data, frames * channels * 3);
+        for f in 0..frames {
+            let base_l = (f * channels) * 3;
+            let s_l = ((bytes[base_l] as i32)
+                | ((bytes[base_l + 1] as i32) << 8)
+                | ((bytes[base_l + 2] as i8 as i32) << 16)) as f32
+                / 8_388_608.0;
+            let s_r = if channels > 1 {
+                let base_r = (f * channels + 1) * 3;
+                ((bytes[base_r] as i32)
+                    | ((bytes[base_r + 1] as i32) << 8)
+                    | ((bytes[base_r + 2] as i8 as i32) << 16)) as f32
+                    / 8_388_608.0
+            } else {
+                s_l
+            };
+            out[f * 2] = s_l;
+            out[f * 2 + 1] = s_r;
         }
     }
 }
@@ -568,9 +619,13 @@ unsafe fn read_mic_peak_db(enumerator: &IMMDeviceEnumerator, mic_id: &str, gain_
         enumerator
             .GetDevice(PCWSTR(wide.as_ptr()))
             .ok()
+            .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok())
             .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
     } else {
-        enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok()
+        enumerator
+            .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
+            .ok()
     };
 
     let Some(dev) = device else {
@@ -583,6 +638,127 @@ unsafe fn read_mic_peak_db(enumerator: &IMMDeviceEnumerator, mic_id: &str, gain_
         .unwrap_or(0.0);
     let linear = peak * 10.0_f32.powf(gain_db / 20.0);
     linear_to_dbfs(linear, -60.0)
+}
+
+/// Built-in musical DSP test loop (deep bass + warm synth chord + hi-hat pulse)
+/// processed LIVE through `EqDspProcessor` so the user can hear Bass Boost, EQ bands, and >100% Gain immediately!
+pub fn spawn_test_sound_thread(
+    settings: Arc<Mutex<EqSettings>>,
+    selected_device: Arc<Mutex<String>>,
+    running: Arc<AtomicBool>,
+) {
+    std::thread::Builder::new()
+        .name("eqplus-dsp-test-synth".into())
+        .spawn(move || {
+            let _com = ComGuard::init();
+            let _ = run_test_sound_loop(&settings, &selected_device, &running);
+            running.store(false, Ordering::SeqCst);
+        })
+        .ok();
+}
+
+fn run_test_sound_loop(
+    settings: &Arc<Mutex<EqSettings>>,
+    selected_device: &Arc<Mutex<String>>,
+    running: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let target_id = selected_device
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        let device = resolve_render_device(&enumerator, Some(&target_id))
+            .ok_or_else(|| "Нет устройства вывода".to_string())?;
+
+        let client: IAudioClient = device
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let fmt_ptr = client.GetMixFormat().map_err(|e| e.to_string())?;
+        if fmt_ptr.is_null() {
+            return Err("Null mix format".into());
+        }
+
+        let sample_rate = (*fmt_ptr).nSamplesPerSec;
+        let channels = (*fmt_ptr).nChannels as usize;
+        let bits = (*fmt_ptr).wBitsPerSample;
+        let is_float = is_ieee_float_ptr(fmt_ptr);
+
+        let init_res = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 250_000, 0, fmt_ptr, None);
+        CoTaskMemFree(Some(fmt_ptr as _));
+        init_res.map_err(|e| e.to_string())?;
+
+        let buf_frames = client.GetBufferSize().map_err(|e| e.to_string())?;
+        let render: IAudioRenderClient = client.GetService().map_err(|e| e.to_string())?;
+        client.Start().map_err(|e| e.to_string())?;
+
+        let mut last_settings = settings.lock().map(|s| s.clone()).unwrap_or_default();
+        let mut dsp = EqDspProcessor::new(sample_rate as f32, &last_settings);
+        let mut stereo_buf = Vec::<f32>::with_capacity(buf_frames as usize * 2);
+
+        let mut sample_idx: u64 = 0;
+        let sr = sample_rate as f32;
+        let mut rng: u32 = 0x1234_5678;
+
+        while running.load(Ordering::SeqCst) {
+            if let Ok(curr) = settings.lock() {
+                if *curr != last_settings {
+                    last_settings = curr.clone();
+                    dsp.update_settings(&last_settings);
+                }
+            }
+
+            let padding = client.GetCurrentPadding().unwrap_or(buf_frames);
+            let avail = buf_frames.saturating_sub(padding) as usize;
+            if avail > 0 {
+                stereo_buf.clear();
+                stereo_buf.resize(avail * 2, 0.0);
+
+                for f in 0..avail {
+                    let t = sample_idx as f32 / sr;
+                    sample_idx += 1;
+
+                    // 120 BPM beat phase (0.5 sec per beat)
+                    let beat_pos = (t * 2.0) % 1.0;
+                    // Punchy sub-bass kick (60 Hz dropping smoothly)
+                    let kick_env = (-beat_pos * 10.0).exp();
+                    let kick = (2.0 * PI * (58.0 + 42.0 * (-beat_pos * 24.0).exp()) * t).sin()
+                        * kick_env
+                        * 0.30;
+
+                    // Warm stereo synth pad chord (C3, G3, B3, E4)
+                    let chord_l = 0.08 * (2.0 * PI * 130.81 * t).sin()
+                        + 0.06 * (2.0 * PI * 196.0 * t).sin()
+                        + 0.05 * (2.0 * PI * 329.63 * t).sin();
+                    let chord_r = 0.08 * (2.0 * PI * 130.81 * t).sin()
+                        + 0.06 * (2.0 * PI * 246.94 * t).sin()
+                        + 0.05 * (2.0 * PI * 392.0 * t).sin();
+
+                    // Crisp off-beat hi-hat noise for testing Treble/Clarity
+                    rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let noise = ((rng >> 16) as f32 / 32768.0) - 1.0;
+                    let hat_pos = ((t * 4.0) + 0.5) % 1.0;
+                    let hat = noise * (-hat_pos * 35.0).exp() * 0.07;
+
+                    stereo_buf[f * 2] = kick + chord_l + hat;
+                    stereo_buf[f * 2 + 1] = kick + chord_r + hat;
+                }
+
+                dsp.process_interleaved_stereo(&mut stereo_buf);
+
+                if let Ok(dst) = render.GetBuffer(avail as u32) {
+                    encode_from_stereo_f32(&stereo_buf, dst, avail, channels, bits, is_float);
+                    let _ = render.ReleaseBuffer(avail as u32, 0);
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(8));
+        }
+
+        let _ = client.Stop();
+        Ok(())
+    }
 }
 
 /// Spawns the low-overhead WASAPI real-time audio telemetry & DSP router thread.
@@ -602,7 +778,7 @@ pub fn spawn_engine_thread(
                 {
                     if let Ok(mut t) = telemetry.lock() {
                         t.live_audio_active = false;
-                        t.engine_mode = "Reconnecting audio...".into();
+                        t.engine_mode = "Переподключение аудио...".into();
                     }
                     std::thread::sleep(Duration::from_millis(800));
                 }
@@ -621,16 +797,15 @@ fn run_wasapi_session(
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
 
-        // Always capture loopback from the Windows default output endpoint.
-        let default_device = enumerator
-            .GetDefaultAudioEndpoint(eRender, eConsole)
-            .map_err(|e| e.to_string())?;
+        let default_device =
+            default_render_device(&enumerator).ok_or_else(|| "Нет устройства вывода".to_string())?;
         let default_id = device_id_string(&default_device);
         let target_id = selected_device
             .lock()
             .map(|s| s.clone())
             .unwrap_or_default();
 
+        // Capture loopback from default Windows output endpoint (eMultimedia).
         let cap_client: IAudioClient = default_device
             .Activate(CLSCTX_ALL, None)
             .map_err(|e| e.to_string())?;
@@ -639,13 +814,11 @@ fn run_wasapi_session(
             return Err("Null WASAPI mix format".into());
         }
 
-        let fmt = *fmt_ptr;
-        let sample_rate = fmt.nSamplesPerSec;
-        let channels = fmt.nChannels as usize;
-        let bits = fmt.wBitsPerSample;
-        let is_float = is_ieee_float(&fmt);
+        let sample_rate = (*fmt_ptr).nSamplesPerSec;
+        let channels = (*fmt_ptr).nChannels as usize;
+        let bits = (*fmt_ptr).wBitsPerSample;
+        let is_float = is_ieee_float_ptr(fmt_ptr);
 
-        // 20ms shared-mode loopback buffer
         let init_res = cap_client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_LOOPBACK,
@@ -657,13 +830,9 @@ fn run_wasapi_session(
         CoTaskMemFree(Some(fmt_ptr as _));
         init_res.map_err(|e| e.to_string())?;
 
-        let capture: IAudioCaptureClient = cap_client
-            .GetService()
-            .map_err(|e| e.to_string())?;
+        let capture: IAudioCaptureClient = cap_client.GetService().map_err(|e| e.to_string())?;
 
-        // Optional Tier-2 Cross-Device DSP Router:
-        // If user selected a DIFFERENT output device than Windows default (e.g. Windows -> VB-Cable,
-        // EQPLUS -> Real Headphones), open a render stream to output live Rust-DSP-processed audio!
+        // Tier-2 Cross-Device DSP Router (e.g. Windows -> VB-Cable, EQPLUS -> Headphones/Speakers).
         let mut render_stream: Option<(IAudioClient, IAudioRenderClient, u32, usize, u16, bool)> =
             None;
         let routing_cross_device = !target_id.is_empty() && target_id != default_id;
@@ -672,12 +841,10 @@ fn run_wasapi_session(
                 if let Ok(r_client) = target_dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
                     if let Ok(r_fmt_ptr) = r_client.GetMixFormat() {
                         if !r_fmt_ptr.is_null() {
-                            let r_fmt = *r_fmt_ptr;
-                            let r_sr = r_fmt.nSamplesPerSec;
-                            let r_ch = r_fmt.nChannels as usize;
-                            let r_bits = r_fmt.wBitsPerSample;
-                            let r_float = is_ieee_float(&r_fmt);
-                            // Only direct-route when sample rates match cleanly.
+                            let r_sr = (*r_fmt_ptr).nSamplesPerSec;
+                            let r_ch = (*r_fmt_ptr).nChannels as usize;
+                            let r_bits = (*r_fmt_ptr).wBitsPerSample;
+                            let r_float = is_ieee_float_ptr(r_fmt_ptr);
                             if r_sr == sample_rate
                                 && r_client
                                     .Initialize(
@@ -727,17 +894,16 @@ fn run_wasapi_session(
         let mut last_clip_at: Option<Instant> = None;
 
         let engine_mode = if render_stream.is_some() {
-            "WASAPI DSP Router".to_string()
+            "WASAPI DSP-роутер".to_string()
         } else if apo_active {
-            "APO Live + WASAPI".to_string()
+            "APO Системный EQ".to_string()
         } else {
-            "WASAPI Live Monitor".to_string()
+            "WASAPI Монитор".to_string()
         };
 
         loop {
             let loop_start = Instant::now();
 
-            // Check if settings changed
             if let Ok(curr) = settings.lock() {
                 if *curr != last_settings {
                     last_settings = curr.clone();
@@ -746,16 +912,13 @@ fn run_wasapi_session(
                 }
             }
 
-            // Periodically check if selected device or Windows default changed
             if last_device_check.elapsed() > Duration::from_secs(1) {
                 last_device_check = Instant::now();
                 let current_target = selected_device
                     .lock()
                     .map(|s| s.clone())
                     .unwrap_or_default();
-                let current_default = enumerator
-                    .GetDefaultAudioEndpoint(eRender, eConsole)
-                    .ok()
+                let current_default = default_render_device(&enumerator)
                     .map(|d| device_id_string(&d))
                     .unwrap_or_default();
                 if current_target != target_id || current_default != default_id {
@@ -797,8 +960,6 @@ fn run_wasapi_session(
 
                 if num_frames > 0 {
                     got_frames = true;
-                    // If Equalizer APO is already applying EQ on Windows, loopback is already post-EQ!
-                    // Otherwise run our Rust EqDspProcessor so meters, spectrum, and cross-device router are post-EQ.
                     let (pl, pr, clipped) = if apo_active && render_stream.is_none() {
                         let mut pl = 0.0_f32;
                         let mut pr = 0.0_f32;
@@ -822,7 +983,7 @@ fn run_wasapi_session(
                     {
                         if let Ok(padding) = r_client.GetCurrentPadding() {
                             let avail = buf_frames.saturating_sub(padding);
-                            let to_write = (num_frames).min(avail);
+                            let to_write = num_frames.min(avail);
                             if to_write > 0 {
                                 if let Ok(dst_ptr) = r_render.GetBuffer(to_write) {
                                     encode_from_stereo_f32(
@@ -881,7 +1042,6 @@ fn run_wasapi_session(
 
             let work_us = loop_start.elapsed().as_micros() as f32;
 
-            // Update telemetry ~30 times per second (low overhead)
             if last_telemetry_push.elapsed() >= Duration::from_millis(33) {
                 last_telemetry_push = now;
                 let spectrum = fft.compute_bands_db();

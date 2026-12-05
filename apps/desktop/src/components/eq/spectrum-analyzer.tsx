@@ -124,16 +124,16 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
 
   return (
     <Panel
-      title="Spectrum"
+      title="Спектр"
       className={className}
       bodyClassName="flex flex-col gap-1.5 px-4 pb-3 pt-3"
-      actions={<span className="font-mono text-xs text-muted">{enabled ? 'Post-EQ' : 'Pre-EQ'}</span>}
+      actions={<span className="font-mono text-xs text-muted">{enabled ? 'После EQ' : 'До EQ'}</span>}
     >
       <canvas
         ref={canvasRef}
         className="min-h-0 w-full flex-1 rounded border border-line bg-base"
         role="img"
-        aria-label="Live spectrum analyzer"
+        aria-label="Анализатор спектра в реальном времени"
       />
       <div className="flex justify-between font-mono text-xs text-muted" aria-hidden="true">
         {LABELS.map((l) => (

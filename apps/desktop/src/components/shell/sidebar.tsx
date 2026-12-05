@@ -5,12 +5,12 @@ import type { TelemetrySnapshot } from '../../services/tauri'
 export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'settings'
 
 export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'equalizer', label: 'Equalizer', icon: SlidersHorizontal },
-  { id: 'mixer', label: 'Mixer', icon: SlidersVertical },
-  { id: 'devices', label: 'Devices', icon: Speaker },
-  { id: 'microphone', label: 'Microphone', icon: Mic },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'overview', label: 'Обзор', icon: LayoutGrid },
+  { id: 'equalizer', label: 'Эквалайзер', icon: SlidersHorizontal },
+  { id: 'mixer', label: 'Микшер', icon: SlidersVertical },
+  { id: 'devices', label: 'Устройства', icon: Speaker },
+  { id: 'microphone', label: 'Микрофон', icon: Mic },
+  { id: 'settings', label: 'Настройки', icon: Settings },
 ]
 
 type SidebarProps = {
@@ -33,7 +33,7 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
         </span>
       </div>
 
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3">
+      <nav aria-label="Навигация" className="flex flex-1 flex-col gap-1 px-3">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const current = id === active
           return (
@@ -73,12 +73,12 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
             className={cn('size-2', enabled ? 'animate-pixel-blink bg-ok shadow-[0_0_8px] shadow-ok/80' : 'bg-muted')}
             aria-hidden="true"
           />
-          <span className="text-fg">{enabled ? 'Engine running' : 'Engine bypassed'}</span>
+          <span className="text-fg">{enabled ? 'Движок активен' : 'Обход (выкл.)'}</span>
         </div>
         <p className="truncate text-muted">{presetName}</p>
-        <p className="truncate font-mono text-[11px] text-accent-soft/80">{telemetry.engineMode}</p>
+        <p className="truncate font-mono text-xs text-accent-soft/90">{telemetry.engineMode}</p>
         <p className="font-pixel text-xs text-muted">
-          {telemetry.latencyMs.toFixed(1)} ms · CPU {telemetry.cpuPercent.toFixed(1)}%
+          {telemetry.latencyMs.toFixed(1)} мс · ЦП {telemetry.cpuPercent.toFixed(1)}%
         </p>
       </div>
     </aside>

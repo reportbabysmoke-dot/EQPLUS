@@ -9,14 +9,14 @@ type QuickControlsProps = {
 }
 
 const CONTROLS: { key: QuickKey; label: string }[] = [
-  { key: 'bass', label: 'Bass' },
-  { key: 'clarity', label: 'Clarity' },
-  { key: 'treble', label: 'Treble' },
+  { key: 'bass', label: 'Бас' },
+  { key: 'clarity', label: 'Чёткость' },
+  { key: 'treble', label: 'Верха' },
 ]
 
 export function QuickControls({ settings, enabled, onChange }: QuickControlsProps) {
   return (
-    <Panel title="Quick controls" bodyClassName="flex justify-between px-5 py-4">
+    <Panel title="Быстрая настройка" bodyClassName="flex justify-between px-5 py-4">
       {CONTROLS.map(({ key, label }) => (
         <Knob
           key={key}

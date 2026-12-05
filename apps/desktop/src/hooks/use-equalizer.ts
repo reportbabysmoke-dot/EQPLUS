@@ -10,6 +10,7 @@ import {
   pushMicSettings,
   pushOutputDevice,
   pushPreferences,
+  toggleTestSound,
   type BackendInputDevice,
   type BackendMicSettings,
   type BackendOutputDevice,
@@ -77,6 +78,7 @@ export function useEqualizer() {
   const [mic, setMicState] = useState<BackendMicSettings>(DEFAULT_MIC)
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(DEFAULT_TELEMETRY)
   const [backendReady, setBackendReady] = useState(false)
+  const [testSoundPlaying, setTestSoundPlaying] = useState(false)
 
   const hydratedRef = useRef(false)
 
@@ -228,11 +230,17 @@ export function useEqualizer() {
     }
   }, [])
 
+  const handleToggleTestSound = useCallback(async () => {
+    if (!isTauriRuntime()) return
+    const next = await toggleTestSound()
+    setTestSoundPlaying(next)
+  }, [])
+
   const device: OutputDevice = useMemo(
     () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
     [devices, deviceId],
   )
-  const presetName = PRESETS.find((p) => p.id === presetId)?.name ?? 'Custom'
+  const presetName = PRESETS.find((p) => p.id === presetId)?.name ?? 'Свой'
 
   const averageBoost = useMemo(() => {
     const bandAvg = settings.bands.reduce((a, b) => a + b, 0) / settings.bands.length
@@ -252,6 +260,7 @@ export function useEqualizer() {
     mic,
     telemetry,
     backendReady,
+    testSoundPlaying,
     averageBoost,
     setBand,
     setQuick,
@@ -262,6 +271,7 @@ export function useEqualizer() {
     refreshDevices,
     setPreferences,
     setMic,
+    toggleTestSound: handleToggleTestSound,
   }
 }
 

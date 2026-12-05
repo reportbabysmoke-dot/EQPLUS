@@ -31,7 +31,7 @@ export function TitleBar() {
       <div className="flex h-full">
         <button
           type="button"
-          aria-label="Minimize"
+          aria-label="Свернуть"
           onClick={handleMinimize}
           className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
@@ -39,7 +39,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          aria-label="Maximize"
+          aria-label="Развернуть"
           onClick={handleToggleMaximize}
           className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
@@ -47,7 +47,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          aria-label="Close"
+          aria-label="Закрыть"
           onClick={handleClose}
           className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
         >

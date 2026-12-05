@@ -32,13 +32,13 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
 
   return (
     <Panel
-      title="Output"
+      title="Выход"
       className={className}
       bodyClassName="flex min-h-0 gap-5 px-5 py-4"
       actions={
         <div className="flex items-center gap-2">
           {gain > 0 && (
-            <span className="border border-accent/40 bg-accent/10 px-1.5 font-pixel text-[10px] text-accent-soft">
+            <span className="border border-accent/40 bg-accent/10 px-1.5 font-pixel text-[11px] text-accent-soft">
               {boostPct}%
             </span>
           )}
@@ -48,14 +48,14 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
               clipping ? 'border-hot bg-hot text-base shadow-[0_0_10px] shadow-hot/80' : 'border-line text-muted',
             )}
           >
-            Clip
+            Клип
           </span>
         </div>
       }
     >
       <div className="flex min-h-0 flex-col items-center gap-2">
         <span className={cn('font-pixel text-sm', gain > 6 ? 'text-warn' : 'text-accent-soft')}>
-          {formatDb(gain)} dB
+          {formatDb(gain)} дБ
         </span>
         <VerticalSlider
           value={gain}
@@ -63,12 +63,12 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
           max={GAIN_MAX}
           step={0.5}
           bipolar
-          label="Output gain"
-          valueText={`${formatDb(gain)} dB (${boostPct}%)`}
+          label="Усиление выхода"
+          valueText={`${formatDb(gain)} дБ (${boostPct}%)`}
           onChange={onGainChange}
           className="min-h-0 flex-1"
         />
-        <span className="text-sm text-muted">Gain</span>
+        <span className="text-sm text-muted">Усиление</span>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -84,9 +84,9 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
           </div>
         </div>
         <dl className="grid grid-cols-2 gap-x-3 border-t border-line pt-3 font-mono text-xs">
-          <dt className="text-muted">Peak L</dt>
+          <dt className="text-muted">Пик L</dt>
           <dd className="text-right tabular-nums text-fg">{peakLeft.toFixed(1)}</dd>
-          <dt className="text-muted">Peak R</dt>
+          <dt className="text-muted">Пик R</dt>
           <dd className="text-right tabular-nums text-fg">{peakRight.toFixed(1)}</dd>
         </dl>
       </div>
