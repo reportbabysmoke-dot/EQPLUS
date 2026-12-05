@@ -34,7 +34,6 @@ pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
                 dir.join("eqplus_apo.dll"),
                 dir.join("resources").join("eqplus_apo.dll"),
                 dir.join("..").join("resources").join("eqplus_apo.dll"),
-                // Dev mode: target/debug/eqplus-desktop.exe -> target/release/eqplus_apo.dll
                 dir.join("..").join("release").join("eqplus_apo.dll"),
             ];
             for c in candidates {
@@ -51,30 +50,81 @@ pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
     None
 }
 
+/// Reads Windows Registry directly via Win32 API (ZERO child processes, ZERO console flashes!).
 #[cfg(windows)]
 pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
-    use std::process::Command;
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+        REG_VALUE_TYPE,
+    };
+
     if device_guid.is_empty() {
         return false;
     }
-    let reg_path = format!(
-        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\{}\FxProperties",
+
+    let subkey = format!(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\{}\FxProperties",
         device_guid
     );
-    let output = Command::new("reg")
-        .args([
-            "query",
-            &reg_path,
-            "/v",
-            "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15",
-        ])
-        .output();
-    match output {
-        Ok(out) if out.status.success() => {
-            let text = String::from_utf8_lossy(&out.stdout).to_uppercase();
-            text.contains(&EQPLUS_APO_CLSID.to_uppercase())
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    let val_efx_w: Vec<u16> = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey_w.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return false;
         }
-        _ => false,
+
+        let mut reg_type = REG_VALUE_TYPE::default();
+        let mut size: u32 = 0;
+        let query_len = RegQueryValueExW(
+            hkey,
+            PCWSTR(val_efx_w.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            None,
+            Some(&mut size),
+        );
+
+        let found = if query_len.is_ok() && size >= 2 {
+            let mut buf = vec![0u8; size as usize];
+            if RegQueryValueExW(
+                hkey,
+                PCWSTR(val_efx_w.as_ptr()),
+                None,
+                Some(&mut reg_type),
+                Some(buf.as_mut_ptr()),
+                Some(&mut size),
+            )
+            .is_ok()
+            {
+                let u16_slice: Vec<u16> = buf[..size as usize]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
+                let text = String::from_utf16_lossy(&u16_slice).to_uppercase();
+                text.contains(&EQPLUS_APO_CLSID.to_uppercase())
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        let _ = RegCloseKey(hkey);
+        found
     }
 }
 
@@ -107,7 +157,10 @@ pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
 #[cfg(windows)]
 pub fn install_native_apo(device_id: &str, current_settings: &EqSettings) -> Result<String, String> {
     use std::fs;
+    use std::os::windows::process::CommandExt;
     use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let dll_src = locate_bundled_apo_dll()
         .ok_or_else(|| "Не найден файл драйвера eqplus_apo.dll рядом с программой.".to_string())?;
@@ -116,7 +169,6 @@ pub fn install_native_apo(device_id: &str, current_settings: &EqSettings) -> Res
         return Err("Не выбрано активное устройство вывода Windows.".to_string());
     }
 
-    // Ensure initial live config exists (best-effort; elevated script also grants permissions & writes)
     let _ = write_live_dsp_config(current_settings);
 
     let script_path = std::env::temp_dir().join("eqplus_install_apo.ps1");
@@ -138,14 +190,13 @@ try {{
   New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
   New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
-  # Stop Audiosrv first so eqplus_apo.dll can be cleanly overwritten on upgrade
+  # Stop Audiosrv and audiodg so eqplus_apo.dll can be cleanly updated & DisableProtectedAudioDG reloads
   Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Milliseconds 600
+  Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 700
 
   Copy-Item -Force -Path $srcDll -Destination $dstDll
 
-  # Universal SIDs work on Russian, English, and all Windows locales:
-  # *S-1-5-32-544 = Administrators, *S-1-5-32-545 = Users, *S-1-5-19 = LOCAL SERVICE, *S-1-15-2-1 = ALL APPLICATION PACKAGES
   & icacls $dstDll /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)" | Out-Null
   & icacls $dataDir /grant "*S-1-5-32-545:(OI)(CI)M" /grant "*S-1-5-19:(OI)(CI)F" /grant "NT SERVICE\AudioSrv:(OI)(CI)F" /grant "*S-1-15-2-1:(OI)(CI)RX" /T | Out-Null
 
@@ -155,7 +206,7 @@ try {{
   Set-ItemProperty -Path $clsidKey -Name '(default)' -Value $dstDll
   Set-ItemProperty -Path $clsidKey -Name 'ThreadingModel' -Value 'Both'
 
-  # 2. Register Audio Processing Object metadata
+  # 2. Register Audio Processing Object metadata with all 5 implemented interfaces
   $apoKey = "HKLM:\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$clsid"
   New-Item -Path $apoKey -Force | Out-Null
   New-ItemProperty -Path $apoKey -Name 'FriendlyName' -PropertyType String -Value 'EQPLUS Audio Processing Object' -Force | Out-Null
@@ -168,8 +219,12 @@ try {{
   New-ItemProperty -Path $apoKey -Name 'MinOutputConnections' -PropertyType DWord -Value 1 -Force | Out-Null
   New-ItemProperty -Path $apoKey -Name 'MaxOutputConnections' -PropertyType DWord -Value 1 -Force | Out-Null
   New-ItemProperty -Path $apoKey -Name 'MaxInstances' -PropertyType DWord -Value ([BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]4294967295), 0)) -Force | Out-Null
-  New-ItemProperty -Path $apoKey -Name 'NumAPOInterfaces' -PropertyType DWord -Value 1 -Force | Out-Null
+  New-ItemProperty -Path $apoKey -Name 'NumAPOInterfaces' -PropertyType DWord -Value 5 -Force | Out-Null
   New-ItemProperty -Path $apoKey -Name 'APOInterface0' -PropertyType String -Value '{{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}}' -Force | Out-Null
+  New-ItemProperty -Path $apoKey -Name 'APOInterface1' -PropertyType String -Value '{{9E1D6A6D-DDBC-4E95-A4C7-AD64BA37846C}}' -Force | Out-Null
+  New-ItemProperty -Path $apoKey -Name 'APOInterface2' -PropertyType String -Value '{{0E5ED805-ABA6-49C3-8F9A-2B8C889C4FA8}}' -Force | Out-Null
+  New-ItemProperty -Path $apoKey -Name 'APOInterface3' -PropertyType String -Value '{{5FA00F27-ADD6-499A-8A9D-6B98521FA75B}}' -Force | Out-Null
+  New-ItemProperty -Path $apoKey -Name 'APOInterface4' -PropertyType String -Value '{{BAFE99D2-7436-44CE-9E0E-4D89AFBFFF56}}' -Force | Out-Null
 
   # 3. Allow Windows Audio Engine to load EQPLUS APO
   $audioKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
@@ -242,13 +297,11 @@ public static class EqPlusRegOwner {{
   }}
   [EqPlusRegOwner]::GrantAdminWrite($fxSubPath)
 
-  # Backup original FxProperties once
   $backupFile = Join-Path $dataDir "fx_backup_$guid.json"
   if (!(Test-Path $backupFile)) {{
     Get-ItemProperty -Path $fxFullPath | ConvertTo-Json -Depth 3 | Set-Content -Path $backupFile -Encoding UTF8
   }}
 
-  # Append EQPLUS CLSID to CompositeFX EFX (,15 REG_MULTI_SZ) while preserving OEM effects!
   $efxCompositeName = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15'
   $efxSingleName    = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7'
   $efxModesName     = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},7'
@@ -282,7 +335,6 @@ public static class EqPlusRegOwner {{
   }}
   New-ItemProperty -Path $fxFullPath -Name $efxModesName -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
 
-  # 5. Restart Windows Audio service so audiodg.exe loads EQPLUS APO immediately (no reboot!)
   Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
   Start-Service -Name Audiosrv
   Start-Sleep -Milliseconds 1200
@@ -298,12 +350,12 @@ public static class EqPlusRegOwner {{
 
     fs::write(&script_path, script).map_err(|e| format!("Ошибка записи скрипта установки: {e}"))?;
 
-    // Launch with Windows UAC elevation and wait for completion
     let launch_cmd = format!(
         "$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'; exit $p.ExitCode",
         script_path.display()
     );
     let status = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &launch_cmd])
         .status()
         .map_err(|e| format!("Не удалось запустить установщик с правами администратора: {e}"))?;
@@ -317,7 +369,6 @@ public static class EqPlusRegOwner {{
         );
     }
 
-    // Write current live settings immediately after service restart
     let _ = write_live_dsp_config(current_settings);
 
     if is_apo_attached_to_guid(&device_guid) {
@@ -335,7 +386,10 @@ pub fn install_native_apo(_device_id: &str, _current_settings: &EqSettings) -> R
 #[cfg(windows)]
 pub fn uninstall_native_apo() -> Result<String, String> {
     use std::fs;
+    use std::os::windows::process::CommandExt;
     use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let script_path = std::env::temp_dir().join("eqplus_uninstall_apo.ps1");
     let script = format!(
@@ -344,7 +398,8 @@ $clsid = '{clsid}'
 $efxCompositeName = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15'
 
 Stop-Service -Name Audiosrv -Force
-Start-Sleep -Milliseconds 500
+Stop-Process -Name audiodg -Force
+Start-Sleep -Milliseconds 600
 
 Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' | ForEach-Object {{
   $fx = "$($_.PSPath)\FxProperties"
@@ -377,6 +432,7 @@ Start-Sleep -Milliseconds 1000
         script_path.display()
     );
     let status = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &launch_cmd])
         .status()
         .map_err(|e| format!("Не удалось запустить удаление драйвера: {e}"))?;

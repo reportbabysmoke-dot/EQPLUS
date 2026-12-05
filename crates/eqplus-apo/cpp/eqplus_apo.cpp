@@ -56,6 +56,14 @@ extern "C" {
 
 static std::atomic<long> g_dllRefCount{0};
 
+static const GUID g_apoInterfaces[5] = {
+    __uuidof(IAudioProcessingObject),
+    __uuidof(IAudioProcessingObjectRT),
+    __uuidof(IAudioProcessingObjectConfiguration),
+    __uuidof(IAudioSystemEffects),
+    __uuidof(IAudioSystemEffects2),
+};
+
 static APO_REG_PROPERTIES g_regProps = {
     CLSID_EQPlusAPO,
     static_cast<APO_FLAG>(
@@ -73,7 +81,7 @@ static APO_REG_PROPERTIES g_regProps = {
     1,
     1,
     0xFFFFFFFF,
-    1,
+    5,
     { __uuidof(IAudioProcessingObject) }
 };
 
@@ -161,9 +169,14 @@ public:
     STDMETHODIMP GetRegistrationProperties(APO_REG_PROPERTIES** ppRegProps) override {
         if (!ppRegProps) return E_POINTER;
         *ppRegProps = nullptr;
-        auto* props = static_cast<APO_REG_PROPERTIES*>(CoTaskMemAlloc(sizeof(APO_REG_PROPERTIES)));
+        const size_t totalSize = sizeof(APO_REG_PROPERTIES) + 4 * sizeof(GUID);
+        auto* props = static_cast<APO_REG_PROPERTIES*>(CoTaskMemAlloc(totalSize));
         if (!props) return E_OUTOFMEMORY;
         std::memcpy(props, &g_regProps, sizeof(APO_REG_PROPERTIES));
+        props->u32NumAPOInterfaces = 5;
+        for (size_t i = 0; i < 5; ++i) {
+            props->iidAPOInterfaceList[i] = g_apoInterfaces[i];
+        }
         *ppRegProps = props;
         return S_OK;
     }
