@@ -173,7 +173,7 @@ export function MixerView() {
               <ChannelStrip key={c.id} channel={c} onChange={update} />
             ))}
           </div>
-          <p className="text-xs text-muted">
+          <p className="font-light text-[13px] leading-relaxed text-fg/65">
             Подсказка: в Windows приложения (Discord, AyuGram, Spotify, игры) появляются в микшере сразу после того, как
             воспроизведут хотя бы один звук или уведомление.
           </p>

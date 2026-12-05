@@ -63,9 +63,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           <Panel title="Обработка" bodyClassName="flex flex-col">
             {toggles.map((t) => (
               <div key={t.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
-                <div className="flex flex-col">
-                  <span className="text-sm text-fg">{t.label}</span>
-                  <span className="text-sm text-muted">{t.detail}</span>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium text-fg">{t.label}</span>
+                  <span className="font-light text-[13px] leading-relaxed text-fg/65">{t.detail}</span>
                 </div>
                 <Switch
                   checked={mic[t.key]}

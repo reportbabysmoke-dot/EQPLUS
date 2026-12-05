@@ -5,7 +5,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
     <header className="flex items-end justify-between gap-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
-        <p className="text-sm text-muted">{description}</p>
+        <p className="font-light text-[13px] leading-relaxed text-fg/65">{description}</p>
       </div>
       {actions}
     </header>

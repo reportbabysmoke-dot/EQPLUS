@@ -21,9 +21,9 @@ export function SettingsView({ eq }: { eq: Equalizer }) {
         <Panel title="Основные" bodyClassName="flex flex-col">
           {TOGGLES.map((t) => (
             <div key={t.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
-              <div className="flex flex-col">
-                <span className="text-sm text-fg">{t.label}</span>
-                <span className="text-sm text-muted">{t.detail}</span>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium text-fg">{t.label}</span>
+                <span className="font-light text-[13px] leading-relaxed text-fg/65">{t.detail}</span>
               </div>
               <Switch
                 checked={prefs[t.key]}
@@ -50,7 +50,7 @@ export function SettingsView({ eq }: { eq: Equalizer }) {
             onChange={(v) => eq.setPreferences({ ...prefs, bufferSize: Number(v) })}
             options={['128', '256', '512', '1024'].map((v) => ({ value: v, label: `${v} сэмплов` }))}
           />
-          <p className="text-sm leading-relaxed text-muted">
+          <p className="font-light text-[13px] leading-relaxed text-fg/65">
             Задержка при текущих параметрах: {((prefs.bufferSize / prefs.sampleRate) * 1000).toFixed(1)} мс
           </p>
         </Panel>
