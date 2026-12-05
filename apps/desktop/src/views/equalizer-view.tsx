@@ -12,7 +12,7 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
   const needsApoActivation = eq.backendReady && !eq.apoStatus.attachedToDevice && !eq.telemetry.apoActive
 
   return (
-    <div className="flex h-full min-h-[660px] flex-col gap-4 p-5">
+    <div className="flex h-full min-h-0 flex-col gap-4 p-5">
       <EqToolbar eq={eq} />
 
       {needsApoActivation && (

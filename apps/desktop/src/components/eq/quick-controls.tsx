@@ -22,7 +22,7 @@ export function QuickControls({ settings, enabled, onChange }: QuickControlsProp
           key={key}
           label={label}
           value={settings[key]}
-          min={-QUICK_LIMIT}
+          min={key === 'bass' ? -12 : -QUICK_LIMIT}
           max={key === 'bass' ? 12 : QUICK_LIMIT}
           disabled={!enabled}
           onChange={(v) => onChange(key, v)}

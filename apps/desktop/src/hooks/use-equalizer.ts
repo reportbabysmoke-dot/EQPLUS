@@ -163,7 +163,7 @@ export function useEqualizer() {
     let inFlight = false
 
     const timer = window.setInterval(() => {
-      if (inFlight) return
+      if (inFlight || document.hidden) return
       inFlight = true
       void fetchTelemetry()
         .then((snap) => {

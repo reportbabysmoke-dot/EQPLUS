@@ -14,8 +14,8 @@
   --color-warn: #f59e0b;
   --color-hot: #ef4444;
 
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Pixelify Sans', ui-monospace, monospace;
+  --font-sans: 'Inter', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --animate-pixel-march: pixel-march 1.2s steps(6) infinite;
   --animate-pixel-blink: pixel-blink 1.6s steps(2, jump-none) infinite;
@@ -52,10 +52,15 @@
   }
 }
 
+html {
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
   height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -70,11 +75,40 @@ select option {
   @apply bg-panel text-fg;
 }
 
+/* Custom dark lavender scrollbars matching EQPLUS theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2c2c42 #09090d;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c2c42;
+  border-radius: 9999px;
+  border: 1px solid #09090d;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a99bff;
+}
+
+::-webkit-scrollbar-corner {
+  background: #09090d;
+}
+
 @utility font-pixel {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
-  -webkit-font-smoothing: none;
 }
 
 /* Stepped retro shadow: solid offset that "presses" into the surface. */

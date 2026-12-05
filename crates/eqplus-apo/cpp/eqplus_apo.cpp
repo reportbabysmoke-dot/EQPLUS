@@ -24,21 +24,8 @@ static const wchar_t* TRACE_LOG_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_trace.lo
 static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
 static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
 
-static void appendTrace(const char* msg) {
-    HANDLE hFile = CreateFileW(
-        TRACE_LOG_PATH,
-        FILE_APPEND_DATA,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-    if (hFile == INVALID_HANDLE_VALUE) return;
-    DWORD written = 0;
-    WriteFile(hFile, msg, static_cast<DWORD>(std::strlen(msg)), &written, nullptr);
-    WriteFile(hFile, "\r\n", 2, &written, nullptr);
-    CloseHandle(hFile);
+static void appendTrace(const char* /*msg*/) {
+    // Disabled in release builds to avoid disk I/O inside audiodg.exe.
 }
 
 static void appendTraceGuid(const char* prefix, REFIID riid) {

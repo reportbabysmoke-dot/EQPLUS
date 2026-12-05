@@ -44,7 +44,7 @@ impl EqSettings {
         Self {
             enabled: self.enabled,
             bands,
-            bass: self.bass.clamp(-6.0, 12.0),
+            bass: self.bass.clamp(-12.0, 12.0),
             clarity: self.clarity.clamp(-6.0, 6.0),
             treble: self.treble.clamp(-6.0, 6.0),
             output_gain_db: self.output_gain_db.clamp(-18.0, 18.0),

@@ -14,7 +14,7 @@ export function App() {
   const eq = useEqualizer()
 
   return (
-    <div className="flex h-screen min-w-[1080px] flex-col bg-base">
+    <div className="flex h-screen w-screen overflow-hidden flex-col bg-base">
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar
