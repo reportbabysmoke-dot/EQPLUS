@@ -1,0 +1,7 @@
+[package]
+name = "eqplus-dsp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+eqplus-core = { path = "../eqplus-core" }

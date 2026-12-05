@@ -1,0 +1,9 @@
+[package]
+name = "eqplus-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+eqplus-core = { path = "../eqplus-core" }
+eqplus-dsp = { path = "../eqplus-dsp" }
+thiserror.workspace = true

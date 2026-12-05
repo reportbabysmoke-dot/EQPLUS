@@ -1,0 +1,19 @@
+[package]
+name = "eqplus-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "eqplus_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+eqplus-core = { path = "../../../crates/eqplus-core" }
+eqplus-dsp = { path = "../../../crates/eqplus-dsp" }
+eqplus-audio = { path = "../../../crates/eqplus-audio" }

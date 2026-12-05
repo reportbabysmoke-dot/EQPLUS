@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Rust / Tauri
+target/
+apps/desktop/src-tauri/target/
+*.pdb
+
+# Frontend builds
+dist/
+apps/desktop/dist/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
