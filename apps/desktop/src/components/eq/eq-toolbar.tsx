@@ -14,7 +14,9 @@ export function EqToolbar({ eq }: EqToolbarProps) {
     ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: 'Свой' }] : []),
     ...eq.allPresets.map((p) => ({
       value: p.id,
-      label: p.id.startsWith('user-') ? `★ ${p.name}` : p.name,
+      label: p.name,
+      star: p.id.startsWith('user-'),
+      featured: p.id === 'flat',
     })),
   ]
 

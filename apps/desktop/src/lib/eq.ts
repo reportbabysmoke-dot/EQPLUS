@@ -16,7 +16,7 @@ export type QuickKey = 'bass' | 'clarity' | 'treble'
 export type Preset = EqSettings & { id: string; name: string }
 
 export const PRESETS: Preset[] = [
-  { id: 'flat', name: 'Ровный', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
+  { id: 'flat', name: 'Стоковый', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
   { id: 'studio', name: 'Студийное тепло', bands: [2.5, 2, 1, 0, -0.5, 0, 0.5, 1, 1.5, 1], bass: 1, clarity: 0.5, treble: 0 },
   { id: 'bass', name: 'Усиление баса', bands: [7, 6, 4.5, 2, 0, 0, 0, 0, 0, 0], bass: 4, clarity: 0, treble: 0 },
   { id: 'vocal', name: 'Чистый вокал', bands: [-2, -1.5, -1, 0.5, 2, 3.5, 4, 3, 1.5, 0], bass: 0, clarity: 1.5, treble: 0 },
