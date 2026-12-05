@@ -1,4 +1,4 @@
-import { Bluetooth, Check, Headphones, Monitor, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
+import { Bluetooth, Check, Headphones, HelpCircle, Monitor, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
 import { PageHeader } from '../components/shell/page-header'
@@ -56,9 +56,29 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
         }
       >
         <div className="flex flex-col gap-1 text-xs leading-relaxed text-muted">
-          <span className="text-sm text-fg">
-            Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-pink-400">
+              Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
+            </span>
+            <div className="group relative flex items-center">
+              <button
+                type="button"
+                aria-label="Подробнее о системном модуле"
+                className="flex size-5 items-center justify-center rounded-full border border-pink-400/40 bg-pink-500/10 text-pink-400 transition-colors hover:border-pink-400 hover:bg-pink-500/20"
+              >
+                <HelpCircle className="size-3.5" aria-hidden="true" />
+              </button>
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-pink-400/35 bg-panel p-3 text-xs leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(244,114,182,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="mb-1 font-medium text-pink-400">Зачем нужен этот модуль?</p>
+                <p className="text-muted">
+                  Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.
+                </p>
+                <p className="mt-1.5 text-muted">
+                  <span className="text-fg/90">Когда переустанавливать:</span> после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.
+                </p>
+              </div>
+            </div>
+          </div>
           <span>
             {apoActive
               ? `Установлен на устройстве «${eq.device.name}». Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
