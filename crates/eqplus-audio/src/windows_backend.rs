@@ -1011,10 +1011,19 @@ fn run_wasapi_session(
 
         let capture: IAudioCaptureClient = cap_client.GetService().map_err(|e| e.to_string())?;
 
-        // Tier-2 Cross-Device DSP Router (e.g. Windows -> VB-Cable, EQPLUS -> Headphones/Speakers).
+        // Tier-2 Cross-Device DSP Router ONLY when Windows default output is a virtual cable
+        // (e.g. VB-Cable / VoiceMeeter -> Headphones/Speakers).
+        // Never mirror audio between two physical outputs (e.g. Headphones + Laptop Speakers),
+        // which would cause dual playback with loopback delay.
+        let default_name = device_prop_string(&default_device, &PKEY_Device_FriendlyName).to_lowercase();
+        let default_is_virtual_cable = default_name.contains("vb-audio")
+            || default_name.contains("cable input")
+            || default_name.contains("voicemeeter")
+            || default_name.contains("virtual audio");
         let mut render_stream: Option<(IAudioClient, IAudioRenderClient, u32, usize, u16, bool)> =
             None;
-        let routing_cross_device = !target_id.is_empty() && target_id != default_id;
+        let routing_cross_device =
+            default_is_virtual_cable && !target_id.is_empty() && target_id != default_id;
         if routing_cross_device {
             if let Some(target_dev) = resolve_render_device(&enumerator, Some(&target_id)) {
                 if let Ok(r_client) = target_dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
@@ -1059,10 +1068,10 @@ fn run_wasapi_session(
         let mut last_settings = settings.lock().map(|s| s.clone()).unwrap_or_default();
         let _ = write_live_dsp_config(&last_settings);
         let mut ext_apo_active = apo_bridge::sync_apo_config(&last_settings);
-        let active_guid = apo_installer::extract_device_guid(if target_id.is_empty() {
-            &default_id
-        } else {
+        let active_guid = apo_installer::extract_device_guid(if routing_cross_device {
             &target_id
+        } else {
+            &default_id
         });
         let mut native_apo_attached = apo_installer::is_apo_attached_to_guid(&active_guid);
         let mut dsp = EqDspProcessor::new(sample_rate as f32, &last_settings);
