@@ -23,7 +23,7 @@ type SidebarProps = {
 
 export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: SidebarProps) {
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-panel">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
       <div className="flex h-16 items-center px-4">
         <span className="pixel-border animate-pixel-march relative flex items-center gap-2 bg-accent/10 px-3 py-1.5 shadow-[0_0_18px_-6px] shadow-accent/70">
           <span className="size-1.5 animate-pixel-blink bg-accent" aria-hidden="true" />
@@ -68,40 +68,55 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
       </nav>
 
       <div className="border-t border-line p-3">
-        <div className="flex flex-col gap-2 rounded-lg border border-accent/25 bg-raised/70 p-3 shadow-[0_0_20px_-10px_rgba(236,72,153,0.45)]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="relative flex size-2.5 items-center justify-center" aria-hidden="true">
-                {enabled && (
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink-400 opacity-75" />
+        <div className="relative flex flex-col gap-2.5 overflow-hidden rounded-lg border border-accent/25 bg-gradient-to-b from-raised/90 to-base/90 p-3 shadow-[0_0_24px_-12px_rgba(169,155,255,0.5)]">
+          <div
+            className={cn(
+              'absolute inset-x-0 top-0 h-[2px]',
+              enabled
+                ? 'bg-gradient-to-r from-pink-500/80 via-accent to-pink-500/80'
+                : 'bg-line',
+            )}
+            aria-hidden="true"
+          />
+
+          <div className="flex items-center gap-2 pt-0.5">
+            <span className="relative flex size-2.5 shrink-0 items-center justify-center" aria-hidden="true">
+              {enabled && (
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink-400 opacity-75" />
+              )}
+              <span
+                className={cn(
+                  'relative size-2 rounded-full',
+                  enabled
+                    ? 'bg-pink-500 shadow-[0_0_10px_#ec4899,0_0_18px_#f472b6]'
+                    : 'bg-muted',
                 )}
-                <span
-                  className={cn(
-                    'relative size-2 rounded-full',
-                    enabled
-                      ? 'bg-pink-500 shadow-[0_0_10px_#ec4899,0_0_18px_#f472b6]'
-                      : 'bg-muted',
-                  )}
-                />
-              </span>
-              <span className="text-xs font-semibold tracking-wide text-fg">
-                {enabled ? 'Движок активен' : 'Обход (выкл.)'}
-              </span>
-            </div>
-            <span className="rounded border border-line bg-base/70 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              />
+            </span>
+            <span className="whitespace-nowrap text-xs font-semibold text-fg">
+              {enabled ? 'Движок активен' : 'Обход (выкл.)'}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-y border-line/60 py-1.5">
+            <span className="truncate text-[11px] font-bold tracking-wide text-accent-soft">
+              {telemetry.engineMode}
+            </span>
+            <span className="shrink-0 rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-fg/90">
               {presetName}
             </span>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-line/70 pt-2">
-            <span className="truncate font-sans text-xs font-bold tracking-wide text-accent-soft">
-              {telemetry.engineMode}
-            </span>
+          <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px] tabular-nums">
+            <div className="flex items-center justify-between rounded bg-base/80 px-2 py-1 text-muted">
+              <span>Задерж.</span>
+              <span className="text-fg/90">{telemetry.latencyMs.toFixed(1)} мс</span>
+            </div>
+            <div className="flex items-center justify-between rounded bg-base/80 px-2 py-1 text-muted">
+              <span>ЦП</span>
+              <span className="text-fg/90">{telemetry.cpuPercent.toFixed(1)}%</span>
+            </div>
           </div>
-
-          <p className="font-mono text-[11px] tabular-nums text-muted">
-            {telemetry.latencyMs.toFixed(1)} мс · ЦП {telemetry.cpuPercent.toFixed(1)}%
-          </p>
         </div>
       </div>
     </aside>
