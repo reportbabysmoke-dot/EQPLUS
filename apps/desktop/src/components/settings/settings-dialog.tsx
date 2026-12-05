@@ -17,7 +17,7 @@ import { SelectField } from '../ui/select-field'
 import { Switch } from '../ui/switch'
 import { AboutView } from '../../views/about-view'
 
-type SettingsTabId = 'general' | 'about' | 'storage'
+type SettingsTabId = 'general' | 'storage' | 'about'
 
 type SettingsGroup = {
   id: string
@@ -35,8 +35,8 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
     id: 'system',
     title: 'Система',
     items: [
-      { id: 'about', label: 'О программе', icon: Info },
       { id: 'storage', label: 'Данные и кэш', icon: HardDrive },
+      { id: 'about', label: 'О программе', icon: Info },
     ],
   },
 ]
@@ -48,8 +48,8 @@ const TOGGLES = [
   { key: 'perDevice', label: 'Запоминать пресет для устройства', detail: 'Автоматически переключать пресет при смене устройства' },
 ] as const
 
-const MIN_WIDTH = 620
-const MIN_HEIGHT = 440
+const MIN_WIDTH = 560
+const MIN_HEIGHT = 400
 
 type BoxRect = { x: number; y: number; w: number; h: number }
 type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -74,15 +74,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`
 }
 
-function SettingsSectionHeader({ breadcrumb, title }: { breadcrumb: string; title: string }) {
-  return (
-    <header className="flex flex-col gap-0.5">
-      <span className="text-[15px] text-fg/60">{breadcrumb}</span>
-      <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
-    </header>
-  )
-}
-
 type SettingsDialogProps = {
   open: boolean
   onClose: () => void
@@ -95,14 +86,25 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [clearingId, setClearingId] = useState<string | null>(null)
   const [statusNote, setStatusNote] = useState<string | null>(null)
-  const [maximized, setMaximized] = useState(false)
-  const [rect, setRect] = useState<BoxRect>(getInitialRect)
+
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const rectRef = useRef<BoxRect>(getInitialRect())
   const interactionRef = useRef<{
     kind: 'drag' | ResizeEdge
     startX: number
     startY: number
     startRect: BoxRect
   } | null>(null)
+
+  const applyRectToDom = (r: BoxRect) => {
+    rectRef.current = r
+    const el = dialogRef.current
+    if (!el) return
+    el.style.left = `${r.x}px`
+    el.style.top = `${r.y}px`
+    el.style.width = `${r.w}px`
+    el.style.height = `${r.h}px`
+  }
 
   const refreshStorage = useCallback(() => {
     void fetchStorageInfo().then((data) => {
@@ -112,8 +114,7 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
 
   useEffect(() => {
     if (!open) return
-    setRect(getInitialRect())
-    setMaximized(false)
+    applyRectToDom(getInitialRect())
   }, [open])
 
   useEffect(() => {
@@ -143,9 +144,9 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
       const s = active.startRect
 
       if (active.kind === 'drag') {
-        const nextX = Math.max(0, Math.min(vw - s.w, s.x + dx))
-        const nextY = Math.max(32, Math.min(vh - s.h, s.y + dy))
-        setRect({ ...s, x: nextX, y: nextY })
+        const nextX = Math.max(80 - s.w, Math.min(vw - 80, s.x + dx))
+        const nextY = Math.max(32, Math.min(vh - 40, s.y + dy))
+        applyRectToDom({ ...s, x: nextX, y: nextY })
         return
       }
 
@@ -153,14 +154,14 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
       const edge = active.kind
 
       if (edge.includes('e')) {
-        w = Math.max(MIN_WIDTH, Math.min(vw - x, s.w + dx))
+        w = Math.max(MIN_WIDTH, s.w + dx)
       }
       if (edge.includes('s')) {
-        h = Math.max(MIN_HEIGHT, Math.min(vh - y, s.h + dy))
+        h = Math.max(MIN_HEIGHT, s.h + dy)
       }
       if (edge.includes('w')) {
         const maxDx = s.w - MIN_WIDTH
-        const clampedDx = Math.max(-s.x, Math.min(maxDx, dx))
+        const clampedDx = Math.min(maxDx, dx)
         x = s.x + clampedDx
         w = s.w - clampedDx
       }
@@ -171,7 +172,7 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
         h = s.h - clampedDy
       }
 
-      setRect({ x, y, w, h })
+      applyRectToDom({ x, y, w, h })
     }
 
     const onPointerUp = () => {
@@ -192,13 +193,12 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
   const toggleGroup = (id: string) => setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }))
 
   const startInteraction = (kind: 'drag' | ResizeEdge, e: React.PointerEvent) => {
-    if (maximized) return
     e.preventDefault()
     interactionRef.current = {
       kind,
       startX: e.clientX,
       startY: e.clientY,
-      startRect: rect,
+      startRect: rectRef.current,
     }
   }
 
@@ -216,6 +216,8 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
     }
   }
 
+  const r = rectRef.current
+
   return (
     <div
       role="dialog"
@@ -225,30 +227,22 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
       onClick={onClose}
     >
       <div
-        style={
-          maximized
-            ? { left: 16, top: 44, width: 'calc(100vw - 32px)', height: 'calc(100vh - 60px)' }
-            : { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
-        }
+        ref={dialogRef}
+        style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
         className="fixed flex flex-col overflow-hidden rounded-lg border border-line bg-base text-[15px] shadow-[0_24px_64px_-12px_rgba(0,0,0,0.95)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {!maximized && (
-          <>
-            <div onPointerDown={(e) => startInteraction('n', e)} className="absolute inset-x-2 top-0 z-20 h-1.5 cursor-ns-resize" />
-            <div onPointerDown={(e) => startInteraction('s', e)} className="absolute inset-x-2 bottom-0 z-20 h-1.5 cursor-ns-resize" />
-            <div onPointerDown={(e) => startInteraction('w', e)} className="absolute inset-y-2 left-0 z-20 w-1.5 cursor-ew-resize" />
-            <div onPointerDown={(e) => startInteraction('e', e)} className="absolute inset-y-2 right-0 z-20 w-1.5 cursor-ew-resize" />
-            <div onPointerDown={(e) => startInteraction('nw', e)} className="absolute top-0 left-0 z-30 size-3 cursor-nwse-resize" />
-            <div onPointerDown={(e) => startInteraction('ne', e)} className="absolute top-0 right-0 z-30 size-3 cursor-nesw-resize" />
-            <div onPointerDown={(e) => startInteraction('sw', e)} className="absolute bottom-0 left-0 z-30 size-3 cursor-nesw-resize" />
-            <div onPointerDown={(e) => startInteraction('se', e)} className="absolute right-0 bottom-0 z-30 size-3 cursor-nwse-resize" />
-          </>
-        )}
+        <div onPointerDown={(e) => startInteraction('n', e)} className="absolute inset-x-2 top-0 z-20 h-1.5 cursor-ns-resize" />
+        <div onPointerDown={(e) => startInteraction('s', e)} className="absolute inset-x-2 bottom-0 z-20 h-1.5 cursor-ns-resize" />
+        <div onPointerDown={(e) => startInteraction('w', e)} className="absolute inset-y-2 left-0 z-20 w-1.5 cursor-ew-resize" />
+        <div onPointerDown={(e) => startInteraction('e', e)} className="absolute inset-y-2 right-0 z-20 w-1.5 cursor-ew-resize" />
+        <div onPointerDown={(e) => startInteraction('nw', e)} className="absolute top-0 left-0 z-30 size-3 cursor-nwse-resize" />
+        <div onPointerDown={(e) => startInteraction('ne', e)} className="absolute top-0 right-0 z-30 size-3 cursor-nesw-resize" />
+        <div onPointerDown={(e) => startInteraction('sw', e)} className="absolute bottom-0 left-0 z-30 size-3 cursor-nesw-resize" />
+        <div onPointerDown={(e) => startInteraction('se', e)} className="absolute right-0 bottom-0 z-30 size-3 cursor-nwse-resize" />
 
         <div
           onPointerDown={(e) => startInteraction('drag', e)}
-          onDoubleClick={() => setMaximized((v) => !v)}
           className="flex h-10 shrink-0 cursor-move select-none items-center justify-between border-b border-line bg-panel pl-4"
         >
           <div className="flex items-center gap-2.5">
@@ -257,16 +251,6 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
           </div>
 
           <div className="flex h-full" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              aria-label={maximized ? 'Восстановить размер' : 'Развернуть'}
-              onClick={() => setMaximized((v) => !v)}
-              className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
-            >
-              <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <rect x="2" y="2" width="8" height="8" />
-              </svg>
-            </button>
             <button
               type="button"
               aria-label="Закрыть настройки"
@@ -327,13 +311,13 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
           <div className="min-w-0 flex-1 overflow-y-auto bg-base">
             {tab === 'general' && (
               <div className="flex flex-col gap-5 p-5 text-[15px]">
-                <SettingsSectionHeader breadcrumb="Приложение › Общие" title="Общие" />
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">Общие</h1>
 
                 <section>
                   <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Поведение и защита</h2>
                   <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                     {TOGGLES.map((t) => (
-                      <div key={t.key} className="flex items-center justify-between gap-4 px-5 py-3.5">
+                      <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3.5">
                         <div className="flex flex-col gap-0.5">
                           <span className="text-[15px] font-medium text-fg">{t.label}</span>
                           <span className="font-light text-[15px] leading-relaxed text-fg/70">{t.detail}</span>
@@ -350,7 +334,7 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
 
                 <section>
                   <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Аудиодвижок</h2>
-                  <div className="flex flex-col gap-4 rounded-lg border border-line bg-panel p-5">
+                  <div className="flex flex-col gap-4 rounded-lg border border-line bg-panel p-4">
                     <SelectField
                       label="Частота дискретизации"
                       value={String(prefs.sampleRate)}
@@ -378,13 +362,14 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
               </div>
             )}
 
-            {tab === 'about' && <AboutView />}
-
             {tab === 'storage' && (
               <div className="flex flex-col gap-4 p-5 text-[15px]">
-                <SettingsSectionHeader breadcrumb="Система › Данные и кэш" title="Данные и кэш" />
+                <header className="flex flex-col gap-0.5">
+                  <span className="text-[15px] text-fg/60">Система › Данные и кэш</span>
+                  <h1 className="text-2xl font-semibold tracking-tight text-fg">Данные и кэш</h1>
+                </header>
 
-                <div className="flex items-center justify-between rounded-lg border border-line bg-panel px-5 py-3.5 text-[15px]">
+                <div className="flex items-center justify-between rounded-lg border border-line bg-panel px-4 py-3.5 text-[15px]">
                   <span className="text-fg/85">
                     Всего занято на диске:{' '}
                     <strong className="font-mono text-fg">
@@ -396,7 +381,7 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
 
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   {(storage?.entries ?? []).map((entry) => (
-                    <div key={entry.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                    <div key={entry.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex items-center gap-3">
                           <span className="text-[15px] font-medium text-fg">{entry.label}</span>
@@ -434,17 +419,9 @@ export function SettingsDialog({ open, onClose, eq }: SettingsDialogProps) {
                 </div>
               </div>
             )}
-          </div>
-        </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-panel px-4 py-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border border-line bg-raised px-5 py-1.5 text-[15px] font-medium text-fg transition-colors hover:border-accent/40 hover:text-accent-soft"
-          >
-            ОК
-          </button>
+            {tab === 'about' && <AboutView />}
+          </div>
         </div>
       </div>
     </div>
