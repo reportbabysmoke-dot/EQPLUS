@@ -14,7 +14,7 @@
   --color-warn: #f59e0b;
   --color-hot: #ef4444;
 
-  --font-sans: 'Inter', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --animate-pixel-march: pixel-march 1.2s steps(6) infinite;
