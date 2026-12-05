@@ -193,14 +193,13 @@ pub fn linear_to_dbfs(linear: f32, floor_db: f32) -> f32 {
 }
 
 /// Complete real-time zero-allocation EQPLUS stereo DSP processor.
-/// Matches the exact 10-band + Bass/Clarity/Treble filter chain rendered in the UI.
+/// Uses the 10-band EQ stage (quick controls are linked macro-controls in the UI).
 pub struct EqDspProcessor {
     sample_rate: f32,
     enabled: bool,
     limiter_enabled: bool,
     output_gain_linear: f32,
-    /// 10 graphic bands + 3 quick controls (bass, clarity, treble).
-    stages: [StereoBiquad; 13],
+    stages: [StereoBiquad; 10],
 }
 
 impl EqDspProcessor {
@@ -210,7 +209,7 @@ impl EqDspProcessor {
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
             output_gain_linear: 1.0,
-            stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 13],
+            stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 10],
         };
         proc.update_settings(settings);
         proc
@@ -231,9 +230,6 @@ impl EqDspProcessor {
         for (i, &freq) in BAND_FREQS.iter().enumerate() {
             self.stages[i].coeffs = BiquadCoeffs::peaking(self.sample_rate, freq, s.bands[i], 1.41);
         }
-        self.stages[10].coeffs = BiquadCoeffs::low_shelf(self.sample_rate, 110.0, s.bass);
-        self.stages[11].coeffs = BiquadCoeffs::peaking(self.sample_rate, 3200.0, s.clarity, 0.9);
-        self.stages[12].coeffs = BiquadCoeffs::high_shelf(self.sample_rate, 8000.0, s.treble);
     }
 
     pub fn response_db(&self, freq: f32) -> f32 {
@@ -296,10 +292,10 @@ pub struct MultiChannelEqDsp {
     enabled: bool,
     limiter_enabled: bool,
     output_gain_linear: f32,
-    coeffs: [BiquadCoeffs; 13],
+    coeffs: [BiquadCoeffs; 10],
     // Per-channel, per-stage DF2T state: [channel][stage]
-    z1: [[f32; 13]; 8],
-    z2: [[f32; 13]; 8],
+    z1: [[f32; 10]; 8],
+    z2: [[f32; 10]; 8],
 }
 
 impl MultiChannelEqDsp {
@@ -310,9 +306,9 @@ impl MultiChannelEqDsp {
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
             output_gain_linear: 1.0,
-            coeffs: [BiquadCoeffs::IDENTITY; 13],
-            z1: [[0.0; 13]; 8],
-            z2: [[0.0; 13]; 8],
+            coeffs: [BiquadCoeffs::IDENTITY; 10],
+            z1: [[0.0; 10]; 8],
+            z2: [[0.0; 10]; 8],
         };
         proc.update_settings(settings);
         proc
@@ -327,9 +323,6 @@ impl MultiChannelEqDsp {
         for (i, &freq) in BAND_FREQS.iter().enumerate() {
             self.coeffs[i] = BiquadCoeffs::peaking(self.sample_rate, freq, s.bands[i], 1.41);
         }
-        self.coeffs[10] = BiquadCoeffs::low_shelf(self.sample_rate, 110.0, s.bass);
-        self.coeffs[11] = BiquadCoeffs::peaking(self.sample_rate, 3200.0, s.clarity, 0.9);
-        self.coeffs[12] = BiquadCoeffs::high_shelf(self.sample_rate, 8000.0, s.treble);
     }
 
     /// Processes interleaved `f32` audio in place (`frames * stride` samples).
@@ -351,7 +344,7 @@ impl MultiChannelEqDsp {
                 if !x.is_finite() {
                     x = 0.0;
                 }
-                for st in 0..13 {
+                for st in 0..10 {
                     let c = self.coeffs[st];
                     let y = c.b0 * x + self.z1[ch][st];
                     let mut next_z1 = c.b1 * x - c.a1 * y + self.z2[ch][st];
@@ -487,11 +480,12 @@ mod tests {
             output_gain_db: 0.0,
             limiter_enabled: true,
         };
-        settings.bands[1] = 6.0; // 62 Hz
+        settings.bands[0] = 9.0; // 31 Hz
+        settings.bands[1] = 9.0; // 62 Hz
         let dsp = EqDspProcessor::new(48000.0, &settings);
         let low_db = dsp.response_db(62.0);
         let high_db = dsp.response_db(8000.0);
-        assert!(low_db > 10.0, "expected strong bass boost, got {low_db} dB");
+        assert!(low_db > 8.0, "expected strong bass boost, got {low_db} dB");
         assert!(high_db.abs() < 0.5, "expected flat highs, got {high_db} dB");
     }
 

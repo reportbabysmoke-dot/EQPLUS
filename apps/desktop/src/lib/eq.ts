@@ -1,6 +1,12 @@
 export const BAND_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const
 export const BAND_LIMIT = 12
-export const QUICK_LIMIT = 6
+export const QUICK_LIMIT = 12
+
+export const QUICK_BAND_GROUPS: Record<QuickKey, readonly number[]> = {
+  bass: [0, 1, 2],      // 31, 62, 125 Hz
+  clarity: [5, 6, 7],   // 1k, 2k, 4k Hz
+  treble: [8, 9],       // 8k, 16k Hz
+}
 
 const SAMPLE_RATE = 48000
 
@@ -27,8 +33,21 @@ export const PRESETS: Preset[] = [
   { id: 'night', name: 'Ночной режим', bands: [5, 4, 2, 0, 0, 0, 0, 1.5, 3, 4], bass: 0, clarity: 0, treble: -1 },
 ]
 
+export function deriveQuickFromBands(bands: number[]): { bass: number; clarity: number; treble: number } {
+  const avg = (indices: readonly number[]) => {
+    const sum = indices.reduce((acc, idx) => acc + (bands[idx] ?? 0), 0)
+    return Number((Math.round((sum / indices.length) * 2) / 2).toFixed(1))
+  }
+  return {
+    bass: avg(QUICK_BAND_GROUPS.bass),
+    clarity: avg(QUICK_BAND_GROUPS.clarity),
+    treble: avg(QUICK_BAND_GROUPS.treble),
+  }
+}
+
 export function settingsFromPreset(preset: Preset): EqSettings {
-  return { bands: [...preset.bands], bass: preset.bass, clarity: preset.clarity, treble: preset.treble }
+  const bands = [...preset.bands]
+  return { bands, ...deriveQuickFromBands(bands) }
 }
 
 type Coeffs = { b0: number; b1: number; b2: number; a0: number; a1: number; a2: number }
@@ -83,11 +102,9 @@ function magnitudeDb(c: Coeffs, freq: number) {
 export type FilterChain = Coeffs[]
 
 export function buildFilters(settings: EqSettings): FilterChain {
-  const chain = BAND_FREQS.map((freq, i) => peaking(freq, settings.bands[i] ?? 0, 1.41))
-  chain.push(shelf(110, settings.bass, 'low'))
-  chain.push(peaking(3200, settings.clarity, 0.9))
-  chain.push(shelf(8000, settings.treble, 'high'))
-  return chain
+  // Quick controls (Bass, Clarity, Treble) are linked macro-controls for the 10 bands,
+  // so we only build the 10 band filters to avoid double-boosting and overload.
+  return BAND_FREQS.map((freq, i) => peaking(freq, settings.bands[i] ?? 0, 1.41))
 }
 
 export function responseDb(chain: FilterChain, freq: number) {

@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { AudioWaveform, Minus, Square, X } from 'lucide-react'
+import { getVersion } from '@tauri-apps/api/app'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 function isTauri() {
@@ -6,6 +8,15 @@ function isTauri() {
 }
 
 export function TitleBar() {
+  const [version, setVersion] = useState('0.1.0')
+
+  useEffect(() => {
+    if (!isTauri()) return
+    void getVersion()
+      .then((v) => setVersion(v))
+      .catch(() => {})
+  }, [])
+
   const handleMinimize = () => {
     if (isTauri()) void getCurrentWindow().minimize()
   }
@@ -26,7 +37,7 @@ export function TitleBar() {
       <div data-tauri-drag-region className="flex items-center gap-2 text-xs text-muted">
         <AudioWaveform className="size-3.5 text-accent" aria-hidden="true" />
         <span className="font-pixel text-fg">EQPLUS</span>
-        <span className="font-pixel">0.1.0</span>
+        <span className="font-pixel">{version}</span>
       </div>
       <div className="flex h-full">
         <button

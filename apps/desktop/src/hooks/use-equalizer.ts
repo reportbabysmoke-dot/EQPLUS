@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { PRESETS, settingsFromPreset, type EqSettings, type Preset, type QuickKey } from '../lib/eq'
+import {
+  BAND_LIMIT,
+  PRESETS,
+  QUICK_BAND_GROUPS,
+  clamp,
+  deriveQuickFromBands,
+  settingsFromPreset,
+  type EqSettings,
+  type Preset,
+  type QuickKey,
+} from '../lib/eq'
 import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
 import {
   fetchApoStatus,
@@ -130,11 +140,10 @@ export function useEqualizer() {
         }
 
         const st = payload.state
+        const hydratedBands = st.eq.bands.length === 10 ? st.eq.bands : settingsFromPreset(PRESETS[1]).bands
         setSettings({
-          bands: st.eq.bands.length === 10 ? st.eq.bands : settingsFromPreset(PRESETS[1]).bands,
-          bass: st.eq.bass,
-          clarity: st.eq.clarity,
-          treble: st.eq.treble,
+          bands: hydratedBands,
+          ...deriveQuickFromBands(hydratedBands),
         })
         setEnabledState(st.eq.enabled)
         setOutputGainState(st.eq.outputGainDb)
@@ -214,12 +223,29 @@ export function useEqualizer() {
   }, [enabled, settings, outputGain, preferences.limiter, presetId])
 
   const setBand = useCallback((index: number, value: number) => {
-    setSettings((s) => ({ ...s, bands: s.bands.map((b, i) => (i === index ? value : b)) }))
+    setSettings((s) => {
+      const bands = s.bands.map((b, i) => (i === index ? value : b))
+      return { bands, ...deriveQuickFromBands(bands) }
+    })
     setPresetId(CUSTOM_PRESET_ID)
   }, [])
 
   const setQuick = useCallback((key: QuickKey, value: number) => {
-    setSettings((s) => ({ ...s, [key]: value }))
+    setSettings((s) => {
+      const indices = QUICK_BAND_GROUPS[key]
+      const currentAvg = s[key]
+      const delta = value - currentAvg
+      const bands = s.bands.map((b, i) => {
+        if (!indices.includes(i)) return b
+        const next = clamp(b + delta, -BAND_LIMIT, BAND_LIMIT)
+        return Number((Math.round(next * 2) / 2).toFixed(1))
+      })
+      return {
+        bands,
+        ...deriveQuickFromBands(bands),
+        [key]: value,
+      }
+    })
     setPresetId(CUSTOM_PRESET_ID)
   }, [])
 
