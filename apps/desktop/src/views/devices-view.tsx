@@ -55,12 +55,10 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
           </span>
         }
       >
-        <div className="flex flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
-          <div className="flex items-center gap-2">
-            <span className="text-[15px] font-semibold text-accent">
-              Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
-            </span>
-            <div className="group relative flex items-center">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
+          <p className="text-[15px] font-semibold text-accent">
+            Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
+            <span className="group relative ml-2 inline-flex align-middle">
               <button
                 type="button"
                 aria-label="Подробнее о системном модуле"
@@ -68,7 +66,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               >
                 <HelpCircle className="size-3.5" aria-hidden="true" />
               </button>
-              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-xs leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-left text-xs font-normal leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                 <p className="mb-1 font-medium text-accent-soft">Зачем нужен этот модуль?</p>
                 <p className="text-muted">
                   Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.
@@ -77,8 +75,8 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                   <span className="text-fg/90">Когда переустанавливать:</span> после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.
                 </p>
               </div>
-            </div>
-          </div>
+            </span>
+          </p>
           <span className="text-[13px] leading-relaxed text-fg/75">
             {apoActive
               ? `Установлен на устройстве «${eq.device.name}». Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
