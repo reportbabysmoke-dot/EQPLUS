@@ -23,6 +23,8 @@ pub struct LiveDspConfig {
     pub clarity: f32,
     pub treble: f32,
     pub output_gain_db: f32,
+    pub mono: u32,
+    pub balance: f32,
 }
 
 impl LiveDspConfig {
@@ -39,6 +41,8 @@ impl LiveDspConfig {
             clarity: s.clarity,
             treble: s.treble,
             output_gain_db: s.output_gain_db,
+            mono: u32::from(s.mono),
+            balance: s.balance,
         }
     }
 
@@ -51,8 +55,8 @@ impl LiveDspConfig {
             treble: self.treble,
             output_gain_db: self.output_gain_db,
             limiter_enabled: self.limiter_enabled != 0,
-            mono: false,
-            balance: 0.0,
+            mono: self.mono != 0,
+            balance: self.balance,
         }
         .clamped()
     }
@@ -159,7 +163,7 @@ mod tests {
 
     #[test]
     fn binary_ipc_abi_matches_cpp_apo() {
-        assert_eq!(std::mem::size_of::<LiveDspConfig>(), 72);
+        assert_eq!(std::mem::size_of::<LiveDspConfig>(), 80);
         assert_eq!(std::mem::size_of::<ApoHeartbeat>(), 32);
     }
 

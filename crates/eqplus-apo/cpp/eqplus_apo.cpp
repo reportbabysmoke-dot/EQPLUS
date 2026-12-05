@@ -51,8 +51,10 @@ struct LiveDspConfig {
     float clarity;
     float treble;
     float output_gain_db;
+    uint32_t mono;
+    float balance;
 };
-static_assert(sizeof(LiveDspConfig) == 72, "LiveDspConfig ABI mismatch");
+static_assert(sizeof(LiveDspConfig) == 80, "LiveDspConfig ABI mismatch");
 
 struct ApoHeartbeat {
     uint32_t magic;

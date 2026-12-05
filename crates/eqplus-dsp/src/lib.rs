@@ -308,6 +308,8 @@ pub struct MultiChannelEqDsp {
     channels: usize,
     enabled: bool,
     limiter_enabled: bool,
+    mono: bool,
+    balance: f32,
     output_gain_linear: f32,
     coeffs: [BiquadCoeffs; 10],
     // Per-channel, per-stage DF2T state: [channel][stage]
@@ -322,6 +324,8 @@ impl MultiChannelEqDsp {
             channels: channels.clamp(1, 8),
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
+            mono: settings.mono,
+            balance: settings.balance,
             output_gain_linear: 1.0,
             coeffs: [BiquadCoeffs::IDENTITY; 10],
             z1: [[0.0; 10]; 8],
@@ -335,6 +339,8 @@ impl MultiChannelEqDsp {
         let s = settings.clamped();
         self.enabled = s.enabled;
         self.limiter_enabled = s.limiter_enabled;
+        self.mono = s.mono;
+        self.balance = s.balance;
         self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
 
         for (i, &freq) in BAND_FREQS.iter().enumerate() {
@@ -350,6 +356,8 @@ impl MultiChannelEqDsp {
         let ch_count = stride.min(self.channels).min(8);
         let gain = self.output_gain_linear;
         let limiter = self.limiter_enabled;
+        let mono = self.mono;
+        let bal = self.balance / 100.0;
 
         for f in 0..frames {
             let base = f * stride;
@@ -376,7 +384,24 @@ impl MultiChannelEqDsp {
                     self.z2[ch][st] = next_z2;
                     x = y;
                 }
-                x *= gain;
+                samples[base + ch] = x;
+            }
+
+            if mono && ch_count >= 2 {
+                let mid = 0.5 * (samples[base] + samples[base + 1]);
+                samples[base] = mid;
+                samples[base + 1] = mid;
+            }
+            if ch_count >= 2 {
+                if bal < 0.0 {
+                    samples[base + 1] *= 1.0 + bal;
+                } else if bal > 0.0 {
+                    samples[base] *= 1.0 - bal;
+                }
+            }
+
+            for ch in 0..ch_count {
+                let x = samples[base + ch] * gain;
                 samples[base + ch] = if limiter {
                     soft_limit(x)
                 } else {
