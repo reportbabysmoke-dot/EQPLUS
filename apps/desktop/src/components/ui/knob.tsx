@@ -90,6 +90,11 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         onPointerCancel={() => (drag.current = null)}
         onKeyDown={handleKeyDown}
         onDoubleClick={() => !disabled && commit(defaultValue)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          if (!disabled) commit(defaultValue)
+        }}
+        title="Правый клик или двойной клик — сброс на 0"
         className={cn(
           'touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',

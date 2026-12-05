@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react'
 import { useMeterSignal } from '../../hooks/use-meter-signal'
 import { formatDb } from '../../lib/eq'
 import { cn } from '../../lib/cn'
@@ -34,27 +35,35 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
     <Panel
       title="Выход"
       className={className}
-      bodyClassName="flex min-h-0 gap-5 px-5 py-4"
+      bodyClassName="flex min-h-0 gap-4 px-5 py-4"
       actions={
         <div className="flex items-center gap-2">
           {gain > 0 && (
-            <span className="border border-accent/40 bg-accent/10 px-1.5 font-pixel text-[11px] text-accent-soft">
+            <span className="border border-accent/40 bg-accent/10 px-1.5 font-pixel text-[11px] tabular-nums text-accent-soft">
               {boostPct}%
             </span>
           )}
           <span
             className={cn(
-              'border px-1.5 font-pixel text-xs uppercase transition-colors duration-75',
-              clipping ? 'border-hot bg-hot text-base shadow-[0_0_10px] shadow-hot/80' : 'border-line text-muted',
+              'flex items-center gap-1 border px-1.5 py-0.5 font-pixel text-xs uppercase transition-colors duration-75',
+              clipping
+                ? 'border-hot bg-hot text-base shadow-[0_0_10px] shadow-hot/80'
+                : 'border-line text-muted',
             )}
           >
+            <AlertTriangle className="size-3" aria-hidden="true" />
             Клип
           </span>
         </div>
       }
     >
-      <div className="flex min-h-0 flex-col items-center gap-2">
-        <span className={cn('font-pixel text-sm', gain > 6 ? 'text-warn' : 'text-accent-soft')}>
+      <div className="flex min-h-0 w-[4.75rem] shrink-0 flex-col items-center gap-2">
+        <span
+          className={cn(
+            'w-full text-center font-pixel text-sm tabular-nums whitespace-nowrap',
+            gain > 6 ? 'text-warn' : 'text-accent-soft',
+          )}
+        >
           {formatDb(gain)} дБ
         </span>
         <VerticalSlider

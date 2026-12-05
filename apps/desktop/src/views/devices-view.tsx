@@ -57,7 +57,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
       >
         <div className="flex flex-col gap-1 text-xs leading-relaxed text-muted">
           <span className="text-sm text-fg">
-            Собственный встроенный модуль Windows APO (`eqplus_apo.dll`) — работает без Equalizer APO и без VB-Cable.
+            Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
           </span>
           <span>
             {apoActive

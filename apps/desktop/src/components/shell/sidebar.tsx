@@ -67,19 +67,42 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
         })}
       </nav>
 
-      <div className="flex flex-col gap-1.5 border-t border-line p-4 text-sm">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn('size-2', enabled ? 'animate-pixel-blink bg-ok shadow-[0_0_8px] shadow-ok/80' : 'bg-muted')}
-            aria-hidden="true"
-          />
-          <span className="text-fg">{enabled ? 'Движок активен' : 'Обход (выкл.)'}</span>
+      <div className="border-t border-line p-3">
+        <div className="flex flex-col gap-2 rounded-lg border border-accent/25 bg-raised/70 p-3 shadow-[0_0_20px_-10px_rgba(236,72,153,0.45)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="relative flex size-2.5 items-center justify-center" aria-hidden="true">
+                {enabled && (
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink-400 opacity-75" />
+                )}
+                <span
+                  className={cn(
+                    'relative size-2 rounded-full',
+                    enabled
+                      ? 'bg-pink-500 shadow-[0_0_10px_#ec4899,0_0_18px_#f472b6]'
+                      : 'bg-muted',
+                  )}
+                />
+              </span>
+              <span className="text-xs font-semibold tracking-wide text-fg">
+                {enabled ? 'Движок активен' : 'Обход (выкл.)'}
+              </span>
+            </div>
+            <span className="rounded border border-line bg-base/70 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              {presetName}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-line/70 pt-2">
+            <span className="truncate font-sans text-xs font-bold tracking-wide text-accent-soft">
+              {telemetry.engineMode}
+            </span>
+          </div>
+
+          <p className="font-mono text-[11px] tabular-nums text-muted">
+            {telemetry.latencyMs.toFixed(1)} мс · ЦП {telemetry.cpuPercent.toFixed(1)}%
+          </p>
         </div>
-        <p className="truncate text-muted">{presetName}</p>
-        <p className="truncate font-mono text-xs text-accent-soft/90">{telemetry.engineMode}</p>
-        <p className="font-pixel text-xs text-muted">
-          {telemetry.latencyMs.toFixed(1)} мс · ЦП {telemetry.cpuPercent.toFixed(1)}%
-        </p>
       </div>
     </aside>
   )
