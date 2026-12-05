@@ -36,6 +36,7 @@ export function AboutView() {
     arch: 'x86_64',
     configDir: 'C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS',
     apoDataDir: 'C:\\ProgramData\\EQPLUS',
+    debugLogPath: 'C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS\\eqplus-debug.log',
   })
   const [selectedLib, setSelectedLib] = useState<OssLib | null>(null)
 
@@ -79,9 +80,9 @@ export function AboutView() {
           </p>
 
           <p className="font-light text-[13px] leading-relaxed text-fg/75">
-            EQPLUS — лёгкий системный эквалайзер с собственным модулем Windows APO. Поддерживает 10-полосную настройку
-            частот, усиление басов, разгон громкости выше 100% с защитным лимитером и поприложенческий микшер в реальном
-            времени.
+            EQPLUS — современная улучшенная альтернатива Equalizer APO с собственным модулем Windows APO на Rust.
+            Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100%
+            с защитным лимитером, поприложенческий микшер и автопамять пресетов для каждого устройства.
           </p>
 
           <div className="flex flex-col gap-1.5 pt-1 text-[13px] text-fg/80">
@@ -105,6 +106,16 @@ export function AboutView() {
               >
                 <FolderOpen className="size-3.5" aria-hidden="true" />
                 {info.apoDataDir}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Журнал работы (пришлите этот файл, если что-то не работает):</span>
+              <button
+                type="button"
+                onClick={() => void openPath(info.debugLogPath)}
+                className="font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+              >
+                eqplus-debug.log
               </button>
             </div>
           </div>
@@ -136,23 +147,20 @@ export function AboutView() {
       <section>
         <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Используемое ПО с открытым исходным кодом...</h2>
         <div className="rounded-lg border border-line bg-panel px-5 py-3">
-          <div className="divide-y divide-line/60">
+          <div className="flex flex-col gap-1.5">
             {OSS_LIBS.map((lib) => (
-              <div key={lib.name} className="flex items-center justify-between gap-4 py-2 text-[13px]">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void openPath(lib.url)}
-                    className="font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
-                  >
-                    {lib.name}
-                  </button>
-                  <span className="font-mono text-[11px] text-muted">{lib.license}</span>
-                </div>
+              <div key={lib.name} className="grid grid-cols-[190px_auto] items-center gap-x-4 py-0.5 text-[13px]">
+                <button
+                  type="button"
+                  onClick={() => void openPath(lib.url)}
+                  className="justify-self-start text-left font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
+                >
+                  {lib.name}
+                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedLib(lib)}
-                  className="text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                  className="justify-self-start text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
                 >
                   показать лицензию
                 </button>

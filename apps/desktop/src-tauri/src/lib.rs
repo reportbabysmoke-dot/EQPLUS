@@ -1,3 +1,5 @@
+mod debug_log;
+
 use eqplus_audio::apo_installer::NativeApoStatus;
 use eqplus_audio::AudioEngine;
 use eqplus_core::ipc::shared_data_dir;
@@ -34,6 +36,7 @@ struct AboutInfo {
     arch: &'static str,
     config_dir: String,
     apo_data_dir: String,
+    debug_log_path: String,
 }
 
 #[cfg(windows)]
@@ -172,12 +175,22 @@ fn get_apo_status(app: State<'_, AppState>) -> NativeApoStatus {
 
 #[tauri::command]
 fn install_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
-    app.engine.install_native_apo()
+    let res = app.engine.install_native_apo();
+    match &res {
+        Ok(msg) => debug_log::log_line("INFO", "apo", &format!("install_native_apo ok: {msg}")),
+        Err(err) => debug_log::log_line("ERROR", "apo", &format!("install_native_apo failed: {err}")),
+    }
+    res
 }
 
 #[tauri::command]
 fn uninstall_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
-    app.engine.uninstall_native_apo()
+    let res = app.engine.uninstall_native_apo();
+    match &res {
+        Ok(msg) => debug_log::log_line("INFO", "apo", &format!("uninstall_native_apo ok: {msg}")),
+        Err(err) => debug_log::log_line("ERROR", "apo", &format!("uninstall_native_apo failed: {err}")),
+    }
+    res
 }
 
 #[tauri::command]
@@ -186,6 +199,7 @@ fn get_about_info() -> AboutInfo {
         .and_then(|p| p.parent().map(|d| d.display().to_string()))
         .unwrap_or_else(|| "C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS".to_string());
     let apo_data_dir = shared_data_dir().display().to_string();
+    let debug_log_path = debug_log::debug_log_path().display().to_string();
 
     #[cfg(windows)]
     let os_info = "Windows (x64 Core Audio / WASAPI)".to_string();
@@ -199,6 +213,7 @@ fn get_about_info() -> AboutInfo {
         arch: std::env::consts::ARCH,
         config_dir,
         apo_data_dir,
+        debug_log_path,
     }
 }
 
@@ -217,12 +232,35 @@ fn open_path(target: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let version = env!("CARGO_PKG_VERSION");
+    let commit = option_env!("EQPLUS_GIT_COMMIT").unwrap_or("dev");
+    debug_log::init_debug_log(version, commit);
+
     let persisted = load_persisted_state();
     let start_minimized = std::env::args().any(|a| a == "--minimized");
+    debug_log::log_line(
+        "INFO",
+        "config",
+        &format!(
+            "loaded state: eq_enabled={} device={:?} minimized={}",
+            persisted.eq.enabled,
+            persisted.selected_device_id,
+            start_minimized
+        ),
+    );
     let engine = AudioEngine::start(
         persisted.eq.clone(),
         persisted.selected_device_id.clone(),
         persisted.mic.clone(),
+    );
+    let apo = engine.native_apo_status();
+    debug_log::log_line(
+        "INFO",
+        "audio",
+        &format!(
+            "engine started | dll_bundled={} dll_installed={} attached={} processing_live={}",
+            apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.processing_live
+        ),
     );
 
     tauri::Builder::default()

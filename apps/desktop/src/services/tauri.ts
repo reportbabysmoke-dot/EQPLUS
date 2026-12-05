@@ -177,6 +177,7 @@ export type AboutInfo = {
   arch: string
   configDir: string
   apoDataDir: string
+  debugLogPath: string
 }
 
 export async function fetchAboutInfo(): Promise<AboutInfo | null> {
