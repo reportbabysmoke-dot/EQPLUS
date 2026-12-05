@@ -224,3 +224,18 @@ export async function openSettingsWindow(): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('open_settings_window')
 }
+
+export type MasterVolumeInfo = {
+  volume: number
+  muted: boolean
+}
+
+export async function fetchMasterVolume(): Promise<MasterVolumeInfo | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<MasterVolumeInfo>('get_master_volume')
+}
+
+export async function pushMasterVolume(volume: number, muted: boolean): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_master_volume', { volume, muted })
+}

@@ -126,6 +126,24 @@ fn get_mixer_channels(app: State<'_, AppState>) -> Vec<MixerChannelInfo> {
     app.engine.list_mixer_channels()
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MasterVolumeInfo {
+    volume: u8,
+    muted: bool,
+}
+
+#[tauri::command]
+fn get_master_volume(app: State<'_, AppState>) -> MasterVolumeInfo {
+    let (volume, muted) = app.engine.get_master_volume();
+    MasterVolumeInfo { volume, muted }
+}
+
+#[tauri::command]
+fn set_master_volume(app: State<'_, AppState>, volume: u8, muted: bool) -> Result<(), String> {
+    app.engine.set_master_volume(volume, muted)
+}
+
 #[tauri::command]
 fn set_mixer_channel(
     app: State<'_, AppState>,
@@ -564,6 +582,8 @@ pub fn run() {
             get_input_devices,
             get_mixer_channels,
             set_mixer_channel,
+            get_master_volume,
+            set_master_volume,
             get_telemetry,
             set_mic_settings,
             set_preferences,

@@ -21,7 +21,7 @@ import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
 import { VerticalSlider } from '../components/ui/vertical-slider'
 import { cn } from '../lib/cn'
-import { fetchMixerChannels, isTauriRuntime, pushMixerChannel } from '../services/tauri'
+import { fetchMasterVolume, fetchMixerChannels, isTauriRuntime, pushMasterVolume, pushMixerChannel } from '../services/tauri'
 
 type Channel = {
   id: string
@@ -213,12 +213,24 @@ function ChannelStrip({
 
 export function MixerView({ eq }: { eq: Equalizer }) {
   const [channels, setChannels] = useState<Channel[]>(() => (isTauriRuntime() ? [] : FALLBACK_CHANNELS))
+  const [masterVol, setMasterVol] = useState(100)
+  const [masterMuted, setMasterMuted] = useState(false)
+  const lastMasterEditRef = useRef<number>(0)
   const [query, setQuery] = useState('')
   const [soloId, setSoloId] = useState<string | null>(null)
   const logicalVolRef = useRef<Record<string, number>>({})
   const preSoloMuteRef = useRef<Record<string, boolean>>({})
   const baseGainRef = useRef<number | null>(null)
   const lastEditAtRef = useRef<number>(0)
+
+  const updateMaster = (volume: number, muted: boolean) => {
+    lastMasterEditRef.current = Date.now()
+    setMasterVol(volume)
+    setMasterMuted(muted)
+    if (isTauriRuntime()) {
+      void pushMasterVolume(volume, muted)
+    }
+  }
 
   const syncBoostAndVolumes = (nextChannels: Channel[]) => {
     lastEditAtRef.current = Date.now()
@@ -254,7 +266,11 @@ export function MixerView({ eq }: { eq: Equalizer }) {
   const refresh = async () => {
     if (!isTauriRuntime()) return
     try {
-      const live = await fetchMixerChannels()
+      const [live, master] = await Promise.all([fetchMixerChannels(), fetchMasterVolume()])
+      if (master && Date.now() - lastMasterEditRef.current > 800) {
+        setMasterVol(master.volume)
+        setMasterMuted(master.muted)
+      }
       setChannels((prev) => {
         const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
         const recentlyEdited = Date.now() - lastEditAtRef.current < 1800
@@ -439,30 +455,97 @@ export function MixerView({ eq }: { eq: Equalizer }) {
         </div>
       )}
 
-      {channels.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-panel p-8 text-sm text-muted">
-          Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
-        </div>
-      ) : (
-        <>
-          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-1">
-            {visibleChannels.map((c) => (
-              <ChannelStrip
-                key={c.id}
-                channel={c}
-                isSolo={soloId === c.id}
-                onChange={updateChannel}
-                onToggleSolo={toggleSolo}
-                onToggleBoost={toggleBoost}
-              />
-            ))}
+      <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-1">
+        <div className="glow-hover flex w-44 shrink-0 flex-col items-center gap-2.5 rounded-lg border border-accent/50 bg-panel p-3.5">
+          <div className="flex w-full items-center justify-between gap-1">
+            <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] uppercase text-accent-soft">
+              Windows
+            </span>
+            <button
+              type="button"
+              title="Сбросить общую громкость на 100%"
+              onClick={() => updateMaster(100, false)}
+              className="text-[11px] text-muted transition-colors hover:text-accent-soft"
+            >
+              100%
+            </button>
           </div>
-          <p className="font-normal text-xs leading-tight text-fg/65">
-            Совет: тяните ползунок выше 100% или нажмите «×2», чтобы сделать тихое голосовое сообщение (ГС) в Telegram /
-            AyuGram вдвое громче, не оглушая остальные программы.
-          </p>
-        </>
-      )}
+
+          <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border border-accent/40 bg-accent/10">
+            {masterMuted ? (
+              <VolumeX className="size-5 text-hot" aria-hidden="true" />
+            ) : (
+              <Volume2 className="size-5 text-accent" aria-hidden="true" />
+            )}
+          </div>
+
+          <span className="w-full truncate text-center text-sm text-fg" title="Общая громкость Windows">
+            Общая громкость
+          </span>
+
+          <div className="flex min-h-0 flex-1 gap-3">
+            <VerticalSlider
+              value={masterVol}
+              min={0}
+              max={100}
+              step={1}
+              defaultValue={100}
+              label="Общая громкость Windows"
+              valueText={`${masterVol}%`}
+              onChange={(v) => updateMaster(v, masterMuted && v === 0)}
+              disabled={masterMuted}
+            />
+            <div className="flex gap-1">
+              <LevelMeter label="L" level={masterMuted ? -60 : eq.telemetry.leftDb} peak={masterMuted ? -60 : eq.telemetry.peakLeftDb} segments={24} />
+              <LevelMeter label="R" level={masterMuted ? -60 : eq.telemetry.rightDb} peak={masterMuted ? -60 : eq.telemetry.peakRightDb} segments={24} />
+            </div>
+          </div>
+
+          <span className="font-mono text-sm tabular-nums text-accent-soft">{masterVol}%</span>
+
+          <div className="h-7 w-full text-center text-[11px] leading-7 text-muted truncate" title={eq.device.name}>
+            {eq.device.name}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={masterMuted}
+            onClick={() => updateMaster(masterVol, !masterMuted)}
+            className={cn(
+              'flex h-8 w-full items-center justify-center gap-1.5 border font-pixel text-xs uppercase outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60',
+              masterMuted
+                ? 'border-hot/60 bg-hot/15 text-hot'
+                : 'btn-pixel border-accent/40 bg-raised text-fg hover:border-accent/70',
+            )}
+          >
+            {masterMuted ? <VolumeX className="size-3.5" aria-hidden="true" /> : <Volume2 className="size-3.5" aria-hidden="true" />}
+            {masterMuted ? 'Без звука' : 'Заглушить'}
+          </button>
+        </div>
+
+        <div className="my-2 w-px shrink-0 bg-line" aria-hidden="true" />
+
+        {visibleChannels.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-panel p-8 text-sm text-muted">
+            Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
+          </div>
+        ) : (
+          visibleChannels.map((c) => (
+            <ChannelStrip
+              key={c.id}
+              channel={c}
+              isSolo={soloId === c.id}
+              onChange={updateChannel}
+              onToggleSolo={toggleSolo}
+              onToggleBoost={toggleBoost}
+            />
+          ))
+        )}
+      </div>
+      <p className="font-normal text-xs leading-tight text-fg/65">
+        Совет: ползунок «Общая громкость» синхронизирован с громкостью Windows, а у отдельных программ можно тянуть выше
+        100% (или нажать «×2») для усиления тихих ГС в Telegram / AyuGram.
+      </p>
     </div>
   )
 }

@@ -168,4 +168,14 @@ impl AudioEngine {
         let dev = self.selected_device.lock().ok().map(|s| s.clone());
         platform::set_mixer_channel(dev.as_deref(), channel_id, volume, muted)
     }
+
+    pub fn get_master_volume(&self) -> (u8, bool) {
+        let dev = self.selected_device.lock().ok().map(|s| s.clone());
+        platform::get_master_volume(dev.as_deref())
+    }
+
+    pub fn set_master_volume(&self, volume: u8, muted: bool) -> Result<(), String> {
+        let dev = self.selected_device.lock().ok().map(|s| s.clone());
+        platform::set_master_volume(dev.as_deref(), volume, muted)
+    }
 }

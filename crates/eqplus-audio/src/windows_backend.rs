@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
-use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eMultimedia, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
     IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
@@ -587,6 +587,45 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
             .into_iter()
             .filter_map(|k| by_key.remove(&k))
             .collect()
+    }
+}
+
+pub fn get_master_volume(_device_id: Option<&str>) -> (u8, bool) {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+            return (100, false);
+        };
+        let Some(dev) = default_render_device(&enumerator) else {
+            return (100, false);
+        };
+        let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) else {
+            return (100, false);
+        };
+        let scalar = ep_vol.GetMasterVolumeLevelScalar().unwrap_or(1.0);
+        let muted = ep_vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        ((scalar.clamp(0.0, 1.0) * 100.0).round() as u8, muted)
+    }
+}
+
+pub fn set_master_volume(_device_id: Option<&str>, volume: u8, muted: bool) -> Result<(), String> {
+    let _com = ComGuard::init();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let dev = default_render_device(&enumerator)
+            .ok_or_else(|| "Нет устройства вывода по умолчанию".to_string())?;
+        let ep_vol: IAudioEndpointVolume = dev
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let scalar = (volume.min(100) as f32) / 100.0;
+        ep_vol
+            .SetMasterVolumeLevelScalar(scalar, std::ptr::null())
+            .map_err(|e| e.to_string())?;
+        ep_vol
+            .SetMute(muted, std::ptr::null())
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
 

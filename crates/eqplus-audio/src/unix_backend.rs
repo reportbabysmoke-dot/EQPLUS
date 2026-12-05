@@ -29,6 +29,14 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
     Vec::new()
 }
 
+pub fn get_master_volume(_device_id: Option<&str>) -> (u8, bool) {
+    (100, false)
+}
+
+pub fn set_master_volume(_device_id: Option<&str>, _volume: u8, _muted: bool) -> Result<(), String> {
+    Ok(())
+}
+
 pub fn set_mixer_channel(_device_id: Option<&str>, _channel_id: &str, _volume: u8, _muted: bool) -> Result<(), String> {
     Ok(())
 }
