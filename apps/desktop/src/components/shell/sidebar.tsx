@@ -108,13 +108,13 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px] tabular-nums">
-            <div className="flex items-center justify-between rounded bg-base/80 px-2 py-1 text-muted">
-              <span>Задерж.</span>
-              <span className="text-fg/90">{telemetry.latencyMs.toFixed(1)} мс</span>
+            <div className="flex items-center justify-between gap-1 rounded bg-base/80 px-2 py-1 text-muted">
+              <span>Лаг</span>
+              <span className="whitespace-nowrap text-fg/90">{telemetry.latencyMs.toFixed(1)} мс</span>
             </div>
-            <div className="flex items-center justify-between rounded bg-base/80 px-2 py-1 text-muted">
+            <div className="flex items-center justify-between gap-1 rounded bg-base/80 px-2 py-1 text-muted">
               <span>ЦП</span>
-              <span className="text-fg/90">{telemetry.cpuPercent.toFixed(1)}%</span>
+              <span className="whitespace-nowrap text-fg/90">{telemetry.cpuPercent.toFixed(1)}%</span>
             </div>
           </div>
         </div>

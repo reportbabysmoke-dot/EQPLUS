@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { App } from './App'
 import './index.css'
 
@@ -11,6 +12,10 @@ const ZOOM_KEY = 'eqplus.uiZoom.v1'
 const ZOOM_MIN = 0.85
 const ZOOM_MAX = 1.25
 const ZOOM_STEP = 0.05
+
+function isTauri() {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
 
 let currentZoom = 1
 try {
@@ -24,7 +29,9 @@ try {
 
 const applyZoom = (next: number) => {
   currentZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(next.toFixed(2))))
-  document.documentElement.style.zoom = String(currentZoom)
+  if (isTauri()) {
+    void getCurrentWebview().setZoom(currentZoom).catch(() => {})
+  }
   try {
     window.localStorage.setItem(ZOOM_KEY, String(currentZoom))
   } catch {
