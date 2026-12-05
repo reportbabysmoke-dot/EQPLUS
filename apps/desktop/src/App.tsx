@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useEqualizer } from './hooks/use-equalizer'
+import { SettingsDialog } from './components/settings/settings-dialog'
 import { Sidebar, type ViewId } from './components/shell/sidebar'
 import { TitleBar } from './components/shell/title-bar'
 import { DevicesView } from './views/devices-view'
@@ -7,12 +8,16 @@ import { EqualizerView } from './views/equalizer-view'
 import { MicrophoneView } from './views/microphone-view'
 import { MixerView } from './views/mixer-view'
 import { OverviewView } from './views/overview-view'
-import { SettingsView } from './views/settings-view'
-import { AboutView } from './views/about-view'
 
 export function App() {
   const [view, setView] = useState<ViewId>('equalizer')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const eq = useEqualizer()
+
+  const handleNavigate = (next: ViewId) => {
+    setSettingsOpen(false)
+    setView(next)
+  }
 
   return (
     <div className="flex h-screen w-screen overflow-hidden flex-col bg-base">
@@ -20,7 +25,9 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar
           active={view}
-          onNavigate={setView}
+          onNavigate={handleNavigate}
+          settingsOpen={settingsOpen}
+          onOpenSettings={() => setSettingsOpen(true)}
           enabled={eq.enabled}
           presetName={eq.presetName}
           telemetry={eq.telemetry}
@@ -31,10 +38,9 @@ export function App() {
           {view === 'mixer' && <MixerView />}
           {view === 'devices' && <DevicesView eq={eq} />}
           {view === 'microphone' && <MicrophoneView eq={eq} />}
-          {view === 'settings' && <SettingsView eq={eq} />}
-          {view === 'about' && <AboutView />}
         </main>
       </div>
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} eq={eq} />
     </div>
   )
 }

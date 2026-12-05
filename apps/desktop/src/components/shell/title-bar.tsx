@@ -44,30 +44,30 @@ export function TitleBar() {
           type="button"
           aria-label="Свернуть"
           onClick={handleMinimize}
-          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
+          className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
-          <svg className="size-2.5" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
-            <path d="M1 5h8" />
+          <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M1.5 6h9" />
           </svg>
         </button>
         <button
           type="button"
           aria-label="Развернуть"
           onClick={handleToggleMaximize}
-          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
+          className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
-          <svg className="size-2.5" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="7" height="7" />
+          <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="2" y="2" width="8" height="8" />
           </svg>
         </button>
         <button
           type="button"
           aria-label="Закрыть"
           onClick={handleClose}
-          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
+          className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
         >
-          <svg className="size-2.5" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
-            <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+          <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M2 2l8 8M10 2l-8 8" />
           </svg>
         </button>
       </div>
