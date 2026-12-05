@@ -48,7 +48,7 @@ export function AboutView() {
 
   return (
     <div className="flex flex-col gap-4 p-5">
-      <PageHeader title="О программе" description="Система › О программе" />
+      <PageHeader title="О программе" description="Настройки › О программе" />
 
       <div className="flex items-center gap-4 py-2">
         <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-accent/10 shadow-[0_0_32px_-4px_rgba(169,155,255,0.8)]">

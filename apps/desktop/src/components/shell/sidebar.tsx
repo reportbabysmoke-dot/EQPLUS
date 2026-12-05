@@ -1,16 +1,50 @@
-import { Info, LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Info,
+  LayoutGrid,
+  Mic,
+  Settings,
+  SlidersHorizontal,
+  SlidersVertical,
+  Speaker,
+  type LucideIcon,
+} from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
 
 export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'settings' | 'about'
 
-export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
-  { id: 'overview', label: 'Обзор', icon: LayoutGrid },
-  { id: 'equalizer', label: 'Эквалайзер', icon: SlidersHorizontal },
-  { id: 'mixer', label: 'Микшер', icon: SlidersVertical },
-  { id: 'devices', label: 'Устройства', icon: Speaker },
-  { id: 'microphone', label: 'Микрофон', icon: Mic },
-  { id: 'settings', label: 'Настройки', icon: Settings },
+type NavItem = { id: ViewId; label: string; icon: LucideIcon }
+type NavGroup = { id: string; title: string; items: NavItem[] }
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'sound',
+    title: 'Звук',
+    items: [
+      { id: 'overview', label: 'Обзор', icon: LayoutGrid },
+      { id: 'equalizer', label: 'Эквалайзер', icon: SlidersHorizontal },
+      { id: 'mixer', label: 'Микшер', icon: SlidersVertical },
+    ],
+  },
+  {
+    id: 'hardware',
+    title: 'Оборудование',
+    items: [
+      { id: 'devices', label: 'Устройства', icon: Speaker },
+      { id: 'microphone', label: 'Микрофон', icon: Mic },
+    ],
+  },
+  {
+    id: 'settings',
+    title: 'Настройки',
+    items: [
+      { id: 'settings', label: 'Основные', icon: Settings },
+      { id: 'about', label: 'О программе', icon: Info },
+    ],
+  },
 ]
 
 type SidebarProps = {
@@ -22,6 +56,12 @@ type SidebarProps = {
 }
 
 export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: SidebarProps) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+
+  const toggleGroup = (groupId: string) => {
+    setCollapsed((prev) => ({ ...prev, [groupId]: !prev[groupId] }))
+  }
+
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
       <div className="flex h-16 items-center px-4">
@@ -33,67 +73,60 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
         </span>
       </div>
 
-      <nav aria-label="Навигация" className="flex flex-1 flex-col gap-1 px-3">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const current = id === active
+      <nav aria-label="Навигация" className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3">
+        {NAV_GROUPS.map((group) => {
+          const isCollapsed = Boolean(collapsed[group.id])
           return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onNavigate(id)}
-              aria-current={current ? 'page' : undefined}
-              className={cn(
-                'relative flex h-9 items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
-                current
-                  ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
-                  : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
-              )}
-            >
-              {current && (
-                <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
-                  {[0, 1, 2, 3].map((d) => (
-                    <span
-                      key={d}
-                      className="h-1 w-0.5 animate-pixel-blink bg-accent"
-                      style={{ animationDelay: `${d * 0.2}s` }}
-                    />
-                  ))}
-                </span>
-              )}
-              <Icon className={cn('size-4', current && 'text-accent')} aria-hidden="true" />
-              {label}
-            </button>
+            <div key={group.id} className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.id)}
+                className="flex items-center gap-1.5 px-1.5 py-1 text-left text-xs font-semibold tracking-wide text-accent-soft transition-colors hover:text-fg"
+              >
+                {isCollapsed ? (
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{group.title}</span>
+              </button>
+
+              {!isCollapsed &&
+                group.items.map(({ id, label, icon: Icon }) => {
+                  const current = id === active
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onNavigate(id)}
+                      aria-current={current ? 'page' : undefined}
+                      className={cn(
+                        'relative flex h-8.5 items-center gap-2.5 border pl-4 pr-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
+                        current
+                          ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
+                          : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
+                      )}
+                    >
+                      {current && (
+                        <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
+                          {[0, 1, 2, 3].map((d) => (
+                            <span
+                              key={d}
+                              className="h-1 w-0.5 animate-pixel-blink bg-accent"
+                              style={{ animationDelay: `${d * 0.2}s` }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                      <Icon className={cn('size-4 shrink-0', current && 'text-accent')} aria-hidden="true" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  )
+                })}
+            </div>
           )
         })}
       </nav>
-
-      <div className="px-3 pb-2">
-        <button
-          type="button"
-          onClick={() => onNavigate('about')}
-          aria-current={active === 'about' ? 'page' : undefined}
-          className={cn(
-            'relative flex h-9 w-full items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
-            active === 'about'
-              ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
-              : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
-          )}
-        >
-          {active === 'about' && (
-            <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
-              {[0, 1, 2, 3].map((d) => (
-                <span
-                  key={d}
-                  className="h-1 w-0.5 animate-pixel-blink bg-accent"
-                  style={{ animationDelay: `${d * 0.2}s` }}
-                />
-              ))}
-            </span>
-          )}
-          <Info className={cn('size-4', active === 'about' && 'text-accent')} aria-hidden="true" />
-          О программе
-        </button>
-      </div>
 
       <div className="border-t border-line p-3">
         <div className="relative flex flex-col gap-2.5 overflow-hidden rounded-lg border border-accent/25 bg-gradient-to-b from-raised/90 to-base/90 p-3 shadow-[0_0_24px_-12px_rgba(169,155,255,0.5)]">

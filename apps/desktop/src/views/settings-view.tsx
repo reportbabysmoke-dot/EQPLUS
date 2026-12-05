@@ -16,7 +16,7 @@ export function SettingsView({ eq }: { eq: Equalizer }) {
 
   return (
     <div className="flex flex-col gap-4 p-5">
-      <PageHeader title="Настройки" description="Параметры приложения и аудиодвижка (сохраняются автоматически)" />
+      <PageHeader title="Основные" description="Настройки › Основные (сохраняются автоматически)" />
       <div className="grid grid-cols-2 gap-4">
         <Panel title="Основные" bodyClassName="flex flex-col">
           {TOGGLES.map((t) => (
