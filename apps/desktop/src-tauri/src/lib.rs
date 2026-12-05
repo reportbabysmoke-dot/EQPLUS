@@ -391,7 +391,7 @@ fn clear_app_cache(app: tauri::AppHandle, target: String) -> Result<u64, String>
 }
 
 #[tauri::command]
-fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("settings") {
         let _ = win.show();
         let _ = win.unminimize();
@@ -399,7 +399,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         &app,
         "settings",
         WebviewUrl::App("index.html".into()),
@@ -411,9 +411,13 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     .min_inner_size(620.0, 440.0)
     .decorations(false)
     .resizable(true)
-    .center()
-    .build()
-    .map_err(|e| e.to_string())?;
+    .center();
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon).map_err(|e| e.to_string())?;
+    }
+
+    builder.build().map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -542,6 +546,8 @@ pub fn run() {
                 if minimize_to_tray {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if let Some(settings_win) = window.app_handle().get_webview_window("settings") {
+                    let _ = settings_win.close();
                 }
             }
         })
