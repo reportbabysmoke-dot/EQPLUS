@@ -8,6 +8,7 @@
 #include <ksmedia.h>
 #include <AudioEngineBaseAPO.h>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
 
@@ -19,6 +20,9 @@ DEFINE_GUID(CLSID_EQPlusAPO,
 static const wchar_t* LIVE_CONFIG_PATH = L"C:\\ProgramData\\EQPLUS\\live_dsp.bin";
 static const wchar_t* HEARTBEAT_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_status.bin";
 static const wchar_t* TRACE_LOG_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_trace.log";
+
+static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
+static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
 
 static void appendTrace(const char* msg) {
     HANDLE hFile = CreateFileW(
@@ -37,8 +41,18 @@ static void appendTrace(const char* msg) {
     CloseHandle(hFile);
 }
 
-static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
-static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
+static void appendTraceGuid(const char* prefix, REFIID riid) {
+    char buf[160];
+    std::snprintf(
+        buf, sizeof(buf),
+        "%s {%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+        prefix,
+        riid.Data1, riid.Data2, riid.Data3,
+        riid.Data4[0], riid.Data4[1], riid.Data4[2], riid.Data4[3],
+        riid.Data4[4], riid.Data4[5], riid.Data4[6], riid.Data4[7]
+    );
+    appendTrace(buf);
+}
 
 struct LiveDspConfig {
     uint32_t magic;
@@ -63,7 +77,6 @@ struct ApoHeartbeat {
 };
 static_assert(sizeof(ApoHeartbeat) == 32, "ApoHeartbeat ABI mismatch");
 
-// Rust staticlib FFI (`crates/eqplus-apo/src/lib.rs`)
 struct EqPlusApoHandle;
 extern "C" {
     EqPlusApoHandle* eqplus_dsp_create(float sample_rate, uint32_t channels);
@@ -103,17 +116,121 @@ static APO_REG_PROPERTIES g_regProps = {
     { __uuidof(IAudioProcessingObject) }
 };
 
+/// Non-delegating IUnknown for COM Aggregation (required by Windows audiodg.exe!).
+struct INonDelegatingUnknown {
+    virtual HRESULT STDMETHODCALLTYPE NonDelegatingQueryInterface(REFIID riid, void** ppv) = 0;
+    virtual ULONG   STDMETHODCALLTYPE NonDelegatingAddRef() = 0;
+    virtual ULONG   STDMETHODCALLTYPE NonDelegatingRelease() = 0;
+};
+
+/// Minimal self-contained `IAudioMediaType` for returning a 32-bit IEEE float format suggestion (`S_FALSE`).
+class FloatAudioMediaType final : public IAudioMediaType {
+public:
+    FloatAudioMediaType(DWORD channels, FLOAT sampleRate, DWORD channelMask)
+        : m_refCount(1)
+    {
+        g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
+        std::memset(&m_wfx, 0, sizeof(m_wfx));
+        m_wfx.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        m_wfx.Format.nChannels = static_cast<WORD>(channels);
+        m_wfx.Format.nSamplesPerSec = static_cast<DWORD>(sampleRate);
+        m_wfx.Format.wBitsPerSample = 32;
+        m_wfx.Format.nBlockAlign = static_cast<WORD>(channels * 4);
+        m_wfx.Format.nAvgBytesPerSec = m_wfx.Format.nSamplesPerSec * m_wfx.Format.nBlockAlign;
+        m_wfx.Format.cbSize = 22;
+        m_wfx.Samples.wValidBitsPerSample = 32;
+        m_wfx.dwChannelMask = channelMask ? channelMask : (channels == 1 ? SPEAKER_FRONT_CENTER : (SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT));
+        m_wfx.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+
+        m_uncompressed.guidFormatType = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        m_uncompressed.dwSamplesPerFrame = channels;
+        m_uncompressed.dwBytesPerSampleContainer = 4;
+        m_uncompressed.dwValidBitsPerSample = 32;
+        m_uncompressed.fFramesPerSecond = sampleRate;
+        m_uncompressed.dwChannelMask = m_wfx.dwChannelMask;
+    }
+
+    ~FloatAudioMediaType() {
+        g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (riid == IID_IUnknown || riid == __uuidof(IAudioMediaType)) {
+            *ppv = static_cast<IAudioMediaType*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return static_cast<ULONG>(m_refCount.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        ULONG rem = static_cast<ULONG>(m_refCount.fetch_sub(1, std::memory_order_acq_rel) - 1);
+        if (rem == 0) delete this;
+        return rem;
+    }
+
+    STDMETHODIMP IsCompressedFormat(BOOL* pfCompressed) override {
+        if (!pfCompressed) return E_POINTER;
+        *pfCompressed = FALSE;
+        return S_OK;
+    }
+
+    STDMETHODIMP IsEqual(IAudioMediaType* pOther, DWORD* pdwFlags) override {
+        if (!pOther || !pdwFlags) return E_POINTER;
+        UNCOMPRESSEDAUDIOFORMAT other{};
+        if (FAILED(pOther->GetUncompressedAudioFormat(&other))) {
+            *pdwFlags = 0;
+            return S_FALSE;
+        }
+        if (other.guidFormatType == m_uncompressed.guidFormatType &&
+            other.dwSamplesPerFrame == m_uncompressed.dwSamplesPerFrame &&
+            other.dwBytesPerSampleContainer == m_uncompressed.dwBytesPerSampleContainer &&
+            other.dwValidBitsPerSample == m_uncompressed.dwValidBitsPerSample &&
+            other.fFramesPerSecond == m_uncompressed.fFramesPerSecond)
+        {
+            *pdwFlags = AUDIOMEDIATYPE_EQUAL_FORMAT_TYPES | AUDIOMEDIATYPE_EQUAL_FORMAT_DATA | AUDIOMEDIATYPE_EQUAL_FORMAT_USER_DATA;
+            return S_OK;
+        }
+        *pdwFlags = 0;
+        return S_FALSE;
+    }
+
+    STDMETHODIMP_(const WAVEFORMATEX*) GetAudioFormat() override {
+        return reinterpret_cast<const WAVEFORMATEX*>(&m_wfx);
+    }
+
+    STDMETHODIMP GetUncompressedAudioFormat(UNCOMPRESSEDAUDIOFORMAT* pFmt) override {
+        if (!pFmt) return E_POINTER;
+        *pFmt = m_uncompressed;
+        return S_OK;
+    }
+
+private:
+    std::atomic<long>       m_refCount;
+    WAVEFORMATEXTENSIBLE    m_wfx;
+    UNCOMPRESSEDAUDIOFORMAT m_uncompressed;
+};
+
 class EQPlusAPO final
-    : public IAudioProcessingObject
+    : public INonDelegatingUnknown
+    , public IAudioProcessingObject
     , public IAudioProcessingObjectRT
     , public IAudioProcessingObjectConfiguration
     , public IAudioSystemEffects2
 {
 public:
-    EQPlusAPO()
+    explicit EQPlusAPO(IUnknown* pUnkOuter)
         : m_refCount(1)
+        , m_pUnkOuter(pUnkOuter ? pUnkOuter : reinterpret_cast<IUnknown*>(static_cast<INonDelegatingUnknown*>(this)))
         , m_bIsInitialized(false)
         , m_bIsLocked(false)
+        , m_loggedFirstProcess(false)
         , m_dsp(nullptr)
         , m_sampleRate(48000.0f)
         , m_channels(2)
@@ -133,12 +250,18 @@ public:
         g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
     }
 
-    // IUnknown
-    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    // Non-delegating IUnknown (used directly by outer aggregator!)
+    STDMETHODIMP NonDelegatingQueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
 
-        if (riid == IID_IUnknown || riid == __uuidof(IAudioProcessingObject)) {
+        if (riid == IID_IUnknown) {
+            *ppv = static_cast<INonDelegatingUnknown*>(this);
+            NonDelegatingAddRef();
+            return S_OK;
+        }
+
+        if (riid == __uuidof(IAudioProcessingObject)) {
             *ppv = static_cast<IAudioProcessingObject*>(this);
         } else if (riid == __uuidof(IAudioProcessingObjectRT)) {
             *ppv = static_cast<IAudioProcessingObjectRT*>(this);
@@ -151,20 +274,35 @@ public:
         } else {
             return E_NOINTERFACE;
         }
-        AddRef();
+
+        // Standard COM aggregation rule: AddRef goes to the controlling outer IUnknown.
+        reinterpret_cast<IUnknown*>(*ppv)->AddRef();
         return S_OK;
     }
 
-    STDMETHODIMP_(ULONG) AddRef() override {
+    STDMETHODIMP_(ULONG) NonDelegatingAddRef() override {
         return static_cast<ULONG>(m_refCount.fetch_add(1, std::memory_order_relaxed) + 1);
     }
 
-    STDMETHODIMP_(ULONG) Release() override {
+    STDMETHODIMP_(ULONG) NonDelegatingRelease() override {
         ULONG remaining = static_cast<ULONG>(m_refCount.fetch_sub(1, std::memory_order_acq_rel) - 1);
         if (remaining == 0) {
             delete this;
         }
         return remaining;
+    }
+
+    // Delegating IUnknown (forwards to outer aggregator if aggregated, or self if standalone!)
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        return m_pUnkOuter->QueryInterface(riid, ppv);
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return m_pUnkOuter->AddRef();
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        return m_pUnkOuter->Release();
     }
 
     // IAudioProcessingObject
@@ -200,7 +338,9 @@ public:
     }
 
     STDMETHODIMP Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
-        appendTrace("Initialize called");
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Initialize OK (cbDataSize=%u)", cbDataSize);
+        appendTrace(buf);
         if (cbDataSize >= sizeof(APOInitBaseStruct) && pbyData != nullptr) {
             auto* initBase = reinterpret_cast<APOInitBaseStruct*>(pbyData);
             if (initBase->clsid != CLSID_EQPlusAPO) {
@@ -217,7 +357,7 @@ public:
         IAudioMediaType* pRequestedInputFormat,
         IAudioMediaType** ppSupportedInputFormat) override
     {
-        return validateFormat(pOutputFormat, pRequestedInputFormat, ppSupportedInputFormat);
+        return validateFormat("IsInputFormatSupported", pOutputFormat, pRequestedInputFormat, ppSupportedInputFormat);
     }
 
     STDMETHODIMP IsOutputFormatSupported(
@@ -225,7 +365,7 @@ public:
         IAudioMediaType* pRequestedOutputFormat,
         IAudioMediaType** ppSupportedOutputFormat) override
     {
-        return validateFormat(pInputFormat, pRequestedOutputFormat, ppSupportedOutputFormat);
+        return validateFormat("IsOutputFormatSupported", pInputFormat, pRequestedOutputFormat, ppSupportedOutputFormat);
     }
 
     STDMETHODIMP GetInputChannelCount(UINT32* pu32ChannelCount) override {
@@ -247,6 +387,7 @@ public:
             !ppInputConnections || !ppOutputConnections ||
             !ppInputConnections[0] || !ppOutputConnections[0])
         {
+            appendTrace("LockForProcess: E_INVALIDARG");
             return E_INVALIDARG;
         }
 
@@ -254,6 +395,7 @@ public:
         if (!ppInputConnections[0]->pFormat ||
             FAILED(ppInputConnections[0]->pFormat->GetUncompressedAudioFormat(&inFmt)))
         {
+            appendTrace("LockForProcess: format query failed");
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
@@ -269,10 +411,14 @@ public:
         m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
         m_lastVersion = 0;
         m_lastConfigPollMs = 0;
+        m_loggedFirstProcess = false;
         m_bIsLocked = true;
         pollLiveConfig(true);
         writeHeartbeat(GetTickCount64());
-        appendTrace("LockForProcess succeeded");
+
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "LockForProcess OK (sr=%.0f, ch=%u)", m_sampleRate, m_channels);
+        appendTrace(buf);
         return S_OK;
     }
 
@@ -334,6 +480,11 @@ public:
             return;
         }
 
+        if (!m_loggedFirstProcess) {
+            m_loggedFirstProcess = true;
+            appendTrace("APOProcess: LIVE AUDIO ACTIVE!");
+        }
+
         outConn->u32BufferFlags = BUFFER_VALID;
         float* inBuf  = reinterpret_cast<float*>(inConn->pBuffer);
         float* outBuf = reinterpret_cast<float*>(outConn->pBuffer);
@@ -370,6 +521,7 @@ public:
 
 private:
     HRESULT validateFormat(
+        const char* tag,
         IAudioMediaType* pOppositeFormat,
         IAudioMediaType* pRequestedFormat,
         IAudioMediaType** ppSupportedFormat)
@@ -380,32 +532,47 @@ private:
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
-        if (reqFmt.guidFormatType != KSDATAFORMAT_SUBTYPE_IEEE_FLOAT ||
-            reqFmt.dwBytesPerSampleContainer != 4 ||
-            reqFmt.dwValidBitsPerSample != 32 ||
-            reqFmt.dwSamplesPerFrame == 0 ||
-            reqFmt.dwSamplesPerFrame > 8)
-        {
-            return APOERR_FORMAT_NOT_SUPPORTED;
-        }
+        DWORD targetCh = reqFmt.dwSamplesPerFrame;
+        FLOAT targetSr = reqFmt.fFramesPerSecond;
+        DWORD targetMask = reqFmt.dwChannelMask;
 
         if (pOppositeFormat) {
             UNCOMPRESSEDAUDIOFORMAT oppFmt{};
             if (SUCCEEDED(pOppositeFormat->GetUncompressedAudioFormat(&oppFmt))) {
-                if (oppFmt.dwSamplesPerFrame != reqFmt.dwSamplesPerFrame ||
-                    oppFmt.fFramesPerSecond != reqFmt.fFramesPerSecond ||
-                    oppFmt.guidFormatType != reqFmt.guidFormatType)
-                {
-                    return APOERR_FORMAT_NOT_SUPPORTED;
-                }
+                targetCh = oppFmt.dwSamplesPerFrame;
+                targetSr = oppFmt.fFramesPerSecond;
+                targetMask = oppFmt.dwChannelMask;
             }
         }
 
-        if (ppSupportedFormat) {
-            *ppSupportedFormat = pRequestedFormat;
-            pRequestedFormat->AddRef();
+        if (targetCh == 0 || targetCh > 8 || targetSr < 8000.0f) {
+            return APOERR_FORMAT_NOT_SUPPORTED;
         }
-        return S_OK;
+
+        const bool exactMatch =
+            reqFmt.guidFormatType == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT &&
+            reqFmt.dwBytesPerSampleContainer == 4 &&
+            reqFmt.dwValidBitsPerSample == 32 &&
+            reqFmt.dwSamplesPerFrame == targetCh &&
+            reqFmt.fFramesPerSecond == targetSr;
+
+        if (exactMatch) {
+            if (ppSupportedFormat) {
+                *ppSupportedFormat = pRequestedFormat;
+                pRequestedFormat->AddRef();
+            }
+            return S_OK;
+        }
+
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%s -> S_FALSE float32 (ch=%lu sr=%.0f)", tag, targetCh, targetSr);
+        appendTrace(buf);
+
+        if (ppSupportedFormat) {
+            *ppSupportedFormat = new (std::nothrow) FloatAudioMediaType(targetCh, targetSr, targetMask);
+            if (!*ppSupportedFormat) return E_OUTOFMEMORY;
+        }
+        return S_FALSE;
     }
 
     void pollLiveConfig(bool force) {
@@ -450,6 +617,7 @@ private:
         hb.magic = APO_STATUS_MAGIC;
         hb.sample_rate = static_cast<uint32_t>(m_sampleRate);
         hb.channels = m_channels;
+        hb._pad = 0;
         hb.frames_processed = m_framesProcessed;
         hb.last_tick_ms = nowMs;
 
@@ -459,8 +627,10 @@ private:
     }
 
     std::atomic<long> m_refCount;
+    IUnknown*         m_pUnkOuter;
     bool              m_bIsInitialized;
     bool              m_bIsLocked;
+    bool              m_loggedFirstProcess;
     EqPlusApoHandle*  m_dsp;
     float             m_sampleRate;
     uint32_t          m_channels;
@@ -505,13 +675,16 @@ public:
     STDMETHODIMP CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
-        if (pUnkOuter != nullptr) return CLASS_E_NOAGGREGATION;
+        // Standard COM aggregation rule: aggregated objects must initially request IID_IUnknown.
+        if (pUnkOuter != nullptr && riid != IID_IUnknown) {
+            return CLASS_E_NOAGGREGATION;
+        }
 
-        EQPlusAPO* apo = new (std::nothrow) EQPlusAPO();
+        EQPlusAPO* apo = new (std::nothrow) EQPlusAPO(pUnkOuter);
         if (!apo) return E_OUTOFMEMORY;
 
-        HRESULT hr = apo->QueryInterface(riid, ppv);
-        apo->Release();
+        HRESULT hr = apo->NonDelegatingQueryInterface(riid, ppv);
+        apo->NonDelegatingRelease();
         return hr;
     }
 
