@@ -41,6 +41,20 @@ const applyZoom = (next: number) => {
 
 applyZoom(currentZoom)
 
+;(window as Window & { __EQPLUS_SET_ZOOM__?: (z: number) => void; __EQPLUS_GET_ZOOM__?: () => number }).__EQPLUS_SET_ZOOM__ = applyZoom
+;(window as Window & { __EQPLUS_GET_ZOOM__?: () => number }).__EQPLUS_GET_ZOOM__ = () => currentZoom
+
+window.addEventListener('storage', (e) => {
+  if (e.key !== ZOOM_KEY || !e.newValue) return
+  const next = Number(e.newValue)
+  if (Number.isFinite(next) && next >= ZOOM_MIN && next <= ZOOM_MAX) {
+    currentZoom = next
+    if (isTauri()) {
+      void getCurrentWebview().setZoom(currentZoom).catch(() => {})
+    }
+  }
+})
+
 window.addEventListener(
   'wheel',
   (e) => {

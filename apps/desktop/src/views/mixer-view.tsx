@@ -1,5 +1,21 @@
-import { useEffect, useState } from 'react'
-import { Gamepad2, Globe, MessageCircle, Monitor, Music, RefreshCw, Volume2, VolumeX, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BellOff,
+  Gamepad2,
+  Globe,
+  Headphones,
+  MessageCircle,
+  Monitor,
+  Music,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Volume2,
+  VolumeX,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react'
+import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -12,7 +28,7 @@ type Channel = {
   name: string
   icon: LucideIcon
   iconDataUrl?: string | null
-  volume: number
+  volume: number // 0..200 (101..200 = per-app boost via APO + relative ducking)
   muted: boolean
   activity: number
   livePeakLeft?: number
@@ -27,22 +43,45 @@ const ICON_MAP: Record<string, LucideIcon> = {
   game: Gamepad2,
 }
 
+const NOTIFY_KEYWORDS = ['системн', 'system', 'telegram', 'ayugram', 'kotatogram', 'discord', 'viber', 'whatsapp', 'skype', 'teams', 'slack']
+
+function isNotificationApp(c: Channel): boolean {
+  if (c.id === 'system') return true
+  const lower = c.name.toLowerCase()
+  return NOTIFY_KEYWORDS.some((kw) => lower.includes(kw))
+}
+
 const FALLBACK_CHANNELS: Channel[] = [
   { id: 'system', name: 'Системные звуки', icon: Monitor, volume: 45, muted: false, activity: -26 },
   { id: 'spotify', name: 'Spotify', icon: Music, volume: 80, muted: false, activity: -12 },
-  { id: 'chrome', name: 'Chrome', icon: Globe, volume: 65, muted: false, activity: -20 },
-  { id: 'discord', name: 'Discord', icon: MessageCircle, volume: 70, muted: false, activity: -22 },
-  { id: 'game', name: 'Cyberpunk 2077', icon: Gamepad2, volume: 55, muted: true, activity: -14 },
+  { id: 'chrome', name: 'Firefox', icon: Globe, volume: 100, muted: false, activity: -20 },
+  { id: 'ayugram', name: 'AyuGram', icon: MessageCircle, volume: 100, muted: false, activity: -22 },
+  { id: 'discord', name: 'Discord', icon: MessageCircle, volume: 100, muted: false, activity: -18 },
 ]
 
-function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: Channel) => void }) {
-  const volumeDb = channel.volume === 0 ? -60 : 20 * Math.log10(channel.volume / 100)
+function ChannelStrip({
+  channel,
+  isSolo,
+  onChange,
+  onToggleSolo,
+  onToggleBoost,
+}: {
+  channel: Channel
+  isSolo: boolean
+  onChange: (c: Channel) => void
+  onToggleSolo: (id: string) => void
+  onToggleBoost: (id: string) => void
+}) {
+  const isBoosted = channel.volume > 100
+  const isNotify = isNotificationApp(channel)
+  const volumeDb = channel.volume === 0 ? -60 : 20 * Math.log10(Math.min(channel.volume, 100) / 100)
   const sim = useMeterSignal(channel.muted ? -60 : volumeDb, 0, channel.activity)
   const isLive = isTauriRuntime() && channel.livePeakLeft !== undefined
 
   const scaleLiveDb = (rawDb: number) => {
     if (channel.muted || channel.volume <= 0 || rawDb <= -59.5) return -60
-    return Math.max(-60, Math.min(0, rawDb + volumeDb))
+    const boostDb = channel.volume > 100 ? 20 * Math.log10(channel.volume / 100) : 0
+    return Math.max(-60, Math.min(0, rawDb + volumeDb + boostDb))
   }
 
   const left = isLive ? scaleLiveDb(channel.livePeakLeft!) : sim.left
@@ -54,7 +93,35 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
   const MuteIcon = channel.muted ? VolumeX : Volume2
 
   return (
-    <div className="glow-hover flex w-40 shrink-0 flex-col items-center gap-3 rounded-lg border border-line bg-panel p-4">
+    <div
+      className={cn(
+        'glow-hover flex w-44 shrink-0 flex-col items-center gap-2.5 rounded-lg border bg-panel p-3.5 transition-colors',
+        isBoosted ? 'border-accent/60' : isSolo ? 'border-ok/50' : 'border-line',
+      )}
+    >
+      <div className="flex w-full items-center justify-between gap-1">
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-[10px] uppercase',
+            isBoosted
+              ? 'bg-accent/20 text-accent-soft'
+              : isNotify
+                ? 'bg-raised text-muted'
+                : 'bg-transparent text-transparent',
+          )}
+        >
+          {isBoosted ? `×${(channel.volume / 100).toFixed(1)}` : isNotify ? 'уведы' : '·'}
+        </span>
+        <button
+          type="button"
+          title="Сбросить громкость на 100%"
+          onClick={() => onChange({ ...channel, volume: 100, muted: false })}
+          className="text-[11px] text-muted transition-colors hover:text-accent-soft"
+        >
+          100%
+        </button>
+      </div>
+
       <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border border-line bg-raised">
         {channel.iconDataUrl ? (
           <img src={channel.iconDataUrl} alt="" className="size-6 object-contain" draggable={false} />
@@ -66,14 +133,16 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
           <Icon className="size-5 text-accent" aria-hidden="true" />
         )}
       </div>
+
       <span className="w-full truncate text-center text-sm text-fg" title={channel.name}>
         {channel.name}
       </span>
+
       <div className="flex min-h-0 flex-1 gap-3">
         <VerticalSlider
           value={channel.volume}
           min={0}
-          max={100}
+          max={200}
           step={1}
           defaultValue={100}
           label={`Громкость ${channel.name}`}
@@ -86,7 +155,44 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
           <LevelMeter label="R" level={right} peak={peakRight} segments={24} />
         </div>
       </div>
-      <span className="font-mono text-sm tabular-nums text-fg">{channel.volume}%</span>
+
+      <span className={cn('font-mono text-sm tabular-nums', isBoosted ? 'text-accent' : 'text-fg')}>
+        {channel.volume}%{isBoosted ? ' БУСТ' : ''}
+      </span>
+
+      <div className="grid w-full grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          aria-pressed={isBoosted}
+          title="Усилить эту программу до 200% (удобно для тихих ГС и видео)"
+          onClick={() => onToggleBoost(channel.id)}
+          className={cn(
+            'flex h-7 items-center justify-center gap-1 rounded-sm border text-[11px] uppercase transition-colors',
+            isBoosted
+              ? 'border-accent/70 bg-accent/20 text-accent-soft'
+              : 'border-line bg-raised text-muted hover:border-accent/50 hover:text-fg',
+          )}
+        >
+          <Zap className="size-3" aria-hidden="true" />
+          ×2
+        </button>
+        <button
+          type="button"
+          aria-pressed={isSolo}
+          title="Соло — оставить звук только у этой программы"
+          onClick={() => onToggleSolo(channel.id)}
+          className={cn(
+            'flex h-7 items-center justify-center gap-1 rounded-sm border text-[11px] uppercase transition-colors',
+            isSolo
+              ? 'border-ok/60 bg-ok/15 text-ok'
+              : 'border-line bg-raised text-muted hover:border-ok/50 hover:text-fg',
+          )}
+        >
+          <Headphones className="size-3" aria-hidden="true" />
+          Соло
+        </button>
+      </div>
+
       <button
         type="button"
         aria-pressed={channel.muted}
@@ -98,32 +204,72 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
             : 'btn-pixel border-accent/30 bg-raised text-muted hover:border-accent/60 hover:text-fg',
         )}
       >
-        <MuteIcon className="size-4" aria-hidden="true" />
-        {channel.muted ? 'Без звука' : 'Заглушить'}
+        <MuteIcon className="size-3.5" aria-hidden="true" />
+        {channel.muted ? 'Без звука' : isNotify ? 'Заглушить' : 'Заглушить'}
       </button>
     </div>
   )
 }
 
-export function MixerView() {
+export function MixerView({ eq }: { eq: Equalizer }) {
   const [channels, setChannels] = useState<Channel[]>(() => (isTauriRuntime() ? [] : FALLBACK_CHANNELS))
+  const [query, setQuery] = useState('')
+  const [soloId, setSoloId] = useState<string | null>(null)
+  const logicalVolRef = useRef<Record<string, number>>({})
+  const preSoloMuteRef = useRef<Record<string, boolean>>({})
+  const baseGainRef = useRef<number | null>(null)
+
+  const syncBoostAndVolumes = (nextChannels: Channel[]) => {
+    const maxBoost = nextChannels.reduce((acc, c) => (c.muted ? acc : Math.max(acc, c.volume)), 100)
+    const scale = maxBoost > 100 ? 100 / maxBoost : 1
+
+    if (maxBoost > 100) {
+      if (baseGainRef.current === null) {
+        baseGainRef.current = eq.outputGain
+      }
+      const boostDb = 20 * Math.log10(maxBoost / 100)
+      const targetGain = Math.min(12, Math.max(-12, Number((baseGainRef.current + boostDb).toFixed(1))))
+      if (Math.abs(eq.outputGain - targetGain) >= 0.1) {
+        eq.setOutputGain(targetGain)
+      }
+    } else if (baseGainRef.current !== null) {
+      eq.setOutputGain(baseGainRef.current)
+      baseGainRef.current = null
+    }
+
+    if (isTauriRuntime()) {
+      for (const c of nextChannels) {
+        const wasapiVol = Math.max(0, Math.min(100, Math.round(c.volume * scale)))
+        void pushMixerChannel(c.id, wasapiVol, c.muted)
+      }
+    }
+  }
 
   const refresh = async () => {
     if (!isTauriRuntime()) return
     try {
       const live = await fetchMixerChannels()
-      setChannels(
-        live.map((c) => ({
-          id: c.id,
-          name: c.name,
-          icon: ICON_MAP[c.iconHint] ?? Gamepad2,
-          iconDataUrl: c.iconDataUrl,
-          volume: c.volume,
-          muted: c.muted,
-          activity: -20,
-          livePeakLeft: c.peakLeftDb,
-          livePeakRight: c.peakRightDb,
-        })),
+      const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
+      setChannels((prev) =>
+        live.map((c) => {
+          const existing = prev.find((p) => p.id === c.id)
+          const savedVol = logicalVolRef.current[c.id]
+          const volume = hasBoost && savedVol !== undefined ? savedVol : savedVol !== undefined && savedVol > 100 ? savedVol : c.volume
+          if (!hasBoost) {
+            logicalVolRef.current[c.id] = volume
+          }
+          return {
+            id: c.id,
+            name: c.name,
+            icon: ICON_MAP[c.iconHint] ?? existing?.icon ?? Gamepad2,
+            iconDataUrl: c.iconDataUrl,
+            volume,
+            muted: c.muted,
+            activity: -20,
+            livePeakLeft: c.peakLeftDb,
+            livePeakRight: c.peakRightDb,
+          }
+        }),
       )
     } catch {
       // Keep previous list on transient COM error
@@ -135,47 +281,175 @@ export function MixerView() {
     void refresh()
     const timer = window.setInterval(() => {
       void refresh()
-    }, 350)
+    }, 400)
     return () => window.clearInterval(timer)
   }, [])
 
-  const update = (next: Channel) => {
-    setChannels((cs) => cs.map((c) => (c.id === next.id ? next : c)))
-    if (isTauriRuntime()) {
-      void pushMixerChannel(next.id, next.volume, next.muted)
-    }
+  const updateChannel = (next: Channel) => {
+    logicalVolRef.current[next.id] = next.volume
+    const updated = channels.map((c) => (c.id === next.id ? next : c))
+    setChannels(updated)
+    syncBoostAndVolumes(updated)
   }
+
+  const toggleBoost = (id: string) => {
+    const updated = channels.map((c) => {
+      if (c.id !== id) return c
+      const nextVol = c.volume > 100 ? 100 : 180
+      logicalVolRef.current[c.id] = nextVol
+      return { ...c, volume: nextVol, muted: false }
+    })
+    setChannels(updated)
+    syncBoostAndVolumes(updated)
+  }
+
+  const toggleSolo = (id: string) => {
+    if (soloId === id) {
+      const restored = channels.map((c) => ({
+        ...c,
+        muted: preSoloMuteRef.current[c.id] ?? false,
+      }))
+      setSoloId(null)
+      setChannels(restored)
+      syncBoostAndVolumes(restored)
+      return
+    }
+    const snapshot: Record<string, boolean> = {}
+    for (const c of channels) snapshot[c.id] = c.muted
+    preSoloMuteRef.current = snapshot
+    const soloed = channels.map((c) => ({
+      ...c,
+      muted: c.id !== id,
+    }))
+    setSoloId(id)
+    setChannels(soloed)
+    syncBoostAndVolumes(soloed)
+  }
+
+  const notifyChannels = useMemo(() => channels.filter(isNotificationApp), [channels])
+  const allNotifyMuted = notifyChannels.length > 0 && notifyChannels.every((c) => c.muted)
+
+  const toggleNotifyMute = () => {
+    const nextMuted = !allNotifyMuted
+    const updated = channels.map((c) => (isNotificationApp(c) ? { ...c, muted: nextMuted } : c))
+    setSoloId(null)
+    setChannels(updated)
+    syncBoostAndVolumes(updated)
+  }
+
+  const resetAll = () => {
+    setSoloId(null)
+    const updated = channels.map((c) => {
+      logicalVolRef.current[c.id] = 100
+      return { ...c, volume: 100, muted: false }
+    })
+    setChannels(updated)
+    syncBoostAndVolumes(updated)
+  }
+
+  const visibleChannels = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return channels
+    return channels.filter((c) => c.name.toLowerCase().includes(q))
+  }, [channels, query])
+
+  const anyBoosted = channels.some((c) => !c.muted && c.volume > 100)
 
   return (
     <div className="flex h-full min-h-[620px] flex-col gap-4 p-5">
       <PageHeader
         title="Микшер"
-        description="Громкость каждого приложения Windows в реальном времени"
+        description="Громкость приложений (0–200% с бустом тихих ГС), Соло и быстрый мут уведомлений"
         actions={
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
-          >
-            <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
-            Обновить
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {channels.length > 0 && (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Поиск..."
+                    className="h-9 w-36 rounded-sm border border-line bg-raised pl-8 pr-2.5 text-xs text-fg outline-none placeholder:text-muted focus:border-accent/60"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleNotifyMute}
+                  disabled={notifyChannels.length === 0}
+                  title="Одним кликом заглушить Telegram / AyuGram / Discord / Системные звуки"
+                  className={cn(
+                    'flex h-9 items-center gap-1.5 rounded-sm border px-3 text-xs uppercase transition-colors disabled:opacity-40',
+                    allNotifyMuted
+                      ? 'border-hot/60 bg-hot/15 text-hot'
+                      : 'border-line bg-raised text-fg hover:border-accent/50',
+                  )}
+                >
+                  <BellOff className="size-3.5" aria-hidden="true" />
+                  {allNotifyMuted ? 'Уведы выкл' : 'Без увед.'}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  title="Вернуть 100% громкости и снять мут/буст со всех программ"
+                  className="flex h-9 items-center gap-1.5 rounded-sm border border-line bg-raised px-3 text-xs uppercase text-fg transition-colors hover:border-accent/50"
+                >
+                  <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
+                  Сброс 100%
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
+            >
+              <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
+              Обновить
+            </button>
+          </div>
         }
       />
+
+      {anyBoosted && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2 text-xs leading-tight text-fg">
+          <span className="flex items-center gap-2">
+            <Zap className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            Активен буст громкости выше 100%: выбранная программа усилена через EQPlus APO с защитным лимитером, а
+            остальные автоматически сбалансированы.
+          </span>
+          <button
+            type="button"
+            onClick={resetAll}
+            className="shrink-0 text-accent underline underline-offset-2 hover:text-accent-soft"
+          >
+            Сбросить
+          </button>
+        </div>
+      )}
+
       {channels.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-panel p-8 text-sm text-muted">
           Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
         </div>
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto">
-            {channels.map((c) => (
-              <ChannelStrip key={c.id} channel={c} onChange={update} />
+          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-1">
+            {visibleChannels.map((c) => (
+              <ChannelStrip
+                key={c.id}
+                channel={c}
+                isSolo={soloId === c.id}
+                onChange={updateChannel}
+                onToggleSolo={toggleSolo}
+                onToggleBoost={toggleBoost}
+              />
             ))}
           </div>
-          <p className="font-light text-[13px] leading-relaxed text-fg/65">
-            Подсказка: в Windows приложения (Discord, AyuGram, Spotify, игры) появляются в микшере сразу после того, как
-            воспроизведут хотя бы один звук или уведомление.
+          <p className="font-normal text-xs leading-tight text-fg/65">
+            Совет: тяните ползунок выше 100% или нажмите «×2», чтобы сделать тихое голосовое сообщение (ГС) в Telegram /
+            AyuGram вдвое громче, не оглушая остальные программы.
           </p>
         </>
       )}

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
 import { clamp, formatDb } from '../../lib/eq'
 import { cn } from '../../lib/cn'
 
@@ -26,11 +26,11 @@ function arc(c: number, r: number, from: number, to: number) {
   if (b - a < 0.01) return ''
   const start = polar(c, r, a)
   const end = polar(c, r, b)
-  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${end.x} ${end.y}`
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
 }
 
-export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, label, disabled, size = 68 }: KnobProps) {
-  const drag = useRef<{ y: number; value: number } | null>(null)
+export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, label, disabled, size = 72 }: KnobProps) {
+  const drag = useRef<{ x: number; y: number; value: number } | null>(null)
 
   const commit = (next: number) => {
     const snapped = clamp(Math.round(next / step) * step, min, max)
@@ -41,13 +41,21 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
     if (disabled || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus()
-    drag.current = { y: e.clientY, value }
+    drag.current = { x: e.clientX, y: e.clientY, value }
   }
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return
-    const delta = ((drag.current.y - e.clientY) / 160) * (max - min)
+    const dx = e.clientX - drag.current.x
+    const dy = drag.current.y - e.clientY
+    const delta = ((dx + dy) / 150) * (max - min)
     commit(drag.current.value + delta)
+  }
+
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
+    if (disabled) return
+    e.preventDefault()
+    commit(value + (e.deltaY < 0 ? step : -step))
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -67,9 +75,14 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
   }
 
   const c = size / 2
-  const angle = -SWEEP + ((value - min) / (max - min)) * SWEEP * 2
-  const zero = -SWEEP + ((clamp(0, min, max) - min) / (max - min)) * SWEEP * 2
-  const tipOuter = polar(c, size * 0.22, angle)
+  const trackR = c - 5
+  const norm = (value - min) / (max - min)
+  const angle = -SWEEP + norm * SWEEP * 2
+  const zeroNorm = (clamp(0, min, max) - min) / (max - min)
+  const zeroAngle = -SWEEP + zeroNorm * SWEEP * 2
+  const zeroMarkOuter = polar(c, trackR + 3, zeroAngle)
+  const zeroMarkInner = polar(c, trackR - 3, zeroAngle)
+  const tipOuter = polar(c, size * 0.25, angle)
   const tipInner = polar(c, size * 0.1, angle)
 
   return (
@@ -88,34 +101,46 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         onPointerMove={handlePointerMove}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
+        onWheel={handleWheel}
         onKeyDown={handleKeyDown}
         onDoubleClick={() => !disabled && commit(defaultValue)}
         onContextMenu={(e) => {
           e.preventDefault()
           if (!disabled) commit(defaultValue)
         }}
-        title="Правый клик или двойной клик — сброс на 0"
+        title="Тяните вверх/вправо или крутите колесо. ПКМ / двойной клик — сброс на 0"
         className={cn(
-          'touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-          disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+          'select-none touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
+          disabled ? 'cursor-not-allowed opacity-45' : 'cursor-grab active:cursor-grabbing',
         )}
       >
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
           <path
-            d={arc(c, c - 4, -SWEEP, SWEEP)}
+            d={arc(c, trackR, -SWEEP, SWEEP)}
             className="stroke-line"
             strokeWidth={4}
+            strokeLinecap="round"
             fill="none"
-            strokeDasharray="3 2"
           />
-          <path
-            d={arc(c, c - 4, zero, angle)}
-            className="stroke-accent drop-shadow-[0_0_4px_rgb(169_155_255/0.8)]"
-            strokeWidth={4}
-            fill="none"
-            strokeDasharray="3 2"
+          <line
+            x1={zeroMarkInner.x}
+            y1={zeroMarkInner.y}
+            x2={zeroMarkOuter.x}
+            y2={zeroMarkOuter.y}
+            className="stroke-muted/60"
+            strokeWidth={1.5}
           />
-          <circle cx={c} cy={c} r={size * 0.3} className="fill-raised stroke-line" strokeWidth={1} />
+          {Math.abs(angle - zeroAngle) >= 0.5 && (
+            <path
+              d={arc(c, trackR, zeroAngle, angle)}
+              className="stroke-accent"
+              strokeWidth={4}
+              strokeLinecap="round"
+              fill="none"
+              style={{ filter: 'drop-shadow(0 0 4px rgba(169, 155, 255, 0.7))' }}
+            />
+          )}
+          <circle cx={c} cy={c} r={size * 0.31} className="fill-raised stroke-line" strokeWidth={1.5} />
           <line
             x1={tipInner.x}
             y1={tipInner.y}
@@ -123,7 +148,7 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
             y2={tipOuter.y}
             className="stroke-accent-soft"
             strokeWidth={2.5}
-            strokeLinecap="square"
+            strokeLinecap="round"
           />
         </svg>
       </div>

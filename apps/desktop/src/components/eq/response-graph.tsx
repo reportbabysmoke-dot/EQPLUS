@@ -146,8 +146,14 @@ export function ResponseGraph({ settings, enabled, onBandChange, className }: Re
                   )}
                 />
                 {dragging === i && (
-                  <span className="absolute bottom-full mb-1.5 whitespace-nowrap border border-accent/40 bg-raised px-1.5 py-0.5 font-pixel text-xs text-fg shadow-[2px_2px_0_0] shadow-accent-deep">
-                    {formatFreq(f)} · {formatDb(value)} dB
+                  <span
+                    className={cn(
+                      'pointer-events-none absolute z-20 whitespace-nowrap rounded-sm border border-accent/50 bg-raised px-2 py-0.5 font-pixel text-xs text-fg shadow-[2px_2px_0_0] shadow-accent-deep',
+                      yOf(value) < 0.28 ? 'top-full mt-2' : 'bottom-full mb-2',
+                      i === 0 ? 'left-0' : i === BAND_FREQS.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2',
+                    )}
+                  >
+                    {formatFreq(f)} · {formatDb(value)} дБ
                   </span>
                 )}
               </div>
@@ -155,8 +161,8 @@ export function ResponseGraph({ settings, enabled, onBandChange, className }: Re
           })}
 
         {!enabled && (
-          <span className="absolute right-3 top-3 rounded border border-line bg-raised px-2 py-0.5 font-mono text-xs uppercase tracking-[0.14em] text-muted">
-            Bypassed
+          <span className="absolute right-3 top-3 rounded border border-line bg-raised px-2.5 py-0.5 font-pixel text-xs uppercase tracking-[0.1em] text-muted">
+            Отключён
           </span>
         )}
       </div>

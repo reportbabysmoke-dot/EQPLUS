@@ -15,7 +15,7 @@
   --color-hot: #ef4444;
 
   --font-sans: 'Montserrat SemiBold', 'Montserrat', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-mono: 'Montserrat SemiBold', 'Montserrat', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
 
   --animate-pixel-march: pixel-march 1.2s steps(6) infinite;
   --animate-pixel-blink: pixel-blink 1.6s steps(2, jump-none) infinite;

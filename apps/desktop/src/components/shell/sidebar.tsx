@@ -1,4 +1,4 @@
-import { LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
 
@@ -25,12 +25,10 @@ type SidebarProps = {
 export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enabled, presetName, telemetry }: SidebarProps) {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
-      <div className="flex h-16 items-center px-4">
-        <span className="pixel-border animate-pixel-march relative flex items-center gap-2 bg-accent/10 px-3 py-1.5 shadow-[0_0_18px_-6px] shadow-accent/70">
-          <span className="size-1.5 animate-pixel-blink bg-accent" aria-hidden="true" />
-          <span className="font-pixel text-base tracking-[0.18em] text-fg">
-            EQ<span className="text-accent">Plus</span>
-          </span>
+      <div className="flex h-16 items-center gap-2.5 px-5">
+        <AudioWaveform className="size-6 shrink-0 text-accent" aria-hidden="true" />
+        <span className="text-xl font-bold tracking-wide text-fg">
+          EQ<span className="text-accent">Plus</span>
         </span>
       </div>
 

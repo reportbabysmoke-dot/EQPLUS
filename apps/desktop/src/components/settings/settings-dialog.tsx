@@ -7,18 +7,22 @@ import {
   FolderOpen,
   HardDrive,
   Info,
+  Keyboard,
+  Play,
+  RotateCcw,
   Sliders,
   Trash2,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { Equalizer } from '../../hooks/use-equalizer'
-import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, type StorageInfo } from '../../services/tauri'
+import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, toggleTestSound, type StorageInfo } from '../../services/tauri'
 import { SelectField } from '../ui/select-field'
 import { Switch } from '../ui/switch'
 import { AboutView } from '../../views/about-view'
 
-type SettingsTabId = 'general' | 'storage' | 'about'
+type SettingsTabId = 'general' | 'advanced' | 'hotkeys' | 'storage' | 'about'
 
 type SettingsGroup = {
   id: string
@@ -30,12 +34,16 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     id: 'app',
     title: 'Приложение',
-    items: [{ id: 'general', label: 'Общие', icon: Sliders }],
+    items: [
+      { id: 'general', label: 'Общие', icon: Sliders },
+      { id: 'advanced', label: 'Дополнительно', icon: Wrench },
+    ],
   },
   {
     id: 'system',
     title: 'Система',
     items: [
+      { id: 'hotkeys', label: 'Горячие клавиши', icon: Keyboard },
       { id: 'storage', label: 'Данные и кэш', icon: HardDrive },
       { id: 'about', label: 'О программе', icon: Info },
     ],
@@ -49,11 +57,49 @@ const TOGGLES = [
   { key: 'perDevice', label: 'Запоминать пресет для устройства', detail: 'Автоматически переключать пресет при смене устройства' },
 ] as const
 
+const HOTKEY_GROUPS = [
+  {
+    title: 'Навигация',
+    items: [
+      { keys: ['Ctrl', '1'], action: 'Открыть вкладку «Обзор»' },
+      { keys: ['Ctrl', '2'], action: 'Открыть вкладку «Эквалайзер»' },
+      { keys: ['Ctrl', '3'], action: 'Открыть вкладку «Микшер»' },
+      { keys: ['Ctrl', '4'], action: 'Открыть вкладку «Устройства»' },
+      { keys: ['Ctrl', '5'], action: 'Открыть вкладку «Микрофон»' },
+      { keys: ['Ctrl', ','], action: 'Открыть окно «Настройки EQPlus»' },
+    ],
+  },
+  {
+    title: 'Эквалайзер и звук',
+    items: [
+      { keys: ['Ctrl', 'E'], action: 'Включить / отключить обработку EQ (обход)' },
+      { keys: ['Ctrl', 'R'], action: 'Сбросить полосы эквалайзера в 0 дБ' },
+      { keys: ['Ctrl', '↑'], action: 'Увеличить усиление выхода на +1 дБ' },
+      { keys: ['Ctrl', '↓'], action: 'Уменьшить усиление выхода на -1 дБ' },
+      { keys: ['ПКМ / 2×Клик'], action: 'Сбросить ползунок или крутилку на стандартное значение' },
+      { keys: ['Колесо мыши'], action: 'Точная подстройка крутилок (усиление, порог гейта)' },
+    ],
+  },
+  {
+    title: 'Интерфейс',
+    items: [
+      { keys: ['Ctrl', 'Колесо'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)' },
+      { keys: ['Ctrl', '0'], action: 'Сбросить масштаб интерфейса на 100%' },
+      { keys: ['Esc'], action: 'Закрыть всплывающее окно лицензии или диалог' },
+    ],
+  },
+]
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`
+}
+
+type ZoomWindow = Window & {
+  __EQPLUS_SET_ZOOM__?: (z: number) => void
+  __EQPLUS_GET_ZOOM__?: () => number
 }
 
 type SettingsDialogProps = {
@@ -69,6 +115,9 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [clearingId, setClearingId] = useState<string | null>(null)
   const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
+  const [testingSound, setTestingSound] = useState(false)
+  const [advNote, setAdvNote] = useState<string | null>(null)
 
   const refreshStorage = useCallback(() => {
     void fetchStorageInfo().then((data) => {
@@ -101,6 +150,21 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
       void getCurrentWindow().close()
     } else {
       onClose()
+    }
+  }
+
+  const updateZoom = (next: number) => {
+    const clamped = Math.min(1.25, Math.max(0.85, Number(next.toFixed(2))))
+    setZoom(clamped)
+    ;(window as ZoomWindow).__EQPLUS_SET_ZOOM__?.(clamped)
+  }
+
+  const handleTestSound = async () => {
+    try {
+      const active = await toggleTestSound()
+      setTestingSound(active)
+    } catch {
+      setTestingSound(false)
     }
   }
 
@@ -206,10 +270,10 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Поведение и защита</h2>
                   <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                     {TOGGLES.map((t) => (
-                      <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3">
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-[10pt] font-semibold text-fg">{t.label}</span>
-                          <span className="text-[10pt] font-medium leading-relaxed text-fg/70">{t.detail}</span>
+                          <span className="text-[10pt] font-semibold leading-tight text-fg">{t.label}</span>
+                          <span className="text-[10pt] font-normal leading-tight text-fg/70">{t.detail}</span>
                         </div>
                         <Switch
                           checked={prefs[t.key]}
@@ -223,7 +287,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
                 <section>
                   <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Аудиодвижок</h2>
-                  <div className="flex flex-col gap-4 rounded-lg border border-line bg-panel p-4">
+                  <div className="flex flex-col gap-3.5 rounded-lg border border-line bg-panel p-4">
                     <SelectField
                       label="Частота дискретизации"
                       value={String(prefs.sampleRate)}
@@ -240,7 +304,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       onChange={(v) => eq.setPreferences({ ...prefs, bufferSize: Number(v) })}
                       options={['128', '256', '512', '1024'].map((v) => ({ value: v, label: `${v} сэмплов` }))}
                     />
-                    <p className="text-[10pt] text-fg/75">
+                    <p className="text-[10pt] leading-tight text-fg/75">
                       Задержка при текущих параметрах:{' '}
                       <span className="font-semibold text-accent">
                         {((prefs.bufferSize / prefs.sampleRate) * 1000).toFixed(1)} мс
@@ -248,6 +312,165 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     </p>
                   </div>
                 </section>
+              </div>
+            </div>
+          )}
+
+          {tab === 'advanced' && (
+            <div className="flex flex-col gap-4 p-5 text-[10pt] font-semibold">
+              <header className="flex flex-col gap-0.5">
+                <span className="text-[10pt] text-fg/60">Приложение › Дополнительно</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">Дополнительно</h1>
+              </header>
+
+              <div className="flex flex-col gap-5 pl-3">
+                <section>
+                  <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Масштаб интерфейса</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-panel px-4 py-3.5">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">
+                        Текущий масштаб: <span className="text-accent">{Math.round(zoom * 100)}%</span>
+                      </span>
+                      <span className="text-[10pt] font-normal leading-tight text-fg/70">
+                        Также регулируется через Ctrl + колесо мыши (85%–125%)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateZoom(zoom - 0.05)}
+                        className="rounded border border-line bg-raised px-3 py-1 text-[10pt] text-fg hover:border-accent/50"
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateZoom(1)}
+                        className="rounded border border-line bg-raised px-3 py-1 text-[10pt] text-fg hover:border-accent/50"
+                      >
+                        100%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateZoom(zoom + 0.05)}
+                        className="rounded border border-line bg-raised px-3 py-1 text-[10pt] text-fg hover:border-accent/50"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section>
+                  <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Диагностика и сброс</h2>
+                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10pt] font-semibold leading-tight text-fg">Тестовый аудиосигнал</span>
+                        <span className="text-[10pt] font-normal leading-tight text-fg/70">
+                          Запустить/остановить встроенный тон для быстрой проверки работы EQ и APO
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleTestSound()}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-[10pt] transition-colors',
+                          testingSound
+                            ? 'border-accent bg-accent/20 text-accent-soft'
+                            : 'border-line bg-raised text-fg hover:border-accent/50',
+                        )}
+                      >
+                        <Play className="size-3.5" aria-hidden="true" />
+                        {testingSound ? 'Остановить тест' : 'Проверить звук'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10pt] font-semibold leading-tight text-fg">Сбросить эквалайзер и усиление</span>
+                        <span className="text-[10pt] font-normal leading-tight text-fg/70">
+                          Вернуть все 10 полос, бас/чёткость/высокие и усиление выхода на 0.0 дБ
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          eq.applyPreset('flat')
+                          eq.setOutputGain(0)
+                          setAdvNote('Кривая EQ и усиление сброшены в 0.0 дБ')
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-[10pt] text-fg hover:border-accent/50"
+                      >
+                        <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
+                        Сбросить EQ
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10pt] font-semibold leading-tight text-fg">Сбросить параметры по умолчанию</span>
+                        <span className="text-[10pt] font-normal leading-tight text-fg/70">
+                          Восстановить частоту 48 кГц, буфер 256 сэмплов, трей и защитный лимитер
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          eq.setPreferences({
+                            startup: false,
+                            tray: true,
+                            limiter: true,
+                            perDevice: true,
+                            sampleRate: 48000,
+                            bufferSize: 256,
+                          })
+                          updateZoom(1)
+                          setAdvNote('Настройки приложения возвращены к значениям по умолчанию')
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-[10pt] text-fg hover:border-hot/60 hover:text-hot"
+                      >
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                        По умолчанию
+                      </button>
+                    </div>
+                  </div>
+                  {advNote && <p className="mt-2 text-[10pt] text-accent-soft">{advNote}</p>}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {tab === 'hotkeys' && (
+            <div className="flex flex-col gap-4 p-5 text-[10pt] font-semibold">
+              <header className="flex flex-col gap-0.5">
+                <span className="text-[10pt] text-fg/60">Система › Горячие клавиши</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">Горячие клавиши</h1>
+              </header>
+
+              <div className="flex flex-col gap-5 pl-3">
+                {HOTKEY_GROUPS.map((group) => (
+                  <section key={group.title}>
+                    <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">{group.title}</h2>
+                    <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                      {group.items.map((item) => (
+                        <div key={item.action} className="flex items-center justify-between gap-4 px-4 py-2.5">
+                          <span className="text-[10pt] font-normal leading-tight text-fg/85">{item.action}</span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {item.keys.map((k, idx) => (
+                              <span key={k} className="flex items-center gap-1">
+                                {idx > 0 && <span className="text-muted">+</span>}
+                                <kbd className="rounded border border-accent/35 bg-raised px-2 py-0.5 text-[10pt] font-semibold text-accent-soft">
+                                  {k}
+                                </kbd>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
               </div>
             </div>
           )}
@@ -260,7 +483,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </header>
 
               <div className="flex flex-col gap-4 pl-3">
-                <div className="flex items-center justify-between rounded-lg border border-line bg-panel px-4 py-3.5 text-[10pt]">
+                <div className="flex items-center justify-between rounded-lg border border-line bg-panel px-4 py-3 text-[10pt]">
                   <span className="text-fg/85">
                     Всего занято на диске:{' '}
                     <strong className="font-mono text-fg">
@@ -272,16 +495,16 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   {(storage?.entries ?? []).map((entry) => (
-                    <div key={entry.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div key={entry.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
                         <div className="flex items-center gap-3">
                           <span className="text-[10pt] font-semibold text-fg">{entry.label}</span>
                           <span className="font-mono text-[10pt] text-accent-soft">
                             {entry.exists ? formatBytes(entry.sizeBytes) : '0 Б'}
                           </span>
                         </div>
-                        <span className="text-[10pt] font-medium text-fg/70">{entry.description}</span>
-                        <span className="truncate font-mono text-[10pt] text-fg/55">{entry.path}</span>
+                        <span className="text-[10pt] font-normal text-fg/70">{entry.description}</span>
+                        <span className="truncate font-mono text-[10pt] font-normal text-fg/55">{entry.path}</span>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">
