@@ -47,26 +47,21 @@ export function AboutView() {
   }, [])
 
   return (
-    <div className="flex flex-col gap-4 p-5">
+    <div className="flex flex-col gap-4 p-5 text-[15px]">
       <PageHeader title="О программе" description="Система › О программе" />
 
       <div className="flex items-center gap-4 py-2">
-        <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-accent/10 shadow-[0_0_32px_-4px_rgba(169,155,255,0.8)]">
-          <AudioWaveform
-            className="size-10 text-accent drop-shadow-[0_0_10px_rgba(169,155,255,0.9)]"
-            aria-hidden="true"
-          />
-        </div>
+        <AudioWaveform className="size-12 shrink-0 text-accent" aria-hidden="true" />
         <span className="text-5xl font-bold tracking-wide text-fg">
-          EQ<span className="text-accent">PLUS</span>
+          EQ<span className="text-accent">Plus</span>
         </span>
       </div>
 
       <section>
         <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Версия</h2>
-        <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-panel px-5 py-4 text-sm">
-          <p className="font-mono text-xs leading-relaxed text-fg/90">
-            EQPLUS {info.version} (commit{' '}
+        <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel px-5 py-4 text-[15px]">
+          <p className="font-mono text-[15px] leading-relaxed text-fg/90">
+            EQPlus {info.version} (commit{' '}
             <button
               type="button"
               onClick={() => void openPath(`https://github.com/reportbabysmoke-dot/EQPLUS/commit/${info.commit}`)}
@@ -79,41 +74,30 @@ export function AboutView() {
             Running on {info.osInfo}
           </p>
 
-          <p className="font-light text-[13px] leading-relaxed text-fg/75">
-            EQPLUS — современная улучшенная альтернатива Equalizer APO с собственным модулем Windows APO на Rust.
+          <p className="font-light text-[15px] leading-relaxed text-fg/80">
+            EQPlus — современная улучшенная альтернатива Equalizer APO с собственным модулем Windows APO на Rust.
             Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100%
             с защитным лимитером, поприложенческий микшер и автопамять пресетов для каждого устройства.
           </p>
 
-          <div className="flex flex-col gap-1.5 pt-1 text-[13px] text-fg/80">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col gap-2 pt-1 text-[15px] text-fg/85">
+            <div className="flex flex-wrap items-center gap-2">
               <span>Папка с настройками находится здесь:</span>
               <button
                 type="button"
                 onClick={() => void openPath(info.configDir)}
-                className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                className="inline-flex items-center gap-1.5 font-mono text-[15px] text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
               >
-                <FolderOpen className="size-3.5" aria-hidden="true" />
+                <FolderOpen className="size-4" aria-hidden="true" />
                 {info.configDir}
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span>Данные системного модуля APO:</span>
-              <button
-                type="button"
-                onClick={() => void openPath(info.apoDataDir)}
-                className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
-              >
-                <FolderOpen className="size-3.5" aria-hidden="true" />
-                {info.apoDataDir}
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span>Журнал работы (пришлите этот файл, если что-то не работает):</span>
               <button
                 type="button"
                 onClick={() => void openPath(info.debugLogPath)}
-                className="font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                className="font-mono text-[15px] text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
               >
                 eqplus-debug.log
               </button>
@@ -123,33 +107,33 @@ export function AboutView() {
       </section>
 
       <section>
-        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">О EQPLUS...</h2>
-        <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-5 py-4 text-[13px] text-fg/80">
+        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">О EQPlus...</h2>
+        <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-5 py-4 text-[15px] text-fg/85">
           <div className="flex items-center gap-2">
             <span>Исходный код и обновления на</span>
             <button
               type="button"
               onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS')}
-              className="inline-flex items-center gap-1 text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+              className="inline-flex items-center gap-1.5 text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
             >
               GitHub
-              <ExternalLink className="size-3" aria-hidden="true" />
+              <ExternalLink className="size-4" aria-hidden="true" />
             </button>
           </div>
           <div>
             <span>Автор и мейнтейнер: </span>
             <span className="font-medium text-accent-soft">reportbabysmoke-dot</span>
           </div>
-          <div className="font-light text-fg/65">Лицензия проекта: MIT License (открытый исходный код)</div>
+          <div className="font-light text-fg/75">Лицензия проекта: MIT License (открытый исходный код)</div>
         </div>
       </section>
 
       <section>
         <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Используемое ПО с открытым исходным кодом...</h2>
-        <div className="rounded-lg border border-line bg-panel px-5 py-3">
-          <div className="flex flex-col gap-1.5">
+        <div className="rounded-lg border border-line bg-panel px-5 py-3.5">
+          <div className="flex flex-col gap-2">
             {OSS_LIBS.map((lib) => (
-              <div key={lib.name} className="grid grid-cols-[190px_auto] items-center gap-x-4 py-0.5 text-[13px]">
+              <div key={lib.name} className="grid grid-cols-[210px_auto] items-center gap-x-4 py-0.5 text-[15px]">
                 <button
                   type="button"
                   onClick={() => void openPath(lib.url)}
@@ -160,7 +144,7 @@ export function AboutView() {
                 <button
                   type="button"
                   onClick={() => setSelectedLib(lib)}
-                  className="justify-self-start text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                  className="justify-self-start text-[15px] text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
                 >
                   показать лицензию
                 </button>

@@ -217,6 +217,178 @@ fn get_about_info() -> AboutInfo {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageEntry {
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    path: String,
+    size_bytes: u64,
+    exists: bool,
+    clearable: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageInfo {
+    entries: Vec<StorageEntry>,
+    total_bytes: u64,
+}
+
+fn path_size_bytes(path: &std::path::Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if meta.is_dir() {
+        let mut total = 0u64;
+        if let Ok(entries) = std::fs::read_dir(path) {
+            for entry in entries.flatten() {
+                total = total.saturating_add(path_size_bytes(&entry.path()));
+            }
+        }
+        return total;
+    }
+    0
+}
+
+fn webview_cache_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
+    app.path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(|p| std::path::PathBuf::from(p).join("com.eqplus.desktop"))
+                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users\Admin\AppData\Local\com.eqplus.desktop"))
+        })
+}
+
+fn temp_dir_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("EQPlus")
+}
+
+#[tauri::command]
+fn get_storage_info(app: tauri::AppHandle) -> StorageInfo {
+    let config_dir = config_path()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users\Admin\AppData\Roaming\EQPLUS"));
+    let log_file = debug_log::debug_log_path();
+    let apo_dir = shared_data_dir();
+    let cache_dir = webview_cache_dir(&app);
+    let temp_dir = temp_dir_path();
+
+    let raw = [
+        (
+            "config",
+            "Настройки и пресеты",
+            "Сохранённые профили эквалайзера, параметры приложения и привязка к устройствам",
+            config_dir,
+            false,
+        ),
+        (
+            "logs",
+            "Журнал отладки",
+            "Лог запуска, работы аудиодвижка, APO и ошибок приложения",
+            log_file,
+            true,
+        ),
+        (
+            "apo",
+            "Данные системного модуля APO",
+            "Бинарная конфигурация DSP для системного драйвера Windows APO",
+            apo_dir,
+            false,
+        ),
+        (
+            "cache",
+            "Кэш интерфейса (WebView2)",
+            "Локальный кэш и ресурсы встроенного движка отображения",
+            cache_dir,
+            true,
+        ),
+        (
+            "temp",
+            "Временные файлы",
+            "Временные рабочие файлы приложения",
+            temp_dir,
+            true,
+        ),
+    ];
+
+    let mut entries = Vec::with_capacity(raw.len());
+    let mut total_bytes = 0u64;
+    for (id, label, description, path, clearable) in raw {
+        let exists = path.exists();
+        let size_bytes = if exists { path_size_bytes(&path) } else { 0 };
+        total_bytes = total_bytes.saturating_add(size_bytes);
+        entries.push(StorageEntry {
+            id,
+            label,
+            description,
+            path: path.display().to_string(),
+            size_bytes,
+            exists,
+            clearable,
+        });
+    }
+
+    StorageInfo { entries, total_bytes }
+}
+
+fn clear_dir_contents(path: &std::path::Path) -> u64 {
+    let mut freed = 0u64;
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let sz = path_size_bytes(&p);
+        let removed = if p.is_dir() {
+            std::fs::remove_dir_all(&p).is_ok()
+        } else {
+            std::fs::remove_file(&p).is_ok()
+        };
+        if removed {
+            freed = freed.saturating_add(sz);
+        }
+    }
+    freed
+}
+
+#[tauri::command]
+fn clear_app_cache(app: tauri::AppHandle, target: String) -> Result<u64, String> {
+    match target.as_str() {
+        "logs" => {
+            let sz = path_size_bytes(&debug_log::debug_log_path());
+            debug_log::clear_debug_log()?;
+            Ok(sz)
+        }
+        "temp" => {
+            let dir = temp_dir_path();
+            Ok(if dir.exists() { clear_dir_contents(&dir) } else { 0 })
+        }
+        "cache" => {
+            let base = webview_cache_dir(&app);
+            let mut freed = 0u64;
+            for sub in [
+                "EBWebView\\Default\\Cache",
+                "EBWebView\\Default\\Code Cache",
+                "EBWebView\\Default\\GPUCache",
+            ] {
+                let p = base.join(sub);
+                if p.exists() {
+                    freed = freed.saturating_add(clear_dir_contents(&p));
+                }
+            }
+            debug_log::log_line("INFO", "system", &format!("cleared webview cache: {freed} bytes"));
+            Ok(freed)
+        }
+        _ => Err("Неизвестная цель очистки".to_string()),
+    }
+}
+
 #[tauri::command]
 fn open_path(target: String) {
     #[cfg(windows)]
@@ -357,6 +529,8 @@ pub fn run() {
             install_eqplus_apo,
             uninstall_eqplus_apo,
             get_about_info,
+            get_storage_info,
+            clear_app_cache,
             open_path,
         ])
         .run(tauri::generate_context!())

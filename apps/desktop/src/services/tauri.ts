@@ -192,3 +192,28 @@ export async function openPath(target: string): Promise<void> {
   }
   await invoke('open_path', { target })
 }
+
+export type StorageEntry = {
+  id: 'config' | 'logs' | 'apo' | 'cache' | 'temp'
+  label: string
+  description: string
+  path: string
+  sizeBytes: number
+  exists: boolean
+  clearable: boolean
+}
+
+export type StorageInfo = {
+  entries: StorageEntry[]
+  totalBytes: number
+}
+
+export async function fetchStorageInfo(): Promise<StorageInfo | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<StorageInfo>('get_storage_info')
+}
+
+export async function clearAppCache(target: 'logs' | 'cache' | 'temp'): Promise<number> {
+  if (!isTauriRuntime()) return 0
+  return invoke<number>('clear_app_cache', { target })
+}

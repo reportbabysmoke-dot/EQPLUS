@@ -36,7 +36,7 @@ export function TitleBar() {
     >
       <div data-tauri-drag-region className="flex items-center gap-2 text-xs text-muted">
         <AudioWaveform className="size-3.5 text-accent" aria-hidden="true" />
-        <span className="font-pixel text-fg">EQPLUS</span>
+        <span className="font-pixel text-fg">EQPlus</span>
         <span className="font-pixel">{version}</span>
       </div>
       <div className="flex h-full">

@@ -29,7 +29,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
         <span className="pixel-border animate-pixel-march relative flex items-center gap-2 bg-accent/10 px-3 py-1.5 shadow-[0_0_18px_-6px] shadow-accent/70">
           <span className="size-1.5 animate-pixel-blink bg-accent" aria-hidden="true" />
           <span className="font-pixel text-base tracking-[0.18em] text-fg">
-            EQ<span className="text-accent">PLUS</span>
+            EQ<span className="text-accent">Plus</span>
           </span>
         </span>
       </div>

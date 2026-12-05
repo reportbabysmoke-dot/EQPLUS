@@ -93,3 +93,22 @@ pub fn init_debug_log(version: &str, commit: &str) {
         prev_hook(info);
     }));
 }
+
+pub fn clear_debug_log() -> Result<(), String> {
+    {
+        let _guard = match lock().lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let path = debug_log_path();
+        if path.exists() {
+            fs::write(&path, "").map_err(|e| e.to_string())?;
+        }
+        let backup = path.with_extension("log.old");
+        if backup.exists() {
+            let _ = fs::remove_file(backup);
+        }
+    }
+    log_line("INFO", "system", "debug log cleared by user");
+    Ok(())
+}
