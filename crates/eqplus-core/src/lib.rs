@@ -91,6 +91,7 @@ pub struct MixerChannelInfo {
     pub pid: u32,
     pub name: String,
     pub icon_hint: String,
+    pub icon_data_url: Option<String>,
     pub volume: u8,
     pub muted: bool,
     pub peak_left_db: f32,
@@ -113,7 +114,7 @@ impl Default for MicSettings {
         Self {
             device_id: String::new(),
             input_gain_db: 0.0,
-            gate_threshold_db: -6.0,
+            gate_threshold_db: 0.0,
             noise_suppression: true,
             echo_cancellation: false,
             listen_to_device: false,

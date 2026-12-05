@@ -11,6 +11,7 @@ type Channel = {
   id: string
   name: string
   icon: LucideIcon
+  iconDataUrl?: string | null
   volume: number
   muted: boolean
   activity: number
@@ -49,8 +50,12 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
 
   return (
     <div className="glow-hover flex w-40 shrink-0 flex-col items-center gap-3 rounded-lg border border-line bg-panel p-4">
-      <div className="flex size-10 items-center justify-center rounded-md border border-line bg-raised">
-        <Icon className="size-5 text-accent" aria-hidden="true" />
+      <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border border-line bg-raised">
+        {channel.iconDataUrl ? (
+          <img src={channel.iconDataUrl} alt="" className="size-6 object-contain" draggable={false} />
+        ) : (
+          <Icon className="size-5 text-accent" aria-hidden="true" />
+        )}
       </div>
       <span className="w-full truncate text-center text-sm text-fg" title={channel.name}>
         {channel.name}
@@ -103,6 +108,7 @@ export function MixerView() {
           id: c.id,
           name: c.name,
           icon: ICON_MAP[c.iconHint] ?? Gamepad2,
+          iconDataUrl: c.iconDataUrl,
           volume: c.volume,
           muted: c.muted,
           activity: -20,

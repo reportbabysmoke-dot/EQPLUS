@@ -46,7 +46,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             <Knob
               label="Усиление входа"
               value={mic.inputGainDb}
-              min={-12}
+              min={-24}
               max={24}
               defaultValue={0}
               onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
@@ -55,8 +55,8 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               label="Порог гейта"
               value={mic.gateThresholdDb}
               min={-24}
-              max={0}
-              defaultValue={-6}
+              max={24}
+              defaultValue={0}
               onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
             />
           </Panel>

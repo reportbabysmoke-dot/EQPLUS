@@ -33,6 +33,7 @@ export type BackendMixerChannel = {
   pid: number
   name: string
   iconHint: string
+  iconDataUrl?: string | null
   volume: number
   muted: boolean
   peakLeftDb: number

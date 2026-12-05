@@ -9,11 +9,16 @@ use eqplus_dsp::{linear_to_dbfs, EqDspProcessor, SpectrumAnalyzerDsp};
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use base64::Engine as _;
 use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::{PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK};
+use windows::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eMultimedia, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
@@ -30,6 +35,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 
@@ -259,9 +266,9 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
     }
 }
 
-unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
+unsafe fn process_exe_and_name(pid: u32) -> Option<(String, String)> {
     if pid == 0 {
-        return Some("Системные звуки".to_string());
+        return None;
     }
     let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
     let mut buf = [0u16; 260];
@@ -288,7 +295,139 @@ unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         None => stem.to_string(),
     };
-    Some(nice)
+    Some((full, nice))
+}
+
+unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return Some("Системные звуки".to_string());
+    }
+    process_exe_and_name(pid).map(|(_, name)| name)
+}
+
+fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+unsafe fn extract_exe_icon_data_url(exe_path: &str) -> Option<String> {
+    if let Ok(cache) = icon_cache().lock() {
+        if let Some(cached) = cache.get(exe_path) {
+            return cached.clone();
+        }
+    }
+
+    let result = extract_exe_icon_uncached(exe_path);
+    if let Ok(mut cache) = icon_cache().lock() {
+        cache.insert(exe_path.to_string(), result.clone());
+    }
+    result
+}
+
+unsafe fn extract_exe_icon_uncached(exe_path: &str) -> Option<String> {
+    let wide: Vec<u16> = exe_path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut shfi = SHFILEINFOW::default();
+    let res = SHGetFileInfoW(
+        PCWSTR(wide.as_ptr()),
+        windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL,
+        Some(&mut shfi),
+        std::mem::size_of::<SHFILEINFOW>() as u32,
+        SHGFI_ICON | SHGFI_LARGEICON,
+    );
+    if res == 0 || shfi.hIcon.is_invalid() {
+        return None;
+    }
+
+    let hicon = shfi.hIcon;
+    let mut icon_info = ICONINFO::default();
+    if GetIconInfo(hicon, &mut icon_info).is_err() {
+        let _ = DestroyIcon(hicon);
+        return None;
+    }
+
+    let mut bmp = BITMAP::default();
+    let target_hbmp = if !icon_info.hbmColor.is_invalid() {
+        icon_info.hbmColor
+    } else {
+        icon_info.hbmMask
+    };
+
+    let got_obj = GetObjectW(
+        target_hbmp,
+        std::mem::size_of::<BITMAP>() as i32,
+        Some(&mut bmp as *mut _ as *mut _),
+    );
+    if got_obj == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+        if !icon_info.hbmColor.is_invalid() {
+            let _ = DeleteObject(icon_info.hbmColor);
+        }
+        if !icon_info.hbmMask.is_invalid() {
+            let _ = DeleteObject(icon_info.hbmMask);
+        }
+        let _ = DestroyIcon(hicon);
+        return None;
+    }
+
+    let width = bmp.bmWidth as u32;
+    let height = bmp.bmHeight as u32;
+    let mut bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32), // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let hdc = CreateCompatibleDC(None);
+    let lines = GetDIBits(
+        hdc,
+        target_hbmp,
+        0,
+        height,
+        Some(pixels.as_mut_ptr() as *mut _),
+        &mut bmi,
+        DIB_RGB_COLORS,
+    );
+    let _ = DeleteDC(hdc);
+
+    if !icon_info.hbmColor.is_invalid() {
+        let _ = DeleteObject(icon_info.hbmColor);
+    }
+    if !icon_info.hbmMask.is_invalid() {
+        let _ = DeleteObject(icon_info.hbmMask);
+    }
+    let _ = DestroyIcon(hicon);
+
+    if lines == 0 {
+        return None;
+    }
+
+    // Convert BGRA -> RGBA and handle legacy icons without alpha channel
+    let has_alpha = pixels.chunks_exact(4).any(|px| px[3] != 0);
+    for px in pixels.chunks_exact_mut(4) {
+        px.swap(0, 2);
+        if !has_alpha {
+            px[3] = 255;
+        }
+    }
+
+    let mut png_bytes = Vec::with_capacity(2048);
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&pixels).ok()?;
+    }
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+    Some(format!("data:image/png;base64,{b64}"))
 }
 
 fn icon_hint_for_app(name: &str) -> String {
@@ -383,10 +522,12 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
                     ctrl2.GetProcessId().unwrap_or(0)
                 };
 
-                let display_name = if is_system {
-                    "Системные звуки".to_string()
+                let (exe_path, display_name) = if is_system {
+                    (None, "Системные звуки".to_string())
+                } else if let Some((path, name)) = process_exe_and_name(pid) {
+                    (Some(path), name)
                 } else {
-                    process_name_for_pid(pid).unwrap_or_else(|| format!("Приложение #{pid}"))
+                    (None, format!("Приложение #{pid}"))
                 };
 
                 if display_name.to_lowercase().contains("eqplus") {
@@ -420,6 +561,9 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
                     existing.peak_left_db = existing.peak_left_db.max(peak_db);
                     existing.peak_right_db = existing.peak_right_db.max(peak_db);
                 } else {
+                    let icon_data_url = exe_path
+                        .as_deref()
+                        .and_then(|p| extract_exe_icon_data_url(p));
                     order.push(key.clone());
                     by_key.insert(
                         key.clone(),
@@ -427,6 +571,7 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
                             id: key,
                             pid,
                             icon_hint: icon_hint_for_app(&display_name),
+                            icon_data_url,
                             name: display_name,
                             volume,
                             muted,
