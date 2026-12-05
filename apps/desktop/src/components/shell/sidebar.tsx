@@ -60,7 +60,12 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                 </span>
               )}
               <Icon className={cn('size-4', current && 'text-accent')} aria-hidden="true" />
-              {label}
+              <span>{label}</span>
+              {id === 'microphone' && (
+                <span className="ml-auto rounded border border-hot/60 bg-hot/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none text-hot">
+                  BETA
+                </span>
+              )}
             </button>
           )
         })}

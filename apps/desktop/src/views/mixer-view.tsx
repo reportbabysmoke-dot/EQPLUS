@@ -237,6 +237,10 @@ export function MixerView({ eq }: { eq: Equalizer }) {
       baseGainRef.current = null
     }
 
+    for (const c of nextChannels) {
+      logicalVolRef.current[c.id] = c.volume
+    }
+
     if (isTauriRuntime()) {
       for (const c of nextChannels) {
         const wasapiVol = Math.max(0, Math.min(100, Math.round(c.volume * scale)))
@@ -249,15 +253,15 @@ export function MixerView({ eq }: { eq: Equalizer }) {
     if (!isTauriRuntime()) return
     try {
       const live = await fetchMixerChannels()
-      const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
-      setChannels((prev) =>
-        live.map((c) => {
+      setChannels((prev) => {
+        const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
+        return live.map((c) => {
           const existing = prev.find((p) => p.id === c.id)
           const savedVol = logicalVolRef.current[c.id]
-          const volume = hasBoost && savedVol !== undefined ? savedVol : savedVol !== undefined && savedVol > 100 ? savedVol : c.volume
-          if (!hasBoost) {
-            logicalVolRef.current[c.id] = volume
-          }
+          const volume = hasBoost
+            ? (savedVol ?? existing?.volume ?? 100)
+            : c.volume
+          logicalVolRef.current[c.id] = volume
           return {
             id: c.id,
             name: c.name,
@@ -269,8 +273,8 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             livePeakLeft: c.peakLeftDb,
             livePeakRight: c.peakRightDb,
           }
-        }),
-      )
+        })
+      })
     } catch {
       // Keep previous list on transient COM error
     }
