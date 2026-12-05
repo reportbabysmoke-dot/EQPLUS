@@ -38,7 +38,7 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
   }
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (disabled) return
+    if (disabled || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus()
     drag.current = { y: e.clientY, value }

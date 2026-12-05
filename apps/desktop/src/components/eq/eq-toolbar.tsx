@@ -1,16 +1,31 @@
-import { Headphones, Play, Power, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
-import { PRESETS } from '../../lib/eq'
 import { cn } from '../../lib/cn'
 import { SelectField } from '../ui/select-field'
 
 type EqToolbarProps = { eq: Equalizer }
 
 export function EqToolbar({ eq }: EqToolbarProps) {
+  const [creating, setCreating] = useState(false)
+  const [draftName, setDraftName] = useState('')
+
   const presetOptions = [
     ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: 'Свой' }] : []),
-    ...PRESETS.map((p) => ({ value: p.id, label: p.name })),
+    ...eq.allPresets.map((p) => ({
+      value: p.id,
+      label: p.id.startsWith('user-') ? `★ ${p.name}` : p.name,
+    })),
   ]
+
+  const isUserPreset = eq.presetId.startsWith('user-')
+
+  const handleSave = () => {
+    if (!draftName.trim()) return
+    eq.saveCustomPreset(draftName)
+    setDraftName('')
+    setCreating(false)
+  }
 
   return (
     <header className="flex items-end justify-between gap-4">
@@ -21,23 +36,91 @@ export function EqToolbar({ eq }: EqToolbarProps) {
         </p>
       </div>
 
-      <div className="flex items-end gap-2.5">
+      <div className="flex items-end gap-2">
         <SelectField
           label="Устройство вывода"
           value={eq.device.id}
           onChange={eq.setDeviceId}
           options={eq.devices.map((d) => ({ value: d.id, label: `${d.name} — ${d.driver}` }))}
           icon={<Headphones className="size-4" aria-hidden="true" />}
-          className="w-64"
+          className="w-60"
         />
-        <SelectField
-          label="Пресет"
-          value={eq.presetId}
-          onChange={eq.applyPreset}
-          options={presetOptions}
-          icon={<SlidersHorizontal className="size-4" aria-hidden="true" />}
-          className="w-44"
-        />
+
+        <div className="flex items-end gap-1.5">
+          {creating ? (
+            <div className="flex flex-col gap-1">
+              <span className="font-mono text-xs uppercase tracking-[0.12em] text-muted">Новый пресет</span>
+              <div className="flex h-9 items-center gap-1">
+                <input
+                  type="text"
+                  autoFocus
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSave()
+                    if (e.key === 'Escape') {
+                      setCreating(false)
+                      setDraftName('')
+                    }
+                  }}
+                  placeholder="Название..."
+                  className="h-9 w-36 rounded-md border border-accent bg-raised px-2.5 text-sm text-fg outline-none placeholder:text-muted"
+                />
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  title="Сохранить пресет"
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-ok/60 bg-ok/20 text-ok hover:bg-ok/30"
+                >
+                  <Check className="size-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreating(false)
+                    setDraftName('')
+                  }}
+                  title="Отмена"
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-muted hover:text-fg"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <SelectField
+                label="Пресет"
+                value={eq.presetId}
+                onChange={eq.applyPreset}
+                options={presetOptions}
+                icon={<SlidersHorizontal className="size-4" aria-hidden="true" />}
+                className="w-44"
+              />
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                title="Сохранить текущие настройки как свой пресет"
+                aria-label="Сохранить свой пресет"
+                className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent outline-none hover:border-accent hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+              </button>
+              {isUserPreset && (
+                <button
+                  type="button"
+                  onClick={() => eq.deleteCustomPreset(eq.presetId)}
+                  title="Удалить выбранный пресет"
+                  aria-label="Удалить выбранный пресет"
+                  className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot outline-none hover:border-hot focus-visible:ring-2 focus-visible:ring-hot/60"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={() => void eq.toggleTestSound()}

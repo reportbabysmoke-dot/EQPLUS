@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { PRESETS, settingsFromPreset, type EqSettings, type QuickKey } from '../lib/eq'
+import { PRESETS, settingsFromPreset, type EqSettings, type Preset, type QuickKey } from '../lib/eq'
 import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
 import {
   fetchApoStatus,
@@ -23,6 +23,20 @@ import {
 } from '../services/tauri'
 
 export const CUSTOM_PRESET_ID = 'custom'
+const USER_PRESETS_KEY = 'eqplus.customPresets.v1'
+
+export type UserPreset = Preset & { outputGainDb?: number }
+
+function loadUserPresets(): UserPreset[] {
+  try {
+    const raw = window.localStorage.getItem(USER_PRESETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 const FALLBACK_OUTPUT_DEVICES: BackendOutputDevice[] = OUTPUT_DEVICES.map((d, idx) => ({
   ...d,
@@ -96,6 +110,7 @@ export function useEqualizer() {
   const [apoStatus, setApoStatus] = useState<NativeApoStatus>(DEFAULT_APO_STATUS)
   const [apoBusy, setApoBusy] = useState(false)
   const [apoMessage, setApoMessage] = useState<string | null>(null)
+  const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets())
 
   const hydratedRef = useRef(false)
 
@@ -208,12 +223,67 @@ export function useEqualizer() {
     setPresetId(CUSTOM_PRESET_ID)
   }, [])
 
-  const applyPreset = useCallback((id: string) => {
-    const preset = PRESETS.find((p) => p.id === id)
-    if (!preset) return
-    setSettings(settingsFromPreset(preset))
-    setPresetId(id)
-  }, [])
+  const allPresets = useMemo<UserPreset[]>(() => [...PRESETS, ...userPresets], [userPresets])
+
+  const applyPreset = useCallback(
+    (id: string) => {
+      const preset = allPresets.find((p) => p.id === id)
+      if (!preset) return
+      setSettings(settingsFromPreset(preset))
+      if (typeof preset.outputGainDb === 'number') {
+        setOutputGainState(preset.outputGainDb)
+      }
+      setPresetId(id)
+    },
+    [allPresets],
+  )
+
+  const saveCustomPreset = useCallback(
+    (rawName: string) => {
+      const name = rawName.trim()
+      if (!name) return
+      const id = `user-${Date.now()}`
+      const nextPreset: UserPreset = {
+        id,
+        name,
+        bands: [...settings.bands],
+        bass: settings.bass,
+        clarity: settings.clarity,
+        treble: settings.treble,
+        outputGainDb: outputGain,
+      }
+      setUserPresets((prev) => {
+        const updated = [...prev, nextPreset]
+        try {
+          window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(updated))
+        } catch {
+          // Ignore storage quota errors
+        }
+        return updated
+      })
+      setPresetId(id)
+    },
+    [settings, outputGain],
+  )
+
+  const deleteCustomPreset = useCallback(
+    (id: string) => {
+      if (!id.startsWith('user-')) return
+      setUserPresets((prev) => {
+        const updated = prev.filter((p) => p.id !== id)
+        try {
+          window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(updated))
+        } catch {
+          // Ignore
+        }
+        return updated
+      })
+      if (presetId === id) {
+        setPresetId(CUSTOM_PRESET_ID)
+      }
+    },
+    [presetId],
+  )
 
   const setEnabled = useCallback((next: boolean) => {
     setEnabledState(next)
@@ -296,7 +366,7 @@ export function useEqualizer() {
     () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
     [devices, deviceId],
   )
-  const presetName = PRESETS.find((p) => p.id === presetId)?.name ?? 'Свой'
+  const presetName = allPresets.find((p) => p.id === presetId)?.name ?? 'Свой'
 
   const averageBoost = useMemo(() => {
     const bandAvg = settings.bands.reduce((a, b) => a + b, 0) / settings.bands.length
@@ -307,6 +377,8 @@ export function useEqualizer() {
     settings,
     presetId,
     presetName,
+    userPresets,
+    allPresets,
     enabled,
     outputGain,
     device,
@@ -324,6 +396,8 @@ export function useEqualizer() {
     setBand,
     setQuick,
     applyPreset,
+    saveCustomPreset,
+    deleteCustomPreset,
     setEnabled,
     setOutputGain,
     setDeviceId,

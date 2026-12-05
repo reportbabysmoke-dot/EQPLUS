@@ -40,8 +40,13 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
   const sim = useMeterSignal(channel.muted ? -60 : volumeDb, 0, channel.activity)
   const isLive = isTauriRuntime() && channel.livePeakLeft !== undefined
 
-  const left = isLive ? (channel.muted ? -60 : channel.livePeakLeft!) : sim.left
-  const right = isLive ? (channel.muted ? -60 : channel.livePeakRight ?? channel.livePeakLeft!) : sim.right
+  const scaleLiveDb = (rawDb: number) => {
+    if (channel.muted || channel.volume <= 0 || rawDb <= -59.5) return -60
+    return Math.max(-60, Math.min(0, rawDb + volumeDb))
+  }
+
+  const left = isLive ? scaleLiveDb(channel.livePeakLeft!) : sim.left
+  const right = isLive ? scaleLiveDb(channel.livePeakRight ?? channel.livePeakLeft!) : sim.right
   const peakLeft = isLive ? left : sim.peakLeft
   const peakRight = isLive ? right : sim.peakRight
 

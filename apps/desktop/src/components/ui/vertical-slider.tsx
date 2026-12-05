@@ -44,7 +44,7 @@ export function VerticalSlider({
   }
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (disabled) return
+    if (disabled || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus()
     fromPointer(e.clientY)
@@ -93,6 +93,11 @@ export function VerticalSlider({
       onPointerMove={handlePointerMove}
       onKeyDown={handleKeyDown}
       onDoubleClick={() => !disabled && commit(defaultValue)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (!disabled) commit(defaultValue)
+      }}
+      title="Правый клик или двойной клик — сброс"
       className={cn(
         'group flex h-full w-9 touch-none justify-center rounded-md py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
         disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',

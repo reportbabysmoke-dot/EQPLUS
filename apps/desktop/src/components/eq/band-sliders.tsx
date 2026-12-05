@@ -18,7 +18,7 @@ export function BandSliders({ bands, enabled, onChange, className }: BandSliders
       title="10-полосный эквалайзер"
       className={className}
       bodyClassName="flex px-4 pb-3 pt-3"
-      actions={<span className="text-sm text-muted">Двойной клик по ползунку — сброс</span>}
+      actions={<span className="text-sm text-muted">Двойной или правый клик — сброс</span>}
     >
       <div className="flex w-9 shrink-0 flex-col" aria-hidden="true">
         <div className="h-7" />
