@@ -58,10 +58,6 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
           <OutputPanel
             gain={eq.outputGain}
             onGainChange={eq.setOutputGain}
-            mono={eq.mono}
-            onMonoChange={eq.setMono}
-            balance={eq.balance}
-            onBalanceChange={eq.setBalance}
             boost={eq.averageBoost}
             enabled={eq.enabled}
             telemetry={eq.telemetry}

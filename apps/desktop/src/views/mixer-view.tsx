@@ -542,10 +542,62 @@ export function MixerView({ eq }: { eq: Equalizer }) {
           ))
         )}
       </div>
-      <p className="font-normal text-xs leading-tight text-fg/65">
-        Совет: ползунок «Общая громкость» синхронизирован с громкостью Windows, а у отдельных программ можно тянуть выше
-        100% (или нажать «×2») для усиления тихих ГС в Telegram / AyuGram.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-panel px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-pressed={eq.mono}
+            onClick={() => eq.setMono(!eq.mono)}
+            title="Моно объединяет левый и правый каналы в оба наушника"
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs uppercase transition-colors',
+              eq.mono
+                ? 'border-accent bg-accent/20 text-accent-soft'
+                : 'border-line bg-raised text-fg hover:border-accent/50',
+            )}
+          >
+            <Headphones className="size-3.5 text-accent" aria-hidden="true" />
+            {eq.mono ? 'Моно (2 уха)' : 'Стерео'}
+          </button>
+
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs text-muted">Баланс</span>
+            <span className="text-xs text-muted">Л</span>
+            <input
+              type="range"
+              min={-100}
+              max={100}
+              step={2}
+              value={eq.balance}
+              onChange={(e) => eq.setBalance(Number(e.target.value))}
+              onDoubleClick={() => eq.setBalance(0)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                eq.setBalance(0)
+              }}
+              aria-label="Баланс левого и правого каналов"
+              className="h-1.5 w-44 cursor-pointer accent-accent"
+            />
+            <span className="text-xs text-muted">П</span>
+            <button
+              type="button"
+              onClick={() => eq.setBalance(0)}
+              title="Нажмите, чтобы вернуть баланс в центр"
+              className="min-w-16 rounded border border-line bg-raised px-2 py-0.5 text-center text-xs tabular-nums text-accent-soft hover:border-accent/50"
+            >
+              {Math.abs(eq.balance) < 1
+                ? 'Центр'
+                : eq.balance < 0
+                  ? `Л ${Math.round(Math.abs(eq.balance))}%`
+                  : `П ${Math.round(eq.balance)}%`}
+            </button>
+          </div>
+        </div>
+
+        <span className="text-xs font-normal leading-tight text-fg/60">
+          ПКМ / 2×клик по балансу — сброс в центр
+        </span>
+      </div>
     </div>
   )
 }

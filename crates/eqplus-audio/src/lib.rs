@@ -178,4 +178,9 @@ impl AudioEngine {
         let dev = self.selected_device.lock().ok().map(|s| s.clone());
         platform::set_master_volume(dev.as_deref(), volume, muted)
     }
+
+    pub fn set_master_balance(&self, balance: f32) -> Result<(), String> {
+        let dev = self.selected_device.lock().ok().map(|s| s.clone());
+        platform::set_master_balance(dev.as_deref(), balance)
+    }
 }

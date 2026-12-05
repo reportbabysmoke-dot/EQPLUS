@@ -90,6 +90,7 @@ fn set_eq_settings(
     preset_id: String,
 ) -> EqSettings {
     let applied = app.engine.update_eq(settings);
+    let _ = app.engine.set_master_balance(applied.balance);
     if let Ok(mut guard) = app.persisted.lock() {
         guard.eq = applied.clone();
         guard.preset_id = preset_id.clone();

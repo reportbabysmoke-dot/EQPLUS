@@ -629,6 +629,37 @@ pub fn set_master_volume(_device_id: Option<&str>, volume: u8, muted: bool) -> R
     }
 }
 
+pub fn set_master_balance(_device_id: Option<&str>, balance: f32) -> Result<(), String> {
+    let _com = ComGuard::init();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let dev = default_render_device(&enumerator)
+            .ok_or_else(|| "Нет устройства вывода по умолчанию".to_string())?;
+        let ep_vol: IAudioEndpointVolume = dev
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let ch_count = ep_vol.GetChannelCount().unwrap_or(0);
+        if ch_count < 2 {
+            return Ok(());
+        }
+        let master = ep_vol
+            .GetMasterVolumeLevelScalar()
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0);
+        let b = (balance / 100.0).clamp(-1.0, 1.0);
+        let left = if b > 0.0 { master * (1.0 - b) } else { master };
+        let right = if b < 0.0 { master * (1.0 + b) } else { master };
+        ep_vol
+            .SetChannelVolumeLevelScalar(0, left.clamp(0.0, 1.0), std::ptr::null())
+            .map_err(|e| e.to_string())?;
+        ep_vol
+            .SetChannelVolumeLevelScalar(1, right.clamp(0.0, 1.0), std::ptr::null())
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
 pub fn set_mixer_channel(
     _device_id: Option<&str>,
     channel_id: &str,

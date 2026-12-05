@@ -37,6 +37,10 @@ pub fn set_master_volume(_device_id: Option<&str>, _volume: u8, _muted: bool) ->
     Ok(())
 }
 
+pub fn set_master_balance(_device_id: Option<&str>, _balance: f32) -> Result<(), String> {
+    Ok(())
+}
+
 pub fn set_mixer_channel(_device_id: Option<&str>, _channel_id: &str, _volume: u8, _muted: bool) -> Result<(), String> {
     Ok(())
 }
