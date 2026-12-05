@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AudioWaveform, ExternalLink, FolderOpen, X } from 'lucide-react'
 import { PageHeader } from '../components/shell/page-header'
-import { Panel } from '../components/ui/panel'
 import { fetchAboutInfo, openPath, type AboutInfo } from '../services/tauri'
 
 type OssLib = {
@@ -50,109 +49,118 @@ export function AboutView() {
     <div className="flex flex-col gap-4 p-5">
       <PageHeader title="О программе" description="Система › О программе" />
 
-      <div className="flex items-center gap-3.5 py-1">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent/10 shadow-[0_0_24px_-4px_rgba(169,155,255,0.75)]">
+      <div className="flex items-center gap-4 py-2">
+        <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-accent/10 shadow-[0_0_32px_-4px_rgba(169,155,255,0.8)]">
           <AudioWaveform
-            className="size-7 text-accent drop-shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+            className="size-10 text-accent drop-shadow-[0_0_10px_rgba(169,155,255,0.9)]"
             aria-hidden="true"
           />
         </div>
-        <span className="text-2xl font-bold tracking-wide text-fg">
+        <span className="text-5xl font-bold tracking-wide text-fg">
           EQ<span className="text-accent">PLUS</span>
         </span>
       </div>
 
-      <Panel title="Версия" bodyClassName="flex flex-col gap-2.5 px-5 py-4 text-sm">
-        <p className="font-mono text-xs leading-relaxed text-fg/90">
-          EQPLUS {info.version} (commit{' '}
-          <button
-            type="button"
-            onClick={() => void openPath(`https://github.com/reportbabysmoke-dot/EQPLUS/commit/${info.commit}`)}
-            className="text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
-          >
-            {info.commit}
-          </button>
-          ) built with Rust, Tauri v2 &amp; React 19 ({info.arch})
-          <br />
-          Running on {info.osInfo}
-        </p>
-
-        <p className="font-light text-[13px] leading-relaxed text-fg/75">
-          EQPLUS — лёгкий системный эквалайзер с собственным модулем Windows APO. Поддерживает 10-полосную настройку
-          частот, усиление басов, разгон громкости выше 100% с защитным лимитером и поприложенческий микшер в реальном
-          времени.
-        </p>
-
-        <div className="flex flex-col gap-1.5 pt-1 text-[13px] text-fg/80">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span>Папка с настройками находится здесь:</span>
+      <section>
+        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Версия</h2>
+        <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-panel px-5 py-4 text-sm">
+          <p className="font-mono text-xs leading-relaxed text-fg/90">
+            EQPLUS {info.version} (commit{' '}
             <button
               type="button"
-              onClick={() => void openPath(info.configDir)}
-              className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+              onClick={() => void openPath(`https://github.com/reportbabysmoke-dot/EQPLUS/commit/${info.commit}`)}
+              className="text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
             >
-              <FolderOpen className="size-3.5" aria-hidden="true" />
-              {info.configDir}
+              {info.commit}
             </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span>Данные системного модуля APO:</span>
-            <button
-              type="button"
-              onClick={() => void openPath(info.apoDataDir)}
-              className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
-            >
-              <FolderOpen className="size-3.5" aria-hidden="true" />
-              {info.apoDataDir}
-            </button>
-          </div>
-        </div>
-      </Panel>
+            ) built with Rust, Tauri v2 &amp; React 19 ({info.arch})
+            <br />
+            Running on {info.osInfo}
+          </p>
 
-      <Panel title="О EQPLUS..." bodyClassName="flex flex-col gap-2 px-5 py-4 text-[13px] text-fg/80">
-        <div className="flex items-center gap-2">
-          <span>Исходный код и обновления на</span>
-          <button
-            type="button"
-            onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS')}
-            className="inline-flex items-center gap-1 text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
-          >
-            GitHub
-            <ExternalLink className="size-3" aria-hidden="true" />
-          </button>
-        </div>
-        <div>
-          <span>Автор и мейнтейнер: </span>
-          <span className="font-medium text-accent-soft">reportbabysmoke-dot</span>
-        </div>
-        <div className="font-light text-fg/65">Лицензия проекта: MIT License (открытый исходный код)</div>
-      </Panel>
+          <p className="font-light text-[13px] leading-relaxed text-fg/75">
+            EQPLUS — лёгкий системный эквалайзер с собственным модулем Windows APO. Поддерживает 10-полосную настройку
+            частот, усиление басов, разгон громкости выше 100% с защитным лимитером и поприложенческий микшер в реальном
+            времени.
+          </p>
 
-      <Panel title="Используемое ПО с открытым исходным кодом..." bodyClassName="px-5 py-3">
-        <div className="divide-y divide-line/60">
-          {OSS_LIBS.map((lib) => (
-            <div key={lib.name} className="flex items-center justify-between gap-4 py-2 text-[13px]">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void openPath(lib.url)}
-                  className="font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
-                >
-                  {lib.name}
-                </button>
-                <span className="font-mono text-[11px] text-muted">{lib.license}</span>
-              </div>
+          <div className="flex flex-col gap-1.5 pt-1 text-[13px] text-fg/80">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Папка с настройками находится здесь:</span>
               <button
                 type="button"
-                onClick={() => setSelectedLib(lib)}
-                className="text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                onClick={() => void openPath(info.configDir)}
+                className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
               >
-                показать лицензию
+                <FolderOpen className="size-3.5" aria-hidden="true" />
+                {info.configDir}
               </button>
             </div>
-          ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>Данные системного модуля APO:</span>
+              <button
+                type="button"
+                onClick={() => void openPath(info.apoDataDir)}
+                className="inline-flex items-center gap-1 font-mono text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+              >
+                <FolderOpen className="size-3.5" aria-hidden="true" />
+                {info.apoDataDir}
+              </button>
+            </div>
+          </div>
         </div>
-      </Panel>
+      </section>
+
+      <section>
+        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">О EQPLUS...</h2>
+        <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-5 py-4 text-[13px] text-fg/80">
+          <div className="flex items-center gap-2">
+            <span>Исходный код и обновления на</span>
+            <button
+              type="button"
+              onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS')}
+              className="inline-flex items-center gap-1 text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+            >
+              GitHub
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </button>
+          </div>
+          <div>
+            <span>Автор и мейнтейнер: </span>
+            <span className="font-medium text-accent-soft">reportbabysmoke-dot</span>
+          </div>
+          <div className="font-light text-fg/65">Лицензия проекта: MIT License (открытый исходный код)</div>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Используемое ПО с открытым исходным кодом...</h2>
+        <div className="rounded-lg border border-line bg-panel px-5 py-3">
+          <div className="divide-y divide-line/60">
+            {OSS_LIBS.map((lib) => (
+              <div key={lib.name} className="flex items-center justify-between gap-4 py-2 text-[13px]">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void openPath(lib.url)}
+                    className="font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
+                  >
+                    {lib.name}
+                  </button>
+                  <span className="font-mono text-[11px] text-muted">{lib.license}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLib(lib)}
+                  className="text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                >
+                  показать лицензию
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {selectedLib && (
         <div
