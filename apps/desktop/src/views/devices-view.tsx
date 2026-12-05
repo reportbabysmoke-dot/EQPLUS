@@ -1,4 +1,5 @@
-import { Bluetooth, Check, Headphones, HelpCircle, Monitor, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, Bluetooth, Check, Headphones, HelpCircle, Monitor, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
 import { PageHeader } from '../components/shell/page-header'
@@ -13,6 +14,7 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 }
 
 export function DevicesView({ eq }: { eq: Equalizer }) {
+  const [confirmUninstall, setConfirmUninstall] = useState(false)
   const apoActive = eq.apoStatus.attachedToDevice || eq.apoStatus.processingLive
 
   return (
@@ -98,7 +100,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             <button
               type="button"
               disabled={eq.apoBusy}
-              onClick={() => void eq.uninstallApo()}
+              onClick={() => setConfirmUninstall(true)}
               className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot hover:bg-hot/25 disabled:opacity-50"
             >
               <ShieldOff className="size-4" aria-hidden="true" />
@@ -107,6 +109,61 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
           )}
         </div>
       </Panel>
+
+      {confirmUninstall && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="apo-uninstall-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => setConfirmUninstall(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-hot/40 bg-panel p-5 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.9),0_0_24px_-8px_rgba(239,68,68,0.35)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-hot/40 bg-hot/15 text-hot">
+                <AlertTriangle className="size-5" aria-hidden="true" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <h2 id="apo-uninstall-title" className="text-base font-semibold text-fg">
+                  Отключить системный модуль?
+                </h2>
+                <p className="text-sm leading-relaxed text-muted">
+                  После отключения эквалайзер, басы и усиление громкости перестанут влиять на звук Windows. Вернуть модуль можно в любой момент кнопкой «Активировать».
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-md border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-fg/90">
+              <span className="font-semibold text-accent-soft">Совет:</span> если вы хотите просто временно убрать эквализацию и сравнить звук без обработки — нажмите{' '}
+              <strong className="text-fg">«EQ Вкл / Выкл»</strong> в правом верхнем углу раздела «Эквалайзер».
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmUninstall(false)}
+                className="btn-pixel flex h-9 items-center border border-line bg-raised px-4 font-pixel text-xs uppercase text-fg hover:border-accent/50"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUninstall(false)
+                  void eq.uninstallApo()
+                }}
+                className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/20 px-4 font-pixel text-xs uppercase text-hot hover:bg-hot/30"
+              >
+                <ShieldOff className="size-3.5" aria-hidden="true" />
+                Всё равно отключить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div role="radiogroup" aria-label="Устройство вывода" className="flex flex-col gap-2">
         {eq.devices.map((d) => {
