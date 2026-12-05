@@ -411,7 +411,12 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     .min_inner_size(620.0, 440.0)
     .decorations(false)
     .resizable(true)
+    .skip_taskbar(true)
     .center();
+
+    if let Some(main_win) = app.get_webview_window("main") {
+        builder = builder.parent(&main_win).map_err(|e| e.to_string())?;
+    }
 
     if let Some(icon) = app.default_window_icon().cloned() {
         builder = builder.icon(icon).map_err(|e| e.to_string())?;

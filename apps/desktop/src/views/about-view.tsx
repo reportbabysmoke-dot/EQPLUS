@@ -140,14 +140,14 @@ export function AboutView() {
                 <button
                   type="button"
                   onClick={() => void openPath(lib.url)}
-                  className="justify-self-start text-left font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
+                  className="justify-self-start text-left font-semibold text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent-soft"
                 >
                   {lib.name}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedLib(lib)}
-                  className="justify-self-start text-[15px] text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+                  className="justify-self-start font-normal text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
                 >
                   показать лицензию
                 </button>
