@@ -79,7 +79,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </div>
             </span>
           </p>
-          <span className="text-[13px] leading-relaxed text-fg/75">
+          <span className="font-light text-[13px] leading-relaxed text-fg/65">
             {apoActive
               ? `Установлен на устройстве «${eq.device.name}». Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
               : `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS встроится в звуковой тракт «${eq.device.name}» за 2 секунды без перезагрузки ПК.`}
