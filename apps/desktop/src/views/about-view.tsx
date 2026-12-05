@@ -46,18 +46,19 @@ export function AboutView() {
   }, [])
 
   return (
-    <div className="flex flex-col gap-4 p-5 text-[15px]">
+    <div className="flex flex-col gap-4 p-5 text-[10pt] font-semibold">
       <header className="flex flex-col gap-0.5">
-        <span className="text-[15px] text-fg/60">Система › О программе</span>
+        <span className="text-[10pt] text-fg/60">Система › О программе</span>
         <h1 className="text-2xl font-semibold tracking-tight text-fg">О программе</h1>
       </header>
 
-      <div className="flex items-center gap-4 py-2">
-        <AudioWaveform className="size-12 shrink-0 text-accent" aria-hidden="true" />
-        <span className="text-5xl font-bold tracking-wide text-fg">
-          EQ<span className="text-accent">Plus</span>
-        </span>
-      </div>
+      <div className="flex flex-col gap-4 pl-3">
+        <div className="flex items-center gap-4 py-2">
+          <AudioWaveform className="size-12 shrink-0 text-accent" aria-hidden="true" />
+          <span className="text-5xl font-bold tracking-wide text-fg">
+            EQ<span className="text-accent">Plus</span>
+          </span>
+        </div>
 
       <section>
         <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Версия</h2>
@@ -155,6 +156,7 @@ export function AboutView() {
           </div>
         </div>
       </section>
+      </div>
 
       {selectedLib && (
         <div

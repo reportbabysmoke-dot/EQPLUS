@@ -14,7 +14,7 @@
   --color-warn: #f59e0b;
   --color-hot: #ef4444;
 
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Montserrat SemiBold', 'Montserrat', 'Segoe UI Variable Text', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --animate-pixel-march: pixel-march 1.2s steps(6) infinite;
@@ -65,6 +65,8 @@ body,
 
 body {
   @apply bg-base font-sans text-fg antialiased;
+  font-size: 10pt;
+  font-weight: 600;
   user-select: none;
   background-image: radial-gradient(rgb(169 155 255 / 0.03) 1px, transparent 1px);
   background-size: 4px 4px;

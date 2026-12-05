@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useEqualizer } from './hooks/use-equalizer'
+import { isTauriRuntime, openSettingsWindow } from './services/tauri'
 import { SettingsDialog } from './components/settings/settings-dialog'
 import { Sidebar, type ViewId } from './components/shell/sidebar'
 import { TitleBar } from './components/shell/title-bar'
@@ -10,13 +11,28 @@ import { MixerView } from './views/mixer-view'
 import { OverviewView } from './views/overview-view'
 
 export function App() {
+  const isSettingsWindow =
+    typeof window !== 'undefined' &&
+    (window as Window & { __EQPLUS_WINDOW__?: string }).__EQPLUS_WINDOW__ === 'settings'
   const [view, setView] = useState<ViewId>('equalizer')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const eq = useEqualizer()
 
+  if (isSettingsWindow) {
+    return <SettingsDialog open standalone onClose={() => {}} eq={eq} />
+  }
+
   const handleNavigate = (next: ViewId) => {
     setSettingsOpen(false)
     setView(next)
+  }
+
+  const handleOpenSettings = () => {
+    if (isTauriRuntime()) {
+      void openSettingsWindow()
+    } else {
+      setSettingsOpen(true)
+    }
   }
 
   return (
@@ -27,7 +43,7 @@ export function App() {
           active={view}
           onNavigate={handleNavigate}
           settingsOpen={settingsOpen}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={handleOpenSettings}
           enabled={eq.enabled}
           presetName={eq.presetName}
           telemetry={eq.telemetry}

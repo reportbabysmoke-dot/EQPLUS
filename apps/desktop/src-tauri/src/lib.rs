@@ -402,11 +402,13 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     WebviewWindowBuilder::new(
         &app,
         "settings",
-        WebviewUrl::App("index.html?window=settings".into()),
+        WebviewUrl::App("index.html".into()),
     )
     .title("Настройки EQPlus")
+    .initialization_script("window.__EQPLUS_WINDOW__ = 'settings';")
+    .background_color(tauri::window::Color(9, 9, 13, 255))
     .inner_size(1020.0, 740.0)
-    .min_inner_size(720.0, 520.0)
+    .min_inner_size(620.0, 440.0)
     .decorations(false)
     .resizable(true)
     .center()
