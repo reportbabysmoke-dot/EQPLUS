@@ -142,3 +142,28 @@ export async function toggleTestSound(): Promise<boolean> {
   if (!isTauriRuntime()) return false
   return invoke<boolean>('toggle_test_sound')
 }
+
+export type NativeApoStatus = {
+  dllBundled: boolean
+  dllInstalled: boolean
+  attachedToDevice: boolean
+  processingLive: boolean
+  activeSampleRate: number
+  activeChannels: number
+  deviceGuid: string
+}
+
+export async function fetchApoStatus(): Promise<NativeApoStatus | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<NativeApoStatus>('get_apo_status')
+}
+
+export async function installEqplusApo(): Promise<string> {
+  if (!isTauriRuntime()) return 'Доступно только в Windows-приложении EQPLUS.'
+  return invoke<string>('install_eqplus_apo')
+}
+
+export async function uninstallEqplusApo(): Promise<string> {
+  if (!isTauriRuntime()) return 'Доступно только в Windows-приложении EQPLUS.'
+  return invoke<string>('uninstall_eqplus_apo')
+}

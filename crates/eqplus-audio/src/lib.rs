@@ -1,4 +1,5 @@
 pub mod apo_bridge;
+pub mod apo_installer;
 
 #[cfg(windows)]
 mod windows_backend;
@@ -10,6 +11,7 @@ mod unix_backend;
 #[cfg(not(windows))]
 use unix_backend as platform;
 
+use eqplus_core::ipc::write_live_dsp_config;
 use eqplus_core::{
     AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, TelemetrySnapshot,
 };
@@ -73,8 +75,44 @@ impl AudioEngine {
         if let Ok(mut guard) = self.settings.lock() {
             *guard = clamped.clone();
         }
+        let _ = write_live_dsp_config(&clamped);
         apo_bridge::sync_apo_config(&clamped);
         clamped
+    }
+
+    fn effective_device_id(&self) -> String {
+        let dev = self
+            .selected_device
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        if !dev.is_empty() {
+            return dev;
+        }
+        platform::list_output_devices()
+            .into_iter()
+            .next()
+            .map(|d| d.id)
+            .unwrap_or_default()
+    }
+
+    pub fn native_apo_status(&self) -> apo_installer::NativeApoStatus {
+        let dev = self.effective_device_id();
+        apo_installer::get_native_apo_status(&dev)
+    }
+
+    pub fn install_native_apo(&self) -> Result<String, String> {
+        let dev = self.effective_device_id();
+        let settings = self
+            .settings
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        apo_installer::install_native_apo(&dev, &settings)
+    }
+
+    pub fn uninstall_native_apo(&self) -> Result<String, String> {
+        apo_installer::uninstall_native_apo()
     }
 
     pub fn set_output_device(&self, device_id: String) {

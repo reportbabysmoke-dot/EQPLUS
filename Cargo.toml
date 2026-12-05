@@ -4,6 +4,7 @@ members = [
     "crates/eqplus-core",
     "crates/eqplus-dsp",
     "crates/eqplus-audio",
+    "crates/eqplus-apo",
     "apps/desktop/src-tauri",
 ]
 

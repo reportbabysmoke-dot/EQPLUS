@@ -1,3 +1,4 @@
+use eqplus_audio::apo_installer::NativeApoStatus;
 use eqplus_audio::AudioEngine;
 use eqplus_core::{
     load_persisted_state, save_persisted_state, AppPreferences, AudioDeviceInfo, EqSettings,
@@ -117,6 +118,21 @@ fn toggle_test_sound(app: State<'_, AppState>) -> bool {
     app.engine.toggle_test_sound()
 }
 
+#[tauri::command]
+fn get_apo_status(app: State<'_, AppState>) -> NativeApoStatus {
+    app.engine.native_apo_status()
+}
+
+#[tauri::command]
+fn install_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
+    app.engine.install_native_apo()
+}
+
+#[tauri::command]
+fn uninstall_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
+    app.engine.uninstall_native_apo()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let persisted = load_persisted_state();
@@ -143,6 +159,9 @@ pub fn run() {
             set_mic_settings,
             set_preferences,
             toggle_test_sound,
+            get_apo_status,
+            install_eqplus_apo,
+            uninstall_eqplus_apo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

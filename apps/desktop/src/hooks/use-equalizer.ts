@@ -2,19 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PRESETS, settingsFromPreset, type EqSettings, type QuickKey } from '../lib/eq'
 import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
 import {
+  fetchApoStatus,
   fetchOutputDevices,
   fetchTelemetry,
   getInitialState,
+  installEqplusApo,
   isTauriRuntime,
   pushEqSettings,
   pushMicSettings,
   pushOutputDevice,
   pushPreferences,
   toggleTestSound,
+  uninstallEqplusApo,
   type BackendInputDevice,
   type BackendMicSettings,
   type BackendOutputDevice,
   type BackendPreferences,
+  type NativeApoStatus,
   type TelemetrySnapshot,
 } from '../services/tauri'
 
@@ -66,6 +70,16 @@ const DEFAULT_TELEMETRY: TelemetrySnapshot = {
   liveAudioActive: false,
 }
 
+const DEFAULT_APO_STATUS: NativeApoStatus = {
+  dllBundled: false,
+  dllInstalled: false,
+  attachedToDevice: false,
+  processingLive: false,
+  activeSampleRate: 0,
+  activeChannels: 0,
+  deviceGuid: '',
+}
+
 export function useEqualizer() {
   const [settings, setSettings] = useState<EqSettings>(() => settingsFromPreset(PRESETS[1]))
   const [presetId, setPresetId] = useState(PRESETS[1].id)
@@ -79,6 +93,9 @@ export function useEqualizer() {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(DEFAULT_TELEMETRY)
   const [backendReady, setBackendReady] = useState(false)
   const [testSoundPlaying, setTestSoundPlaying] = useState(false)
+  const [apoStatus, setApoStatus] = useState<NativeApoStatus>(DEFAULT_APO_STATUS)
+  const [apoBusy, setApoBusy] = useState(false)
+  const [apoMessage, setApoMessage] = useState<string | null>(null)
 
   const hydratedRef = useRef(false)
 
@@ -126,6 +143,9 @@ export function useEqualizer() {
         setMicState({ ...st.mic, deviceId: resolvedMic })
         hydratedRef.current = true
         setBackendReady(true)
+
+        const apo = await fetchApoStatus()
+        if (active && apo) setApoStatus(apo)
       } catch {
         // Ignore if running outside Tauri
       }
@@ -236,6 +256,42 @@ export function useEqualizer() {
     setTestSoundPlaying(next)
   }, [])
 
+  const refreshApoStatus = useCallback(async () => {
+    if (!isTauriRuntime()) return
+    const status = await fetchApoStatus()
+    if (status) setApoStatus(status)
+  }, [])
+
+  const installApo = useCallback(async () => {
+    if (!isTauriRuntime() || apoBusy) return
+    setApoBusy(true)
+    setApoMessage(null)
+    try {
+      const msg = await installEqplusApo()
+      setApoMessage(msg)
+      await refreshApoStatus()
+    } catch (err) {
+      setApoMessage(typeof err === 'string' ? err : 'Не удалось активировать системный драйвер EQPLUS.')
+    } finally {
+      setApoBusy(false)
+    }
+  }, [apoBusy, refreshApoStatus])
+
+  const uninstallApo = useCallback(async () => {
+    if (!isTauriRuntime() || apoBusy) return
+    setApoBusy(true)
+    setApoMessage(null)
+    try {
+      const msg = await uninstallEqplusApo()
+      setApoMessage(msg)
+      await refreshApoStatus()
+    } catch (err) {
+      setApoMessage(typeof err === 'string' ? err : 'Не удалось отключить системный драйвер.')
+    } finally {
+      setApoBusy(false)
+    }
+  }, [apoBusy, refreshApoStatus])
+
   const device: OutputDevice = useMemo(
     () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
     [devices, deviceId],
@@ -261,6 +317,9 @@ export function useEqualizer() {
     telemetry,
     backendReady,
     testSoundPlaying,
+    apoStatus,
+    apoBusy,
+    apoMessage,
     averageBoost,
     setBand,
     setQuick,
@@ -272,6 +331,9 @@ export function useEqualizer() {
     setPreferences,
     setMic,
     toggleTestSound: handleToggleTestSound,
+    refreshApoStatus,
+    installApo,
+    uninstallApo,
   }
 }
 

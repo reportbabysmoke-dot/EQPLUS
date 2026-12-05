@@ -1,0 +1,12 @@
+[package]
+name = "eqplus-apo"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "eqplus_apo_dsp"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+eqplus-core = { path = "../eqplus-core" }
+eqplus-dsp = { path = "../eqplus-dsp" }

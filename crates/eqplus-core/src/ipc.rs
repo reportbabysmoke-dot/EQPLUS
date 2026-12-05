@@ -1,0 +1,175 @@
+use crate::EqSettings;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+pub const LIVE_DSP_MAGIC: u32 = 0x4551_5031; // "EQP1"
+pub const APO_STATUS_MAGIC: u32 = 0x4551_5331; // "EQS1"
+pub const EQPLUS_APO_CLSID: &str = "{E9A15C10-4D2B-4E8A-9F71-52B8E0742026}";
+
+static CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
+
+/// Fixed C-compatible binary struct written by `eqplus-desktop.exe`
+/// and read in real time by `eqplus_apo.dll` inside Windows `audiodg.exe`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct LiveDspConfig {
+    pub magic: u32,
+    pub version: u32,
+    pub enabled: u32,
+    pub limiter_enabled: u32,
+    pub bands: [f32; 10],
+    pub bass: f32,
+    pub clarity: f32,
+    pub treble: f32,
+    pub output_gain_db: f32,
+}
+
+impl LiveDspConfig {
+    pub fn from_settings(settings: &EqSettings) -> Self {
+        let s = settings.clamped();
+        let version = CONFIG_VERSION.fetch_add(1, Ordering::SeqCst);
+        Self {
+            magic: LIVE_DSP_MAGIC,
+            version,
+            enabled: u32::from(s.enabled),
+            limiter_enabled: u32::from(s.limiter_enabled),
+            bands: s.bands,
+            bass: s.bass,
+            clarity: s.clarity,
+            treble: s.treble,
+            output_gain_db: s.output_gain_db,
+        }
+    }
+
+    pub fn to_settings(&self) -> EqSettings {
+        EqSettings {
+            enabled: self.enabled != 0,
+            bands: self.bands,
+            bass: self.bass,
+            clarity: self.clarity,
+            treble: self.treble,
+            output_gain_db: self.output_gain_db,
+            limiter_enabled: self.limiter_enabled != 0,
+        }
+        .clamped()
+    }
+
+    pub fn to_bytes(&self) -> [u8; std::mem::size_of::<Self>()] {
+        unsafe { std::mem::transmute_copy(self) }
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < std::mem::size_of::<Self>() {
+            return None;
+        }
+        let mut arr = [0u8; std::mem::size_of::<Self>()];
+        arr.copy_from_slice(&bytes[..std::mem::size_of::<Self>()]);
+        let cfg: Self = unsafe { std::mem::transmute(arr) };
+        if cfg.magic == LIVE_DSP_MAGIC {
+            Some(cfg)
+        } else {
+            None
+        }
+    }
+}
+
+/// Heartbeat written periodically by `eqplus_apo.dll` inside `audiodg.exe`
+/// so the UI can prove live system-wide processing is active.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApoHeartbeat {
+    pub magic: u32,
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub _pad: u32,
+    pub frames_processed: u64,
+    pub last_tick_ms: u64,
+}
+
+impl ApoHeartbeat {
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < std::mem::size_of::<Self>() {
+            return None;
+        }
+        let mut arr = [0u8; std::mem::size_of::<Self>()];
+        arr.copy_from_slice(&bytes[..std::mem::size_of::<Self>()]);
+        let hb: Self = unsafe { std::mem::transmute(arr) };
+        if hb.magic == APO_STATUS_MAGIC {
+            Some(hb)
+        } else {
+            None
+        }
+    }
+}
+
+pub fn shared_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(r"C:\ProgramData\EQPLUS")
+    }
+    #[cfg(not(windows))]
+    {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+            .join("EQPLUS")
+    }
+}
+
+pub fn live_dsp_config_path() -> PathBuf {
+    shared_data_dir().join("live_dsp.bin")
+}
+
+pub fn apo_heartbeat_path() -> PathBuf {
+    shared_data_dir().join("apo_status.bin")
+}
+
+/// Writes the binary DSP config to `C:\ProgramData\EQPLUS\live_dsp.bin` so `eqplus_apo.dll`
+/// picks up changes within milliseconds (no admin rights required once directory is initialized).
+pub fn write_live_dsp_config(settings: &EqSettings) -> bool {
+    let dir = shared_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = live_dsp_config_path();
+    let cfg = LiveDspConfig::from_settings(settings);
+    let bytes = cfg.to_bytes();
+
+    // Write directly (tiny 72-byte atomic write on NTFS) so readers with FILE_SHARE_WRITE never fail.
+    fs::write(&path, bytes).is_ok()
+}
+
+/// Reads the heartbeat written by `eqplus_apo.dll` and checks if it was modified recently (< 4s).
+pub fn read_apo_heartbeat() -> Option<(ApoHeartbeat, bool)> {
+    let path = apo_heartbeat_path();
+    let meta = fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok()?;
+    let fresh = modified
+        .elapsed()
+        .map(|d| d.as_secs() <= 4)
+        .unwrap_or(false);
+    let bytes = fs::read(&path).ok()?;
+    let hb = ApoHeartbeat::from_bytes(&bytes)?;
+    Some((hb, fresh))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_ipc_abi_matches_cpp_apo() {
+        assert_eq!(std::mem::size_of::<LiveDspConfig>(), 72);
+        assert_eq!(std::mem::size_of::<ApoHeartbeat>(), 32);
+    }
+
+    #[test]
+    fn live_dsp_config_roundtrip() {
+        let mut s = EqSettings::default();
+        s.bass = 9.5;
+        s.output_gain_db = 14.0;
+        let cfg = LiveDspConfig::from_settings(&s);
+        let bytes = cfg.to_bytes();
+        let decoded = LiveDspConfig::from_bytes(&bytes).expect("valid magic");
+        assert_eq!(decoded.bass, 9.5);
+        assert_eq!(decoded.output_gain_db, 14.0);
+    }
+}

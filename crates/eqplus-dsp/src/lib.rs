@@ -289,6 +289,94 @@ impl EqDspProcessor {
     }
 }
 
+/// Multi-channel (1..=8ch) zero-allocation EQPLUS DSP processor used by Windows APO (`eqplus_apo.dll`).
+pub struct MultiChannelEqDsp {
+    sample_rate: f32,
+    channels: usize,
+    enabled: bool,
+    limiter_enabled: bool,
+    output_gain_linear: f32,
+    coeffs: [BiquadCoeffs; 13],
+    // Per-channel, per-stage DF2T state: [channel][stage]
+    z1: [[f32; 13]; 8],
+    z2: [[f32; 13]; 8],
+}
+
+impl MultiChannelEqDsp {
+    pub fn new(sample_rate: f32, channels: usize, settings: &EqSettings) -> Self {
+        let mut proc = Self {
+            sample_rate: sample_rate.max(8000.0),
+            channels: channels.clamp(1, 8),
+            enabled: settings.enabled,
+            limiter_enabled: settings.limiter_enabled,
+            output_gain_linear: 1.0,
+            coeffs: [BiquadCoeffs::IDENTITY; 13],
+            z1: [[0.0; 13]; 8],
+            z2: [[0.0; 13]; 8],
+        };
+        proc.update_settings(settings);
+        proc
+    }
+
+    pub fn update_settings(&mut self, settings: &EqSettings) {
+        let s = settings.clamped();
+        self.enabled = s.enabled;
+        self.limiter_enabled = s.limiter_enabled;
+        self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
+
+        for (i, &freq) in BAND_FREQS.iter().enumerate() {
+            self.coeffs[i] = BiquadCoeffs::peaking(self.sample_rate, freq, s.bands[i], 1.41);
+        }
+        self.coeffs[10] = BiquadCoeffs::low_shelf(self.sample_rate, 110.0, s.bass);
+        self.coeffs[11] = BiquadCoeffs::peaking(self.sample_rate, 3200.0, s.clarity, 0.9);
+        self.coeffs[12] = BiquadCoeffs::high_shelf(self.sample_rate, 8000.0, s.treble);
+    }
+
+    /// Processes interleaved `f32` audio in place (`frames * stride` samples).
+    pub fn process_interleaved(&mut self, samples: &mut [f32], frames: usize, stride: usize) {
+        if !self.enabled || stride == 0 || frames == 0 {
+            return;
+        }
+        let ch_count = stride.min(self.channels).min(8);
+        let gain = self.output_gain_linear;
+        let limiter = self.limiter_enabled;
+
+        for f in 0..frames {
+            let base = f * stride;
+            if base + ch_count > samples.len() {
+                break;
+            }
+            for ch in 0..ch_count {
+                let mut x = samples[base + ch];
+                if !x.is_finite() {
+                    x = 0.0;
+                }
+                for st in 0..13 {
+                    let c = self.coeffs[st];
+                    let y = c.b0 * x + self.z1[ch][st];
+                    let mut next_z1 = c.b1 * x - c.a1 * y + self.z2[ch][st];
+                    let mut next_z2 = c.b2 * x - c.a2 * y;
+                    if next_z1.abs() < 1e-25 {
+                        next_z1 = 0.0;
+                    }
+                    if next_z2.abs() < 1e-25 {
+                        next_z2 = 0.0;
+                    }
+                    self.z1[ch][st] = next_z1;
+                    self.z2[ch][st] = next_z2;
+                    x = y;
+                }
+                x *= gain;
+                samples[base + ch] = if limiter {
+                    soft_limit(x)
+                } else {
+                    x.clamp(-1.0, 1.0)
+                };
+            }
+        }
+    }
+}
+
 /// Real-time 48-band logarithmic FFT spectrum analyzer (30 Hz to 18 kHz).
 pub struct SpectrumAnalyzerDsp {
     fft_size: usize,

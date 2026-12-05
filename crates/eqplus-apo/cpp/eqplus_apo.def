@@ -1,0 +1,4 @@
+LIBRARY eqplus_apo
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

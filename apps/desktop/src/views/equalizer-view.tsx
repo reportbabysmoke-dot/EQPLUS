@@ -1,3 +1,4 @@
+import { ShieldCheck, Zap } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { BandSliders } from '../components/eq/band-sliders'
 import { EqToolbar } from '../components/eq/eq-toolbar'
@@ -8,9 +9,40 @@ import { SpectrumAnalyzer } from '../components/eq/spectrum-analyzer'
 import { Panel } from '../components/ui/panel'
 
 export function EqualizerView({ eq }: { eq: Equalizer }) {
+  const needsApoActivation = eq.backendReady && !eq.apoStatus.attachedToDevice && !eq.telemetry.apoActive
+
   return (
     <div className="flex h-full min-h-[660px] flex-col gap-4 p-5">
       <EqToolbar eq={eq} />
+
+      {needsApoActivation && (
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5">
+          <div className="flex items-center gap-3 text-xs text-fg">
+            <Zap className="size-4 shrink-0 text-accent" aria-hidden="true" />
+            <span>
+              <strong className="font-pixel text-accent-soft">СИСТЕМНЫЙ ДРАЙВЕР EQPLUS:</strong> нажмите «Активировать»,
+              чтобы эквалайзер, басы и усиление &gt;100% заработали во всей Windows (YouTube, Spotify, игры) на{' '}
+              <strong>{eq.device.name}</strong> без сторонних программ.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={eq.apoBusy}
+            onClick={() => void eq.installApo()}
+            className="btn-pixel flex h-8 shrink-0 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
+          >
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            {eq.apoBusy ? 'Установка...' : 'Активировать системный EQ'}
+          </button>
+        </div>
+      )}
+
+      {eq.apoMessage && (
+        <div className="rounded-lg border border-ok/40 bg-ok/10 px-4 py-2 text-xs text-fg">
+          {eq.apoMessage}
+        </div>
+      )}
+
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_19rem] gap-4">
         <div className="flex min-h-0 flex-col gap-4">
           <Panel

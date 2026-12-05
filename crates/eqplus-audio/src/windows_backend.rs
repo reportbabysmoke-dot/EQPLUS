@@ -1,4 +1,6 @@
 use crate::apo_bridge;
+use crate::apo_installer;
+use eqplus_core::ipc::{read_apo_heartbeat, write_live_dsp_config};
 use eqplus_core::{
     AudioDeviceInfo, DeviceKind, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
     TelemetrySnapshot,
@@ -878,7 +880,14 @@ fn run_wasapi_session(
         cap_client.Start().map_err(|e| e.to_string())?;
 
         let mut last_settings = settings.lock().map(|s| s.clone()).unwrap_or_default();
-        let mut apo_active = apo_bridge::sync_apo_config(&last_settings);
+        let _ = write_live_dsp_config(&last_settings);
+        let mut ext_apo_active = apo_bridge::sync_apo_config(&last_settings);
+        let active_guid = apo_installer::extract_device_guid(if target_id.is_empty() {
+            &default_id
+        } else {
+            &target_id
+        });
+        let mut native_apo_attached = apo_installer::is_apo_attached_to_guid(&active_guid);
         let mut dsp = EqDspProcessor::new(sample_rate as f32, &last_settings);
         let mut fft = SpectrumAnalyzerDsp::new(sample_rate as f32);
         let mut stereo_buf: Vec<f32> = Vec::with_capacity(4096);
@@ -893,14 +902,6 @@ fn run_wasapi_session(
         let mut last_telemetry_push = Instant::now();
         let mut last_clip_at: Option<Instant> = None;
 
-        let engine_mode = if render_stream.is_some() {
-            "WASAPI DSP-роутер".to_string()
-        } else if apo_active {
-            "APO Системный EQ".to_string()
-        } else {
-            "WASAPI Монитор".to_string()
-        };
-
         loop {
             let loop_start = Instant::now();
 
@@ -908,12 +909,14 @@ fn run_wasapi_session(
                 if *curr != last_settings {
                     last_settings = curr.clone();
                     dsp.update_settings(&last_settings);
-                    apo_active = apo_bridge::sync_apo_config(&last_settings);
+                    let _ = write_live_dsp_config(&last_settings);
+                    ext_apo_active = apo_bridge::sync_apo_config(&last_settings);
                 }
             }
 
             if last_device_check.elapsed() > Duration::from_secs(1) {
                 last_device_check = Instant::now();
+                native_apo_attached = apo_installer::is_apo_attached_to_guid(&active_guid);
                 let current_target = selected_device
                     .lock()
                     .map(|s| s.clone())
@@ -929,6 +932,20 @@ fn run_wasapi_session(
                     return Ok(());
                 }
             }
+
+            let native_apo_live = read_apo_heartbeat().map(|(_, fresh)| fresh).unwrap_or(false);
+            let apo_active = native_apo_attached || native_apo_live || ext_apo_active;
+            let engine_mode = if render_stream.is_some() {
+                "WASAPI DSP-роутер".to_string()
+            } else if native_apo_live {
+                "EQPLUS APO (Активен)".to_string()
+            } else if native_apo_attached {
+                "EQPLUS APO (Готов)".to_string()
+            } else if ext_apo_active {
+                "APO Системный EQ".to_string()
+            } else {
+                "WASAPI Монитор".to_string()
+            };
 
             let mut packet_len = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
             let mut got_frames = false;
