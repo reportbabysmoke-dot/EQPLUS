@@ -121,6 +121,7 @@ export function useEqualizer() {
   const [apoBusy, setApoBusy] = useState(false)
   const [apoMessage, setApoMessage] = useState<string | null>(null)
   const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets())
+  const devicePresetsRef = useRef<Record<string, string>>({})
 
   const hydratedRef = useRef(false)
 
@@ -149,6 +150,7 @@ export function useEqualizer() {
         setOutputGainState(st.eq.outputGainDb)
         setPresetId(st.presetId || CUSTOM_PRESET_ID)
         setPreferencesState(st.preferences)
+        devicePresetsRef.current = st.devicePresets ?? {}
 
         const resolvedDevice =
           payload.outputDevices.find((d) => d.id === st.selectedDeviceId)?.id ??
@@ -208,6 +210,9 @@ export function useEqualizer() {
   // Push EQ settings to Rust backend whenever user edits sliders/knobs/presets/gain.
   useEffect(() => {
     if (!isTauriRuntime() || !hydratedRef.current) return
+    if (preferences.perDevice && deviceId) {
+      devicePresetsRef.current[deviceId] = presetId
+    }
     void pushEqSettings(
       {
         enabled,
@@ -220,7 +225,7 @@ export function useEqualizer() {
       },
       presetId,
     )
-  }, [enabled, settings, outputGain, preferences.limiter, presetId])
+  }, [enabled, settings, outputGain, preferences.limiter, preferences.perDevice, deviceId, presetId])
 
   const setBand = useCallback((index: number, value: number) => {
     setSettings((s) => {
@@ -319,12 +324,21 @@ export function useEqualizer() {
     setOutputGainState(next)
   }, [])
 
-  const setDeviceId = useCallback((id: string) => {
-    setDeviceIdState(id)
-    if (isTauriRuntime()) {
-      void pushOutputDevice(id)
-    }
-  }, [])
+  const setDeviceId = useCallback(
+    (id: string) => {
+      setDeviceIdState(id)
+      if (preferences.perDevice) {
+        const mapped = devicePresetsRef.current[id]
+        if (mapped) {
+          applyPreset(mapped)
+        }
+      }
+      if (isTauriRuntime()) {
+        void pushOutputDevice(id)
+      }
+    },
+    [preferences.perDevice, applyPreset],
+  )
 
   const refreshDevices = useCallback(async () => {
     if (!isTauriRuntime()) return

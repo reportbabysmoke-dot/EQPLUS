@@ -64,6 +64,7 @@ export type BackendPersistedState = {
   selectedDeviceId: string
   preferences: BackendPreferences
   mic: BackendMicSettings
+  devicePresets?: Record<string, string>
 }
 
 export type InitialPayload = {
@@ -167,4 +168,26 @@ export async function installEqplusApo(): Promise<string> {
 export async function uninstallEqplusApo(): Promise<string> {
   if (!isTauriRuntime()) return 'Доступно только в Windows-приложении EQPLUS.'
   return invoke<string>('uninstall_eqplus_apo')
+}
+
+export type AboutInfo = {
+  version: string
+  commit: string
+  osInfo: string
+  arch: string
+  configDir: string
+  apoDataDir: string
+}
+
+export async function fetchAboutInfo(): Promise<AboutInfo | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<AboutInfo>('get_about_info')
+}
+
+export async function openPath(target: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    if (target.startsWith('http')) window.open(target, '_blank', 'noopener,noreferrer')
+    return
+  }
+  await invoke('open_path', { target })
 }

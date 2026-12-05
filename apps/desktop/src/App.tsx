@@ -8,6 +8,7 @@ import { MicrophoneView } from './views/microphone-view'
 import { MixerView } from './views/mixer-view'
 import { OverviewView } from './views/overview-view'
 import { SettingsView } from './views/settings-view'
+import { AboutView } from './views/about-view'
 
 export function App() {
   const [view, setView] = useState<ViewId>('equalizer')
@@ -31,6 +32,7 @@ export function App() {
           {view === 'devices' && <DevicesView eq={eq} />}
           {view === 'microphone' && <MicrophoneView eq={eq} />}
           {view === 'settings' && <SettingsView eq={eq} />}
+          {view === 'about' && <AboutView />}
         </main>
       </div>
     </div>

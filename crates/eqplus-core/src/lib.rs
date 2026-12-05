@@ -1,6 +1,7 @@
 pub mod ipc;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub const BAND_FREQS: [f32; 10] = [
@@ -192,6 +193,8 @@ pub struct PersistedState {
     pub selected_device_id: String,
     pub preferences: AppPreferences,
     pub mic: MicSettings,
+    #[serde(default)]
+    pub device_presets: HashMap<String, String>,
 }
 
 impl Default for PersistedState {
@@ -202,6 +205,7 @@ impl Default for PersistedState {
             selected_device_id: String::new(),
             preferences: AppPreferences::default(),
             mic: MicSettings::default(),
+            device_presets: HashMap::new(),
         }
     }
 }

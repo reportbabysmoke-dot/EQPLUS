@@ -1,8 +1,8 @@
-import { LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { Info, LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
 
-export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'settings'
+export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'settings' | 'about'
 
 export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
@@ -66,6 +66,34 @@ export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: 
           )
         })}
       </nav>
+
+      <div className="px-3 pb-2">
+        <button
+          type="button"
+          onClick={() => onNavigate('about')}
+          aria-current={active === 'about' ? 'page' : undefined}
+          className={cn(
+            'relative flex h-9 w-full items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
+            active === 'about'
+              ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
+              : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
+          )}
+        >
+          {active === 'about' && (
+            <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
+              {[0, 1, 2, 3].map((d) => (
+                <span
+                  key={d}
+                  className="h-1 w-0.5 animate-pixel-blink bg-accent"
+                  style={{ animationDelay: `${d * 0.2}s` }}
+                />
+              ))}
+            </span>
+          )}
+          <Info className={cn('size-4', active === 'about' && 'text-accent')} aria-hidden="true" />
+          О программе
+        </button>
+      </div>
 
       <div className="border-t border-line p-3">
         <div className="relative flex flex-col gap-2.5 overflow-hidden rounded-lg border border-accent/25 bg-gradient-to-b from-raised/90 to-base/90 p-3 shadow-[0_0_24px_-12px_rgba(169,155,255,0.5)]">
