@@ -129,6 +129,23 @@ select option {
   }
 }
 
+@utility btn-pixel-red {
+  box-shadow: 3px 3px 0 0 #7f1d1d;
+  transition:
+    transform 120ms steps(2),
+    box-shadow 120ms steps(2),
+    background-color 150ms ease,
+    border-color 150ms ease;
+  &:hover {
+    transform: translate(1px, 1px);
+    box-shadow: 2px 2px 0 0 #7f1d1d;
+  }
+  &:active {
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 0 #7f1d1d;
+  }
+}
+
 /* Marching dashed pixel border used on the brand badge and active nav tab. */
 @utility pixel-border {
   background-image:

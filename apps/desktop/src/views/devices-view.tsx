@@ -55,21 +55,21 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
           </span>
         }
       >
-        <div className="flex flex-col gap-1 text-xs leading-relaxed text-muted">
+        <div className="flex flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-pink-400">
+            <span className="text-[15px] font-semibold text-accent">
               Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
             </span>
             <div className="group relative flex items-center">
               <button
                 type="button"
                 aria-label="Подробнее о системном модуле"
-                className="flex size-5 items-center justify-center rounded-full border border-pink-400/40 bg-pink-500/10 text-pink-400 transition-colors hover:border-pink-400 hover:bg-pink-500/20"
+                className="flex size-5 items-center justify-center rounded-full border border-accent/45 bg-accent/10 text-accent transition-colors hover:border-accent hover:bg-accent/20"
               >
                 <HelpCircle className="size-3.5" aria-hidden="true" />
               </button>
-              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-pink-400/35 bg-panel p-3 text-xs leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(244,114,182,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                <p className="mb-1 font-medium text-pink-400">Зачем нужен этот модуль?</p>
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-xs leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="mb-1 font-medium text-accent-soft">Зачем нужен этот модуль?</p>
                 <p className="text-muted">
                   Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.
                 </p>
@@ -79,12 +79,12 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </div>
             </div>
           </div>
-          <span>
+          <span className="text-[13px] leading-relaxed text-fg/75">
             {apoActive
               ? `Установлен на устройстве «${eq.device.name}». Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
               : `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS встроится в звуковой тракт «${eq.device.name}» за 2 секунды без перезагрузки ПК.`}
           </span>
-          {eq.apoMessage && <span className="pt-1 font-medium text-ok">{eq.apoMessage}</span>}
+          {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -101,7 +101,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               type="button"
               disabled={eq.apoBusy}
               onClick={() => void eq.uninstallApo()}
-              className="btn-pixel flex h-9 items-center gap-2 border border-hot/50 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot disabled:opacity-50"
+              className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot hover:bg-hot/25 disabled:opacity-50"
             >
               <ShieldOff className="size-4" aria-hidden="true" />
               Отключить

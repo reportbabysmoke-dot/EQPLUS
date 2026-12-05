@@ -58,6 +58,10 @@ function ChannelStrip({ channel, onChange }: { channel: Channel; onChange: (c: C
       <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border border-line bg-raised">
         {channel.iconDataUrl ? (
           <img src={channel.iconDataUrl} alt="" className="size-6 object-contain" draggable={false} />
+        ) : channel.id === 'system' ? (
+          <svg viewBox="0 0 24 24" className="size-5 fill-accent" aria-hidden="true">
+            <path d="M3 5.5L10.5 4.4V11.3H3V5.5ZM11.7 4.2L21 2.8V11.3H11.7V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.7 12.5H21V21.2L11.7 19.8V12.5Z" />
+          </svg>
         ) : (
           <Icon className="size-5 text-accent" aria-hidden="true" />
         )}
