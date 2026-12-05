@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
 import {
   BAND_LIMIT,
   PRESETS,
@@ -344,6 +345,19 @@ export function useEqualizer() {
     if (!isTauriRuntime()) return
     const next = await fetchOutputDevices()
     if (next.length > 0) setDevices(next)
+  }, [])
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return
+    let unlisten: (() => void) | undefined
+    void listen<BackendPreferences>('preferences-updated', (event) => {
+      setPreferencesState(event.payload)
+    }).then((fn) => {
+      unlisten = fn
+    })
+    return () => {
+      unlisten?.()
+    }
   }, [])
 
   const setPreferences = useCallback((next: BackendPreferences) => {

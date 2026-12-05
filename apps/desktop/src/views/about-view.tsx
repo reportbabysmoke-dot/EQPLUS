@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { AudioWaveform, ExternalLink, FolderOpen, X } from 'lucide-react'
-import { PageHeader } from '../components/shell/page-header'
 import { fetchAboutInfo, openPath, type AboutInfo } from '../services/tauri'
 
 type OssLib = {
@@ -48,7 +47,10 @@ export function AboutView() {
 
   return (
     <div className="flex flex-col gap-4 p-5 text-[15px]">
-      <PageHeader title="О программе" description="Система › О программе" />
+      <header className="flex flex-col gap-0.5">
+        <span className="text-[15px] text-fg/60">Система › О программе</span>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">О программе</h1>
+      </header>
 
       <div className="flex items-center gap-4 py-2">
         <AudioWaveform className="size-12 shrink-0 text-accent" aria-hidden="true" />

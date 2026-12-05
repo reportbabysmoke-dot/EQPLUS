@@ -217,3 +217,8 @@ export async function clearAppCache(target: 'logs' | 'cache' | 'temp'): Promise<
   if (!isTauriRuntime()) return 0
   return invoke<number>('clear_app_cache', { target })
 }
+
+export async function openSettingsWindow(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('open_settings_window')
+}

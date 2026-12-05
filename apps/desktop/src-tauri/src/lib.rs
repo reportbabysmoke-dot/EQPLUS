@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 struct AppState {
     engine: AudioEngine,
@@ -151,7 +151,7 @@ fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
 }
 
 #[tauri::command]
-fn set_preferences(app: State<'_, AppState>, prefs: AppPreferences) {
+fn set_preferences(app_handle: tauri::AppHandle, app: State<'_, AppState>, prefs: AppPreferences) {
     if let Ok(mut guard) = app.persisted.lock() {
         if guard.preferences.startup != prefs.startup {
             set_windows_autostart(prefs.startup);
@@ -161,6 +161,7 @@ fn set_preferences(app: State<'_, AppState>, prefs: AppPreferences) {
         app.engine.update_eq(guard.eq.clone());
         let _ = save_persisted_state(&guard);
     }
+    let _ = app_handle.emit("preferences-updated", &prefs);
 }
 
 #[tauri::command]
@@ -390,6 +391,32 @@ fn clear_app_cache(app: tauri::AppHandle, target: String) -> Result<u64, String>
 }
 
 #[tauri::command]
+fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    WebviewWindowBuilder::new(
+        &app,
+        "settings",
+        WebviewUrl::App("index.html?window=settings".into()),
+    )
+    .title("Настройки EQPlus")
+    .inner_size(1020.0, 740.0)
+    .min_inner_size(720.0, 520.0)
+    .decorations(false)
+    .resizable(true)
+    .center()
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
 fn open_path(target: String) {
     #[cfg(windows)]
     {
@@ -501,6 +528,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 let st = window.app_handle().state::<AppState>();
                 let minimize_to_tray = st
                     .persisted
@@ -531,6 +561,7 @@ pub fn run() {
             get_about_info,
             get_storage_info,
             clear_app_cache,
+            open_settings_window,
             open_path,
         ])
         .run(tauri::generate_context!())
