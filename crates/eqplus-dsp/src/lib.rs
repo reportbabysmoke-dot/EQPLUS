@@ -198,6 +198,8 @@ pub struct EqDspProcessor {
     sample_rate: f32,
     enabled: bool,
     limiter_enabled: bool,
+    mono: bool,
+    balance: f32,
     output_gain_linear: f32,
     stages: [StereoBiquad; 10],
 }
@@ -208,6 +210,8 @@ impl EqDspProcessor {
             sample_rate: sample_rate.max(8000.0),
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
+            mono: settings.mono,
+            balance: settings.balance,
             output_gain_linear: 1.0,
             stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 10],
         };
@@ -225,6 +229,8 @@ impl EqDspProcessor {
         let s = settings.clamped();
         self.enabled = s.enabled;
         self.limiter_enabled = s.limiter_enabled;
+        self.mono = s.mono;
+        self.balance = s.balance;
         self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
 
         for (i, &freq) in BAND_FREQS.iter().enumerate() {
@@ -247,6 +253,17 @@ impl EqDspProcessor {
         if self.enabled {
             for stage in &mut self.stages {
                 (left, right) = stage.process_stereo(left, right);
+            }
+            if self.mono {
+                let mid = 0.5 * (left + right);
+                left = mid;
+                right = mid;
+            }
+            let bal = self.balance / 100.0;
+            if bal < 0.0 {
+                right *= 1.0 + bal;
+            } else if bal > 0.0 {
+                left *= 1.0 - bal;
             }
             left *= self.output_gain_linear;
             right *= self.output_gain_linear;
@@ -479,6 +496,8 @@ mod tests {
             treble: 0.0,
             output_gain_db: 0.0,
             limiter_enabled: true,
+            mono: false,
+            balance: 0.0,
         };
         settings.bands[0] = 9.0; // 31 Hz
         settings.bands[1] = 9.0; // 62 Hz
@@ -499,6 +518,8 @@ mod tests {
             treble: 0.0,
             output_gain_db: 18.0, // ~8x linear boost
             limiter_enabled: true,
+            mono: false,
+            balance: 0.0,
         };
         let mut dsp = EqDspProcessor::new(48000.0, &settings);
         let mut buf = [0.5_f32, -0.5, 0.8, -0.8];

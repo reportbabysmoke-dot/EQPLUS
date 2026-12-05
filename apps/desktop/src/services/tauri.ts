@@ -13,6 +13,8 @@ export type BackendEqSettings = {
   treble: number
   outputGainDb: number
   limiterEnabled: boolean
+  mono: boolean
+  balance: number
 }
 
 export type BackendInputDevice = {

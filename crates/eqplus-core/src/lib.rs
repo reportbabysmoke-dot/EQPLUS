@@ -20,6 +20,10 @@ pub struct EqSettings {
     pub treble: f32,
     pub output_gain_db: f32,
     pub limiter_enabled: bool,
+    #[serde(default)]
+    pub mono: bool,
+    #[serde(default)]
+    pub balance: f32,
 }
 
 impl Default for EqSettings {
@@ -32,6 +36,8 @@ impl Default for EqSettings {
             treble: 0.0,
             output_gain_db: 0.0,
             limiter_enabled: true,
+            mono: false,
+            balance: 0.0,
         }
     }
 }
@@ -50,6 +56,8 @@ impl EqSettings {
             treble: self.treble.clamp(-6.0, 6.0),
             output_gain_db: self.output_gain_db.clamp(-18.0, 18.0),
             limiter_enabled: self.limiter_enabled,
+            mono: self.mono,
+            balance: self.balance.clamp(-100.0, 100.0),
         }
     }
 }

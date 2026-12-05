@@ -1,8 +1,9 @@
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Headphones } from 'lucide-react'
 import { useMeterSignal } from '../../hooks/use-meter-signal'
 import { formatDb } from '../../lib/eq'
 import { cn } from '../../lib/cn'
 import { isTauriRuntime, type TelemetrySnapshot } from '../../services/tauri'
+import { Knob } from '../ui/knob'
 import { LevelMeter } from '../ui/level-meter'
 import { Panel } from '../ui/panel'
 import { VerticalSlider } from '../ui/vertical-slider'
@@ -10,6 +11,10 @@ import { VerticalSlider } from '../ui/vertical-slider'
 type OutputPanelProps = {
   gain: number
   onGainChange: (value: number) => void
+  mono: boolean
+  onMonoChange: (mono: boolean) => void
+  balance: number
+  onBalanceChange: (balance: number) => void
   boost: number
   enabled: boolean
   telemetry?: TelemetrySnapshot
@@ -19,7 +24,23 @@ type OutputPanelProps = {
 const GAIN_MIN = -18
 const GAIN_MAX = 18
 
-export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, className }: OutputPanelProps) {
+function formatBalance(val: number): string {
+  if (Math.abs(val) < 1) return 'Центр'
+  return val < 0 ? `Л ${Math.round(Math.abs(val))}%` : `П ${Math.round(val)}%`
+}
+
+export function OutputPanel({
+  gain,
+  onGainChange,
+  mono,
+  onMonoChange,
+  balance,
+  onBalanceChange,
+  boost,
+  enabled,
+  telemetry,
+  className,
+}: OutputPanelProps) {
   const sim = useMeterSignal(gain, enabled ? boost : 0)
   const useLive = isTauriRuntime() && Boolean(telemetry)
 
@@ -92,12 +113,44 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
             <span>-48</span>
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-x-3 border-t border-line pt-3 font-mono text-xs">
+        <dl className="grid grid-cols-2 gap-x-3 border-t border-line pt-2.5 font-mono text-xs">
           <dt className="text-muted">Пик L</dt>
           <dd className="text-right tabular-nums text-fg">{peakLeft.toFixed(1)}</dd>
           <dt className="text-muted">Пик R</dt>
           <dd className="text-right tabular-nums text-fg">{peakRight.toFixed(1)}</dd>
         </dl>
+
+        <div className="flex flex-col items-center gap-2 border-t border-line pt-2.5">
+          <button
+            type="button"
+            aria-pressed={mono}
+            onClick={() => onMonoChange(!mono)}
+            title="Моно объединяет левый и правый каналы в оба уха (полезно, если звук играет только в одном ухе)"
+            className={cn(
+              'flex h-7 w-full items-center justify-center gap-1.5 rounded-sm border text-[11px] uppercase transition-colors',
+              mono
+                ? 'border-accent bg-accent/20 text-accent-soft'
+                : 'border-line bg-raised text-muted hover:border-accent/50 hover:text-fg',
+            )}
+          >
+            <Headphones className="size-3.5" aria-hidden="true" />
+            {mono ? 'Моно (2 уха)' : 'Стерео'}
+          </button>
+
+          <Knob
+            label="Баланс Л / П"
+            value={balance}
+            min={-100}
+            max={100}
+            step={5}
+            defaultValue={0}
+            size={54}
+            disabled={!enabled}
+            formatValue={formatBalance}
+            onChange={onBalanceChange}
+            onReset={() => onBalanceChange(0)}
+          />
+        </div>
       </div>
     </Panel>
   )

@@ -218,8 +218,10 @@ export function MixerView({ eq }: { eq: Equalizer }) {
   const logicalVolRef = useRef<Record<string, number>>({})
   const preSoloMuteRef = useRef<Record<string, boolean>>({})
   const baseGainRef = useRef<number | null>(null)
+  const lastEditAtRef = useRef<number>(0)
 
   const syncBoostAndVolumes = (nextChannels: Channel[]) => {
+    lastEditAtRef.current = Date.now()
     const maxBoost = nextChannels.reduce((acc, c) => (c.muted ? acc : Math.max(acc, c.volume)), 100)
     const scale = maxBoost > 100 ? 100 / maxBoost : 1
 
@@ -255,12 +257,16 @@ export function MixerView({ eq }: { eq: Equalizer }) {
       const live = await fetchMixerChannels()
       setChannels((prev) => {
         const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
+        const recentlyEdited = Date.now() - lastEditAtRef.current < 1800
         return live.map((c) => {
           const existing = prev.find((p) => p.id === c.id)
           const savedVol = logicalVolRef.current[c.id]
-          const volume = hasBoost
-            ? (savedVol ?? existing?.volume ?? 100)
-            : c.volume
+          const volume =
+            hasBoost || recentlyEdited
+              ? (savedVol ?? existing?.volume ?? 100)
+              : savedVol !== undefined && savedVol !== c.volume && Math.abs(savedVol - c.volume) > 5
+                ? c.volume
+                : (savedVol ?? c.volume)
           logicalVolRef.current[c.id] = volume
           return {
             id: c.id,

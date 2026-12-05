@@ -6,6 +6,7 @@ type QuickControlsProps = {
   settings: EqSettings
   enabled: boolean
   onChange: (key: QuickKey, value: number) => void
+  onReset: (key: QuickKey) => void
 }
 
 const CONTROLS: { key: QuickKey; label: string }[] = [
@@ -14,7 +15,7 @@ const CONTROLS: { key: QuickKey; label: string }[] = [
   { key: 'treble', label: 'Верха' },
 ]
 
-export function QuickControls({ settings, enabled, onChange }: QuickControlsProps) {
+export function QuickControls({ settings, enabled, onChange, onReset }: QuickControlsProps) {
   return (
     <Panel title="Быстрая настройка" bodyClassName="flex justify-between px-5 py-4">
       {CONTROLS.map(({ key, label }) => (
@@ -26,6 +27,7 @@ export function QuickControls({ settings, enabled, onChange }: QuickControlsProp
           max={QUICK_LIMIT}
           disabled={!enabled}
           onChange={(v) => onChange(key, v)}
+          onReset={() => onReset(key)}
         />
       ))}
     </Panel>

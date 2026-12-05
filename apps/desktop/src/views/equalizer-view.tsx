@@ -58,12 +58,21 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
           <OutputPanel
             gain={eq.outputGain}
             onGainChange={eq.setOutputGain}
+            mono={eq.mono}
+            onMonoChange={eq.setMono}
+            balance={eq.balance}
+            onBalanceChange={eq.setBalance}
             boost={eq.averageBoost}
             enabled={eq.enabled}
             telemetry={eq.telemetry}
             className="min-h-56 flex-1"
           />
-          <QuickControls settings={eq.settings} enabled={eq.enabled} onChange={eq.setQuick} />
+          <QuickControls
+            settings={eq.settings}
+            enabled={eq.enabled}
+            onChange={eq.setQuick}
+            onReset={eq.resetQuick}
+          />
           <SpectrumAnalyzer
             settings={eq.settings}
             enabled={eq.enabled}

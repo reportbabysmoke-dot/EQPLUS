@@ -51,6 +51,8 @@ impl LiveDspConfig {
             treble: self.treble,
             output_gain_db: self.output_gain_db,
             limiter_enabled: self.limiter_enabled != 0,
+            mono: false,
+            balance: 0.0,
         }
         .clamped()
     }

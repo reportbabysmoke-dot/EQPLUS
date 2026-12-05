@@ -9,6 +9,8 @@ type KnobProps = {
   step?: number
   defaultValue?: number
   onChange: (value: number) => void
+  onReset?: () => void
+  formatValue?: (value: number) => string
   label: string
   disabled?: boolean
   size?: number
@@ -29,7 +31,19 @@ function arc(c: number, r: number, from: number, to: number) {
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
 }
 
-export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, label, disabled, size = 72 }: KnobProps) {
+export function Knob({
+  value,
+  min,
+  max,
+  step = 0.5,
+  defaultValue = 0,
+  onChange,
+  onReset,
+  formatValue,
+  label,
+  disabled,
+  size = 72,
+}: KnobProps) {
   const drag = useRef<{ x: number; y: number; value: number } | null>(null)
 
   const commit = (next: number) => {
@@ -103,10 +117,16 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         onPointerCancel={() => (drag.current = null)}
         onWheel={handleWheel}
         onKeyDown={handleKeyDown}
-        onDoubleClick={() => !disabled && commit(defaultValue)}
+        onDoubleClick={() => {
+          if (disabled) return
+          if (onReset) onReset()
+          else commit(defaultValue)
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
-          if (!disabled) commit(defaultValue)
+          if (disabled) return
+          if (onReset) onReset()
+          else commit(defaultValue)
         }}
         title="Тяните вверх/вправо или крутите колесо. ПКМ / двойной клик — сброс на 0"
         className={cn(
@@ -153,7 +173,7 @@ export function Knob({ value, min, max, step = 0.5, defaultValue = 0, onChange, 
         </svg>
       </div>
       <span className={cn('font-pixel text-sm', value === 0 ? 'text-muted' : 'text-accent-soft')}>
-        {formatDb(value)} дБ
+        {formatValue ? formatValue(value) : `${formatDb(value)} дБ`}
       </span>
     </div>
   )

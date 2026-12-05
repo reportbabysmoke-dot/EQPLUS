@@ -110,6 +110,8 @@ export function useEqualizer() {
   const [presetId, setPresetId] = useState(PRESETS[1].id)
   const [enabled, setEnabledState] = useState(true)
   const [outputGain, setOutputGainState] = useState(0)
+  const [mono, setMono] = useState(false)
+  const [balance, setBalance] = useState(0)
   const [devices, setDevices] = useState<BackendOutputDevice[]>(FALLBACK_OUTPUT_DEVICES)
   const [inputDevices, setInputDevices] = useState<BackendInputDevice[]>(FALLBACK_INPUT_DEVICES)
   const [deviceId, setDeviceIdState] = useState(FALLBACK_OUTPUT_DEVICES[0].id)
@@ -149,6 +151,8 @@ export function useEqualizer() {
         })
         setEnabledState(st.eq.enabled)
         setOutputGainState(st.eq.outputGainDb)
+        setMono(Boolean(st.eq.mono))
+        setBalance(typeof st.eq.balance === 'number' ? st.eq.balance : 0)
         setPresetId(st.presetId || CUSTOM_PRESET_ID)
         setPreferencesState(st.preferences)
         devicePresetsRef.current = st.devicePresets ?? {}
@@ -223,10 +227,12 @@ export function useEqualizer() {
         treble: settings.treble,
         outputGainDb: outputGain,
         limiterEnabled: preferences.limiter,
+        mono,
+        balance,
       },
       presetId,
     )
-  }, [enabled, settings, outputGain, preferences.limiter, preferences.perDevice, deviceId, presetId])
+  }, [enabled, settings, outputGain, mono, balance, preferences.limiter, preferences.perDevice, deviceId, presetId])
 
   const setBand = useCallback((index: number, value: number) => {
     setSettings((s) => {
@@ -250,6 +256,19 @@ export function useEqualizer() {
         bands,
         ...deriveQuickFromBands(bands),
         [key]: value,
+      }
+    })
+    setPresetId(CUSTOM_PRESET_ID)
+  }, [])
+
+  const resetQuick = useCallback((key: QuickKey) => {
+    setSettings((s) => {
+      const indices = QUICK_BAND_GROUPS[key]
+      const bands = s.bands.map((b, i) => (indices.includes(i) ? 0 : b))
+      return {
+        bands,
+        ...deriveQuickFromBands(bands),
+        [key]: 0,
       }
     })
     setPresetId(CUSTOM_PRESET_ID)
@@ -435,6 +454,8 @@ export function useEqualizer() {
     allPresets,
     enabled,
     outputGain,
+    mono,
+    balance,
     device,
     devices,
     inputDevices,
@@ -449,11 +470,14 @@ export function useEqualizer() {
     averageBoost,
     setBand,
     setQuick,
+    resetQuick,
     applyPreset,
     saveCustomPreset,
     deleteCustomPreset,
     setEnabled,
     setOutputGain,
+    setMono,
+    setBalance,
     setDeviceId,
     refreshDevices,
     setPreferences,
