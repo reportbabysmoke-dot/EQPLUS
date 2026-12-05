@@ -18,6 +18,24 @@ DEFINE_GUID(CLSID_EQPlusAPO,
 
 static const wchar_t* LIVE_CONFIG_PATH = L"C:\\ProgramData\\EQPLUS\\live_dsp.bin";
 static const wchar_t* HEARTBEAT_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_status.bin";
+static const wchar_t* TRACE_LOG_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_trace.log";
+
+static void appendTrace(const char* msg) {
+    HANDLE hFile = CreateFileW(
+        TRACE_LOG_PATH,
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (hFile == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(hFile, msg, static_cast<DWORD>(std::strlen(msg)), &written, nullptr);
+    WriteFile(hFile, "\r\n", 2, &written, nullptr);
+    CloseHandle(hFile);
+}
 
 static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
 static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
@@ -182,9 +200,11 @@ public:
     }
 
     STDMETHODIMP Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
+        appendTrace("Initialize called");
         if (cbDataSize >= sizeof(APOInitBaseStruct) && pbyData != nullptr) {
             auto* initBase = reinterpret_cast<APOInitBaseStruct*>(pbyData);
             if (initBase->clsid != CLSID_EQPlusAPO) {
+                appendTrace("Initialize: CLSID mismatch");
                 return APOERR_INVALID_APO_CLSID;
             }
         }
@@ -252,6 +272,7 @@ public:
         m_bIsLocked = true;
         pollLiveConfig(true);
         writeHeartbeat(GetTickCount64());
+        appendTrace("LockForProcess succeeded");
         return S_OK;
     }
 
@@ -510,6 +531,7 @@ private:
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID /*lpReserved*/) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
+        appendTrace("DllMain: DLL_PROCESS_ATTACH");
     }
     return TRUE;
 }

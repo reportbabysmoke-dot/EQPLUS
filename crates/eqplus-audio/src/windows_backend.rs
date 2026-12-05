@@ -314,6 +314,7 @@ fn icon_hint_for_app(name: &str) -> String {
         "browser".into()
     } else if lower.contains("discord")
         || lower.contains("telegram")
+        || lower.contains("ayugram")
         || lower.contains("teams")
         || lower.contains("zoom")
         || lower.contains("skype")
@@ -337,7 +338,7 @@ unsafe fn resolve_render_device(
     default_render_device(enumerator)
 }
 
-pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
+pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
     let _com = ComGuard::init();
     unsafe {
         let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
@@ -345,85 +346,95 @@ pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
         else {
             return Vec::new();
         };
-        let Some(device) = resolve_render_device(&enumerator, device_id) else {
+
+        let Ok(collection) = enumerator
+            .EnumAudioEndpoints(windows::Win32::Media::Audio::eRender, DEVICE_STATE_ACTIVE)
+        else {
             return Vec::new();
         };
-        let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-            return Vec::new();
-        };
-        let Ok(session_enum) = manager.GetSessionEnumerator() else {
-            return Vec::new();
-        };
-        let count = session_enum.GetCount().unwrap_or(0);
+        let dev_count = collection.GetCount().unwrap_or(0);
 
         let mut by_key: HashMap<String, MixerChannelInfo> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
 
-        for i in 0..count {
-            let Ok(ctrl) = session_enum.GetSession(i) else {
+        for d in 0..dev_count {
+            let Ok(device) = collection.Item(d) else {
                 continue;
             };
-            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
                 continue;
             };
-            // IMPORTANT: IsSystemSoundsSession() returns S_OK (0) when true and S_FALSE (1) when false!
-            let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
-            let pid = if is_system {
-                0
-            } else {
-                ctrl2.GetProcessId().unwrap_or(0)
-            };
-
-            let display_name = if is_system {
-                "Системные звуки".to_string()
-            } else {
-                process_name_for_pid(pid).unwrap_or_else(|| format!("Приложение #{pid}"))
-            };
-
-            if display_name.to_lowercase().contains("eqplus") {
+            let Ok(session_enum) = manager.GetSessionEnumerator() else {
                 continue;
-            }
+            };
+            let count = session_enum.GetCount().unwrap_or(0);
 
-            let (volume, muted) = match ctrl.cast::<ISimpleAudioVolume>() {
-                Ok(vol) => {
-                    let v = vol.GetMasterVolume().unwrap_or(1.0);
-                    let m = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                    ((v.clamp(0.0, 1.0) * 100.0).round() as u8, m)
+            for i in 0..count {
+                let Ok(ctrl) = session_enum.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
+                let pid = if is_system {
+                    0
+                } else {
+                    ctrl2.GetProcessId().unwrap_or(0)
+                };
+
+                let display_name = if is_system {
+                    "Системные звуки".to_string()
+                } else {
+                    process_name_for_pid(pid).unwrap_or_else(|| format!("Приложение #{pid}"))
+                };
+
+                if display_name.to_lowercase().contains("eqplus") {
+                    continue;
                 }
-                Err(_) => (100, false),
-            };
 
-            let peak_lin = ctrl
-                .cast::<IAudioMeterInformation>()
-                .ok()
-                .and_then(|m| m.GetPeakValue().ok())
-                .unwrap_or(0.0);
-            let peak_db = linear_to_dbfs(peak_lin, -60.0);
+                let (volume, muted) = match ctrl.cast::<ISimpleAudioVolume>() {
+                    Ok(vol) => {
+                        let v = vol.GetMasterVolume().unwrap_or(1.0);
+                        let m = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+                        ((v.clamp(0.0, 1.0) * 100.0).round() as u8, m)
+                    }
+                    Err(_) => (100, false),
+                };
 
-            let key = if is_system {
-                "system".to_string()
-            } else {
-                format!("pid:{pid}")
-            };
+                let peak_lin = ctrl
+                    .cast::<IAudioMeterInformation>()
+                    .ok()
+                    .and_then(|m| m.GetPeakValue().ok())
+                    .unwrap_or(0.0);
+                let peak_db = linear_to_dbfs(peak_lin, -60.0);
 
-            if let Some(existing) = by_key.get_mut(&key) {
-                existing.peak_left_db = existing.peak_left_db.max(peak_db);
-                existing.peak_right_db = existing.peak_right_db.max(peak_db);
-            } else {
-                order.push(key.clone());
-                by_key.insert(
-                    key.clone(),
-                    MixerChannelInfo {
-                        id: key,
-                        pid,
-                        icon_hint: icon_hint_for_app(&display_name),
-                        name: display_name,
-                        volume,
-                        muted,
-                        peak_left_db: peak_db,
-                        peak_right_db: peak_db,
-                    },
-                );
+                // Group multi-process apps (Discord, Chrome, Firefox, AyuGram) by normalized app name.
+                let key = if is_system {
+                    "system".to_string()
+                } else {
+                    format!("app:{}", display_name.to_lowercase())
+                };
+
+                if let Some(existing) = by_key.get_mut(&key) {
+                    existing.peak_left_db = existing.peak_left_db.max(peak_db);
+                    existing.peak_right_db = existing.peak_right_db.max(peak_db);
+                } else {
+                    order.push(key.clone());
+                    by_key.insert(
+                        key.clone(),
+                        MixerChannelInfo {
+                            id: key,
+                            pid,
+                            icon_hint: icon_hint_for_app(&display_name),
+                            name: display_name,
+                            volume,
+                            muted,
+                            peak_left_db: peak_db,
+                            peak_right_db: peak_db,
+                        },
+                    );
+                }
             }
         }
 
@@ -435,7 +446,7 @@ pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
 }
 
 pub fn set_mixer_channel(
-    device_id: Option<&str>,
+    _device_id: Option<&str>,
     channel_id: &str,
     volume: u8,
     muted: bool,
@@ -444,42 +455,63 @@ pub fn set_mixer_channel(
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let device = resolve_render_device(&enumerator, device_id)
-            .ok_or_else(|| "Нет активного устройства вывода".to_string())?;
-        let manager = device
-            .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+        let collection = enumerator
+            .EnumAudioEndpoints(windows::Win32::Media::Audio::eRender, DEVICE_STATE_ACTIVE)
             .map_err(|e| e.to_string())?;
-        let session_enum = manager.GetSessionEnumerator().map_err(|e| e.to_string())?;
-        let count = session_enum.GetCount().map_err(|e| e.to_string())?;
+        let dev_count = collection.GetCount().unwrap_or(0);
 
         let target_is_system = channel_id == "system";
+        let target_app = channel_id.strip_prefix("app:");
         let target_pid: Option<u32> = channel_id
             .strip_prefix("pid:")
             .and_then(|s| s.parse::<u32>().ok());
 
         let vol_f32 = (volume.min(100) as f32) / 100.0;
 
-        for i in 0..count {
-            let Ok(ctrl) = session_enum.GetSession(i) else {
+        for d in 0..dev_count {
+            let Ok(device) = collection.Item(d) else {
                 continue;
             };
-            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
                 continue;
             };
-            let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
-            let pid = if is_system {
-                0
-            } else {
-                ctrl2.GetProcessId().unwrap_or(0)
+            let Ok(session_enum) = manager.GetSessionEnumerator() else {
+                continue;
             };
+            let count = session_enum.GetCount().unwrap_or(0);
 
-            let matched =
-                (target_is_system && is_system) || (!is_system && target_pid == Some(pid));
+            for i in 0..count {
+                let Ok(ctrl) = session_enum.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
+                let pid = if is_system {
+                    0
+                } else {
+                    ctrl2.GetProcessId().unwrap_or(0)
+                };
 
-            if matched {
-                if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
-                    let _ = vol.SetMasterVolume(vol_f32, std::ptr::null());
-                    let _ = vol.SetMute(muted, std::ptr::null());
+                let matched = if target_is_system {
+                    is_system
+                } else if is_system {
+                    false
+                } else if let Some(app_name) = target_app {
+                    let proc_name = process_name_for_pid(pid)
+                        .unwrap_or_else(|| format!("Приложение #{pid}"))
+                        .to_lowercase();
+                    proc_name == app_name
+                } else {
+                    target_pid == Some(pid)
+                };
+
+                if matched {
+                    if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
+                        let _ = vol.SetMasterVolume(vol_f32, std::ptr::null());
+                        let _ = vol.SetMute(muted, std::ptr::null());
+                    }
                 }
             }
         }
@@ -977,7 +1009,7 @@ fn run_wasapi_session(
 
                 if num_frames > 0 {
                     got_frames = true;
-                    let (pl, pr, clipped) = if apo_active && render_stream.is_none() {
+                    let (pl, pr, clipped) = if (native_apo_live || ext_apo_active) && render_stream.is_none() {
                         let mut pl = 0.0_f32;
                         let mut pr = 0.0_f32;
                         for fr in stereo_buf.chunks_exact(2) {

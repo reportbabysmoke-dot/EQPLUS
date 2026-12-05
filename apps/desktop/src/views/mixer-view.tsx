@@ -152,11 +152,17 @@ export function MixerView() {
           Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto">
-          {channels.map((c) => (
-            <ChannelStrip key={c.id} channel={c} onChange={update} />
-          ))}
-        </div>
+        <>
+          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto">
+            {channels.map((c) => (
+              <ChannelStrip key={c.id} channel={c} onChange={update} />
+            ))}
+          </div>
+          <p className="text-xs text-muted">
+            Подсказка: в Windows приложения (Discord, AyuGram, Spotify, игры) появляются в микшере сразу после того, как
+            воспроизведут хотя бы один звук или уведомление.
+          </p>
+        </>
       )}
     </div>
   )

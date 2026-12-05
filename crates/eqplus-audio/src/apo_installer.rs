@@ -68,10 +68,10 @@ pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
         device_guid
     );
     let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
-    let val_efx_w: Vec<u16> = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let keys_to_check = [
+        "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},14", // CompositeFX MFX
+        "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15", // CompositeFX EFX
+    ];
 
     unsafe {
         let mut hkey = HKEY::default();
@@ -87,41 +87,45 @@ pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
             return false;
         }
 
-        let mut reg_type = REG_VALUE_TYPE::default();
-        let mut size: u32 = 0;
-        let query_len = RegQueryValueExW(
-            hkey,
-            PCWSTR(val_efx_w.as_ptr()),
-            None,
-            Some(&mut reg_type),
-            None,
-            Some(&mut size),
-        );
-
-        let found = if query_len.is_ok() && size >= 2 {
-            let mut buf = vec![0u8; size as usize];
+        let mut found = false;
+        for val_name in keys_to_check {
+            let val_w: Vec<u16> = val_name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut reg_type = REG_VALUE_TYPE::default();
+            let mut size: u32 = 0;
             if RegQueryValueExW(
                 hkey,
-                PCWSTR(val_efx_w.as_ptr()),
+                PCWSTR(val_w.as_ptr()),
                 None,
                 Some(&mut reg_type),
-                Some(buf.as_mut_ptr()),
+                None,
                 Some(&mut size),
             )
             .is_ok()
+                && size >= 2
             {
-                let u16_slice: Vec<u16> = buf[..size as usize]
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .collect();
-                let text = String::from_utf16_lossy(&u16_slice).to_uppercase();
-                text.contains(&EQPLUS_APO_CLSID.to_uppercase())
-            } else {
-                false
+                let mut buf = vec![0u8; size as usize];
+                if RegQueryValueExW(
+                    hkey,
+                    PCWSTR(val_w.as_ptr()),
+                    None,
+                    Some(&mut reg_type),
+                    Some(buf.as_mut_ptr()),
+                    Some(&mut size),
+                )
+                .is_ok()
+                {
+                    let u16_slice: Vec<u16> = buf[..size as usize]
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .collect();
+                    let text = String::from_utf16_lossy(&u16_slice).to_uppercase();
+                    if text.contains(&EQPLUS_APO_CLSID.to_uppercase()) {
+                        found = true;
+                        break;
+                    }
+                }
             }
-        } else {
-            false
-        };
+        }
 
         let _ = RegCloseKey(hkey);
         found
@@ -197,8 +201,8 @@ try {{
 
   Copy-Item -Force -Path $srcDll -Destination $dstDll
 
-  & icacls $dstDll /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)" | Out-Null
-  & icacls $dataDir /grant "*S-1-5-32-545:(OI)(CI)M" /grant "*S-1-5-19:(OI)(CI)F" /grant "NT SERVICE\AudioSrv:(OI)(CI)F" /grant "*S-1-15-2-1:(OI)(CI)RX" /T | Out-Null
+  & icacls $dstDll /grant "*S-1-1-0:(RX)" /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)" | Out-Null
+  & icacls $dataDir /grant "*S-1-1-0:(OI)(CI)M" /grant "*S-1-5-32-545:(OI)(CI)M" /grant "*S-1-5-19:(OI)(CI)F" /grant "NT SERVICE\AudioSrv:(OI)(CI)F" /grant "*S-1-15-2-1:(OI)(CI)M" /T | Out-Null
 
   # 1. Register COM CLSID InprocServer32
   $clsidKey = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
@@ -302,38 +306,54 @@ public static class EqPlusRegOwner {{
     Get-ItemProperty -Path $fxFullPath | ConvertTo-Json -Depth 3 | Set-Content -Path $backupFile -Encoding UTF8
   }}
 
+  # Attach EQPLUS CLSID to CompositeFX MFX (,14 REG_MULTI_SZ — post-mix shared audio!)
+  # and remove any old EFX (,15) entry so it does not double-process.
+  $mfxCompositeName = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14'
+  $mfxSingleName    = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6'
   $efxCompositeName = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15'
-  $efxSingleName    = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7'
-  $efxModesName     = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},7'
+  $mfxModesName     = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},6'
   $defaultModeGuid  = '{{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}}'
   $assocName        = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},0'
+  $disableSysFxName = '{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5'
 
   $props = Get-ItemProperty -Path $fxFullPath -ErrorAction SilentlyContinue
   if (!$props.$assocName) {{
     New-ItemProperty -Path $fxFullPath -Name $assocName -PropertyType String -Value '{{00000000-0000-0000-0000-000000000000}}' -Force | Out-Null
   }}
+  # Ensure SysFx audio enhancements are enabled (0)
+  New-ItemProperty -Path $fxFullPath -Name $disableSysFxName -PropertyType DWord -Value 0 -Force | Out-Null
+
+  # Clean old EFX entry if present
+  if ($props.$efxCompositeName -and ($props.$efxCompositeName -contains $clsid)) {{
+    $cleanEfx = @($props.$efxCompositeName | Where-Object {{ $_ -ne $clsid }})
+    if ($cleanEfx.Count -gt 0) {{
+      Set-ItemProperty -Path $fxFullPath -Name $efxCompositeName -Value ([string[]]$cleanEfx)
+    }} else {{
+      Remove-ItemProperty -Path $fxFullPath -Name $efxCompositeName -ErrorAction SilentlyContinue
+    }}
+  }}
 
   $list = @()
-  if ($props.$efxCompositeName) {{
-    $list += @($props.$efxCompositeName)
-  }} elseif ($props.$efxSingleName) {{
-    $list += @($props.$efxSingleName)
-    Remove-ItemProperty -Path $fxFullPath -Name $efxSingleName -ErrorAction SilentlyContinue
+  if ($props.$mfxCompositeName) {{
+    $list += @($props.$mfxCompositeName)
+  }} elseif ($props.$mfxSingleName) {{
+    $list += @($props.$mfxSingleName)
+    Remove-ItemProperty -Path $fxFullPath -Name $mfxSingleName -ErrorAction SilentlyContinue
   }}
 
   if (!($list -contains $clsid)) {{
     $list += $clsid
   }}
-  New-ItemProperty -Path $fxFullPath -Name $efxCompositeName -PropertyType MultiString -Value ([string[]]$list) -Force | Out-Null
+  New-ItemProperty -Path $fxFullPath -Name $mfxCompositeName -PropertyType MultiString -Value ([string[]]$list) -Force | Out-Null
 
   $modes = @()
-  if ($props.$efxModesName) {{
-    $modes += @($props.$efxModesName)
+  if ($props.$mfxModesName) {{
+    $modes += @($props.$mfxModesName)
   }}
   if (!($modes -contains $defaultModeGuid)) {{
     $modes += $defaultModeGuid
   }}
-  New-ItemProperty -Path $fxFullPath -Name $efxModesName -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
+  New-ItemProperty -Path $fxFullPath -Name $mfxModesName -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
 
   Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
   Start-Service -Name Audiosrv
@@ -395,7 +415,7 @@ pub fn uninstall_native_apo() -> Result<String, String> {
     let script = format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 $clsid = '{clsid}'
-$efxCompositeName = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15'
+$fxNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15')
 
 Stop-Service -Name Audiosrv -Force
 Stop-Process -Name audiodg -Force
@@ -405,12 +425,14 @@ Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\R
   $fx = "$($_.PSPath)\FxProperties"
   if (Test-Path $fx) {{
     $props = Get-ItemProperty -Path $fx
-    if ($props.$efxCompositeName -and ($props.$efxCompositeName -contains $clsid)) {{
-      $filtered = @($props.$efxCompositeName | Where-Object {{ $_ -ne $clsid }})
-      if ($filtered.Count -gt 0) {{
-        Set-ItemProperty -Path $fx -Name $efxCompositeName -Value ([string[]]$filtered)
-      }} else {{
-        Remove-ItemProperty -Path $fx -Name $efxCompositeName
+    foreach ($fn in $fxNames) {{
+      if ($props.$fn -and ($props.$fn -contains $clsid)) {{
+        $filtered = @($props.$fn | Where-Object {{ $_ -ne $clsid }})
+        if ($filtered.Count -gt 0) {{
+          Set-ItemProperty -Path $fx -Name $fn -Value ([string[]]$filtered)
+        }} else {{
+          Remove-ItemProperty -Path $fx -Name $fn
+        }}
       }}
     }}
   }}
