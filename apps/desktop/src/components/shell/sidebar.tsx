@@ -1,0 +1,86 @@
+import { LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { cn } from '../../lib/cn'
+import type { TelemetrySnapshot } from '../../services/tauri'
+
+export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'settings'
+
+export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'equalizer', label: 'Equalizer', icon: SlidersHorizontal },
+  { id: 'mixer', label: 'Mixer', icon: SlidersVertical },
+  { id: 'devices', label: 'Devices', icon: Speaker },
+  { id: 'microphone', label: 'Microphone', icon: Mic },
+  { id: 'settings', label: 'Settings', icon: Settings },
+]
+
+type SidebarProps = {
+  active: ViewId
+  onNavigate: (view: ViewId) => void
+  enabled: boolean
+  presetName: string
+  telemetry: TelemetrySnapshot
+}
+
+export function Sidebar({ active, onNavigate, enabled, presetName, telemetry }: SidebarProps) {
+  return (
+    <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-panel">
+      <div className="flex h-16 items-center px-4">
+        <span className="pixel-border animate-pixel-march relative flex items-center gap-2 bg-accent/10 px-3 py-1.5 shadow-[0_0_18px_-6px] shadow-accent/70">
+          <span className="size-1.5 animate-pixel-blink bg-accent" aria-hidden="true" />
+          <span className="font-pixel text-base tracking-[0.18em] text-fg">
+            EQ<span className="text-accent">PLUS</span>
+          </span>
+        </span>
+      </div>
+
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3">
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const current = id === active
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onNavigate(id)}
+              aria-current={current ? 'page' : undefined}
+              className={cn(
+                'relative flex h-9 items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
+                current
+                  ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
+                  : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
+              )}
+            >
+              {current && (
+                <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
+                  {[0, 1, 2, 3].map((d) => (
+                    <span
+                      key={d}
+                      className="h-1 w-0.5 animate-pixel-blink bg-accent"
+                      style={{ animationDelay: `${d * 0.2}s` }}
+                    />
+                  ))}
+                </span>
+              )}
+              <Icon className={cn('size-4', current && 'text-accent')} aria-hidden="true" />
+              {label}
+            </button>
+          )
+        })}
+      </nav>
+
+      <div className="flex flex-col gap-1.5 border-t border-line p-4 text-sm">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn('size-2', enabled ? 'animate-pixel-blink bg-ok shadow-[0_0_8px] shadow-ok/80' : 'bg-muted')}
+            aria-hidden="true"
+          />
+          <span className="text-fg">{enabled ? 'Engine running' : 'Engine bypassed'}</span>
+        </div>
+        <p className="truncate text-muted">{presetName}</p>
+        <p className="truncate font-mono text-[11px] text-accent-soft/80">{telemetry.engineMode}</p>
+        <p className="font-pixel text-xs text-muted">
+          {telemetry.latencyMs.toFixed(1)} ms · CPU {telemetry.cpuPercent.toFixed(1)}%
+        </p>
+      </div>
+    </aside>
+  )
+}

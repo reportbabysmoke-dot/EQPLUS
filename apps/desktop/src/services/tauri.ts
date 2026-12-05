@@ -1,0 +1,139 @@
+import { invoke } from '@tauri-apps/api/core'
+import type { OutputDevice } from '../lib/devices'
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export type BackendEqSettings = {
+  enabled: boolean
+  bands: number[]
+  bass: number
+  clarity: number
+  treble: number
+  outputGainDb: number
+  limiterEnabled: boolean
+}
+
+export type BackendInputDevice = {
+  id: string
+  name: string
+  format: string
+  isDefault: boolean
+}
+
+export type BackendOutputDevice = OutputDevice & {
+  isDefault: boolean
+  sampleRate: number
+  channels: number
+}
+
+export type BackendMixerChannel = {
+  id: string
+  pid: number
+  name: string
+  iconHint: string
+  volume: number
+  muted: boolean
+  peakLeftDb: number
+  peakRightDb: number
+}
+
+export type BackendMicSettings = {
+  deviceId: string
+  inputGainDb: number
+  gateThresholdDb: number
+  noiseSuppression: boolean
+  echoCancellation: boolean
+  listenToDevice: boolean
+}
+
+export type BackendPreferences = {
+  startup: boolean
+  tray: boolean
+  limiter: boolean
+  perDevice: boolean
+  sampleRate: number
+  bufferSize: number
+}
+
+export type BackendPersistedState = {
+  eq: BackendEqSettings
+  presetId: string
+  selectedDeviceId: string
+  preferences: BackendPreferences
+  mic: BackendMicSettings
+}
+
+export type InitialPayload = {
+  state: BackendPersistedState
+  outputDevices: BackendOutputDevice[]
+  inputDevices: BackendInputDevice[]
+  backend: string
+}
+
+export type TelemetrySnapshot = {
+  leftDb: number
+  rightDb: number
+  peakLeftDb: number
+  peakRightDb: number
+  clipping: boolean
+  micLeftDb: number
+  micRightDb: number
+  spectrum: number[]
+  latencyMs: number
+  cpuPercent: number
+  engineMode: string
+  apoActive: boolean
+  liveAudioActive: boolean
+}
+
+export async function getInitialState(): Promise<InitialPayload | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<InitialPayload>('get_initial_state')
+}
+
+export async function pushEqSettings(settings: BackendEqSettings, presetId: string): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_eq_settings', { settings, presetId })
+}
+
+export async function pushOutputDevice(deviceId: string): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_output_device', { deviceId })
+}
+
+export async function fetchOutputDevices(): Promise<BackendOutputDevice[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<BackendOutputDevice[]>('get_output_devices')
+}
+
+export async function fetchInputDevices(): Promise<BackendInputDevice[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<BackendInputDevice[]>('get_input_devices')
+}
+
+export async function fetchMixerChannels(): Promise<BackendMixerChannel[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<BackendMixerChannel[]>('get_mixer_channels')
+}
+
+export async function pushMixerChannel(channelId: string, volume: number, muted: boolean): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_mixer_channel', { channelId, volume, muted })
+}
+
+export async function fetchTelemetry(): Promise<TelemetrySnapshot | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<TelemetrySnapshot>('get_telemetry')
+}
+
+export async function pushMicSettings(mic: BackendMicSettings): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_mic_settings', { mic })
+}
+
+export async function pushPreferences(prefs: BackendPreferences): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_preferences', { prefs })
+}

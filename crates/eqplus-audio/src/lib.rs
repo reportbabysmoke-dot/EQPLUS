@@ -1,4 +1,20 @@
-/// Platform audio backend entrypoint (Windows WASAPI/APO, Linux PipeWire).
+pub mod apo_bridge;
+
+#[cfg(windows)]
+mod windows_backend;
+#[cfg(windows)]
+use windows_backend as platform;
+
+#[cfg(not(windows))]
+mod unix_backend;
+#[cfg(not(windows))]
+use unix_backend as platform;
+
+use eqplus_core::{
+    AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, TelemetrySnapshot,
+};
+use std::sync::{Arc, Mutex};
+
 pub fn backend_name() -> &'static str {
     #[cfg(target_os = "windows")]
     {
@@ -11,5 +27,86 @@ pub fn backend_name() -> &'static str {
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         "unsupported"
+    }
+}
+
+/// Thread-safe handle to the live EQPLUS audio engine shared with Tauri commands.
+pub struct AudioEngine {
+    settings: Arc<Mutex<EqSettings>>,
+    selected_device: Arc<Mutex<String>>,
+    mic_settings: Arc<Mutex<MicSettings>>,
+    telemetry: Arc<Mutex<TelemetrySnapshot>>,
+}
+
+impl AudioEngine {
+    pub fn start(
+        initial_settings: EqSettings,
+        initial_device_id: String,
+        initial_mic: MicSettings,
+    ) -> Self {
+        let settings = Arc::new(Mutex::new(initial_settings.clamped()));
+        let selected_device = Arc::new(Mutex::new(initial_device_id));
+        let mic_settings = Arc::new(Mutex::new(initial_mic));
+        let telemetry = Arc::new(Mutex::new(TelemetrySnapshot::default()));
+
+        platform::spawn_engine_thread(
+            Arc::clone(&settings),
+            Arc::clone(&selected_device),
+            Arc::clone(&mic_settings),
+            Arc::clone(&telemetry),
+        );
+
+        Self {
+            settings,
+            selected_device,
+            mic_settings,
+            telemetry,
+        }
+    }
+
+    pub fn update_eq(&self, next: EqSettings) -> EqSettings {
+        let clamped = next.clamped();
+        if let Ok(mut guard) = self.settings.lock() {
+            *guard = clamped.clone();
+        }
+        apo_bridge::sync_apo_config(&clamped);
+        clamped
+    }
+
+    pub fn set_output_device(&self, device_id: String) {
+        if let Ok(mut guard) = self.selected_device.lock() {
+            *guard = device_id;
+        }
+    }
+
+    pub fn update_mic_settings(&self, next: MicSettings) {
+        if let Ok(mut guard) = self.mic_settings.lock() {
+            *guard = next;
+        }
+    }
+
+    pub fn telemetry(&self) -> TelemetrySnapshot {
+        self.telemetry
+            .lock()
+            .map(|t| t.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn list_output_devices(&self) -> Vec<AudioDeviceInfo> {
+        platform::list_output_devices()
+    }
+
+    pub fn list_input_devices(&self) -> Vec<InputDeviceInfo> {
+        platform::list_input_devices()
+    }
+
+    pub fn list_mixer_channels(&self) -> Vec<MixerChannelInfo> {
+        let dev = self.selected_device.lock().ok().map(|s| s.clone());
+        platform::list_mixer_channels(dev.as_deref())
+    }
+
+    pub fn set_mixer_channel(&self, channel_id: &str, volume: u8, muted: bool) -> Result<(), String> {
+        let dev = self.selected_device.lock().ok().map(|s| s.clone());
+        platform::set_mixer_channel(dev.as_deref(), channel_id, volume, muted)
     }
 }

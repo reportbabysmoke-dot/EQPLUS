@@ -13,10 +13,12 @@
     "windows": [
       {
         "title": "EQPLUS",
-        "width": 1000,
-        "height": 680,
-        "minWidth": 820,
-        "minHeight": 560
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1100,
+        "minHeight": 700,
+        "decorations": false,
+        "backgroundColor": "#09090D"
       }
     ],
     "security": {

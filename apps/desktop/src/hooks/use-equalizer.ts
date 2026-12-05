@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PRESETS, settingsFromPreset, type EqSettings, type QuickKey } from '../lib/eq'
+import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
+import {
+  fetchOutputDevices,
+  fetchTelemetry,
+  getInitialState,
+  isTauriRuntime,
+  pushEqSettings,
+  pushMicSettings,
+  pushOutputDevice,
+  pushPreferences,
+  type BackendInputDevice,
+  type BackendMicSettings,
+  type BackendOutputDevice,
+  type BackendPreferences,
+  type TelemetrySnapshot,
+} from '../services/tauri'
+
+export const CUSTOM_PRESET_ID = 'custom'
+
+const FALLBACK_OUTPUT_DEVICES: BackendOutputDevice[] = OUTPUT_DEVICES.map((d, idx) => ({
+  ...d,
+  isDefault: idx === 0,
+  sampleRate: 48000,
+  channels: 2,
+}))
+
+const FALLBACK_INPUT_DEVICES: BackendInputDevice[] = INPUT_DEVICES.map((d, idx) => ({
+  ...d,
+  isDefault: idx === 0,
+}))
+
+const DEFAULT_PREFERENCES: BackendPreferences = {
+  startup: false,
+  tray: true,
+  limiter: true,
+  perDevice: false,
+  sampleRate: 48000,
+  bufferSize: 256,
+}
+
+const DEFAULT_MIC: BackendMicSettings = {
+  deviceId: '',
+  inputGainDb: 0,
+  gateThresholdDb: -6,
+  noiseSuppression: true,
+  echoCancellation: false,
+  listenToDevice: false,
+}
+
+const DEFAULT_TELEMETRY: TelemetrySnapshot = {
+  leftDb: -60,
+  rightDb: -60,
+  peakLeftDb: -60,
+  peakRightDb: -60,
+  clipping: false,
+  micLeftDb: -60,
+  micRightDb: -60,
+  spectrum: Array.from({ length: 48 }, () => -72),
+  latencyMs: 3.2,
+  cpuPercent: 0.4,
+  engineMode: 'Browser Preview',
+  apoActive: false,
+  liveAudioActive: false,
+}
+
+export function useEqualizer() {
+  const [settings, setSettings] = useState<EqSettings>(() => settingsFromPreset(PRESETS[1]))
+  const [presetId, setPresetId] = useState(PRESETS[1].id)
+  const [enabled, setEnabledState] = useState(true)
+  const [outputGain, setOutputGainState] = useState(0)
+  const [devices, setDevices] = useState<BackendOutputDevice[]>(FALLBACK_OUTPUT_DEVICES)
+  const [inputDevices, setInputDevices] = useState<BackendInputDevice[]>(FALLBACK_INPUT_DEVICES)
+  const [deviceId, setDeviceIdState] = useState(FALLBACK_OUTPUT_DEVICES[0].id)
+  const [preferences, setPreferencesState] = useState<BackendPreferences>(DEFAULT_PREFERENCES)
+  const [mic, setMicState] = useState<BackendMicSettings>(DEFAULT_MIC)
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(DEFAULT_TELEMETRY)
+  const [backendReady, setBackendReady] = useState(false)
+
+  const hydratedRef = useRef(false)
+
+  // Hydrate initial persisted state + real Windows audio devices from Rust backend.
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const payload = await getInitialState()
+        if (!active || !payload) return
+
+        if (payload.outputDevices.length > 0) {
+          setDevices(payload.outputDevices)
+        }
+        if (payload.inputDevices.length > 0) {
+          setInputDevices(payload.inputDevices)
+        }
+
+        const st = payload.state
+        setSettings({
+          bands: st.eq.bands.length === 10 ? st.eq.bands : settingsFromPreset(PRESETS[1]).bands,
+          bass: st.eq.bass,
+          clarity: st.eq.clarity,
+          treble: st.eq.treble,
+        })
+        setEnabledState(st.eq.enabled)
+        setOutputGainState(st.eq.outputGainDb)
+        setPresetId(st.presetId || CUSTOM_PRESET_ID)
+        setPreferencesState(st.preferences)
+
+        const resolvedDevice =
+          payload.outputDevices.find((d) => d.id === st.selectedDeviceId)?.id ??
+          payload.outputDevices.find((d) => d.isDefault)?.id ??
+          payload.outputDevices[0]?.id ??
+          ''
+        if (resolvedDevice) {
+          setDeviceIdState(resolvedDevice)
+        }
+
+        const resolvedMic =
+          payload.inputDevices.find((d) => d.id === st.mic.deviceId)?.id ??
+          payload.inputDevices.find((d) => d.isDefault)?.id ??
+          payload.inputDevices[0]?.id ??
+          ''
+        setMicState({ ...st.mic, deviceId: resolvedMic })
+        hydratedRef.current = true
+        setBackendReady(true)
+      } catch {
+        // Ignore if running outside Tauri
+      }
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Poll real-time WASAPI telemetry (~25 fps) when running inside Tauri desktop app.
+  useEffect(() => {
+    if (!isTauriRuntime()) return
+    let alive = true
+    let inFlight = false
+
+    const timer = window.setInterval(() => {
+      if (inFlight) return
+      inFlight = true
+      void fetchTelemetry()
+        .then((snap) => {
+          if (alive && snap) setTelemetry(snap)
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false
+        })
+    }, 40)
+
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  // Push EQ settings to Rust backend whenever user edits sliders/knobs/presets/gain.
+  useEffect(() => {
+    if (!isTauriRuntime() || !hydratedRef.current) return
+    void pushEqSettings(
+      {
+        enabled,
+        bands: settings.bands,
+        bass: settings.bass,
+        clarity: settings.clarity,
+        treble: settings.treble,
+        outputGainDb: outputGain,
+        limiterEnabled: preferences.limiter,
+      },
+      presetId,
+    )
+  }, [enabled, settings, outputGain, preferences.limiter, presetId])
+
+  const setBand = useCallback((index: number, value: number) => {
+    setSettings((s) => ({ ...s, bands: s.bands.map((b, i) => (i === index ? value : b)) }))
+    setPresetId(CUSTOM_PRESET_ID)
+  }, [])
+
+  const setQuick = useCallback((key: QuickKey, value: number) => {
+    setSettings((s) => ({ ...s, [key]: value }))
+    setPresetId(CUSTOM_PRESET_ID)
+  }, [])
+
+  const applyPreset = useCallback((id: string) => {
+    const preset = PRESETS.find((p) => p.id === id)
+    if (!preset) return
+    setSettings(settingsFromPreset(preset))
+    setPresetId(id)
+  }, [])
+
+  const setEnabled = useCallback((next: boolean) => {
+    setEnabledState(next)
+  }, [])
+
+  const setOutputGain = useCallback((next: number) => {
+    setOutputGainState(next)
+  }, [])
+
+  const setDeviceId = useCallback((id: string) => {
+    setDeviceIdState(id)
+    if (isTauriRuntime()) {
+      void pushOutputDevice(id)
+    }
+  }, [])
+
+  const refreshDevices = useCallback(async () => {
+    if (!isTauriRuntime()) return
+    const next = await fetchOutputDevices()
+    if (next.length > 0) setDevices(next)
+  }, [])
+
+  const setPreferences = useCallback((next: BackendPreferences) => {
+    setPreferencesState(next)
+    if (isTauriRuntime()) {
+      void pushPreferences(next)
+    }
+  }, [])
+
+  const setMic = useCallback((next: BackendMicSettings) => {
+    setMicState(next)
+    if (isTauriRuntime()) {
+      void pushMicSettings(next)
+    }
+  }, [])
+
+  const device: OutputDevice = useMemo(
+    () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
+    [devices, deviceId],
+  )
+  const presetName = PRESETS.find((p) => p.id === presetId)?.name ?? 'Custom'
+
+  const averageBoost = useMemo(() => {
+    const bandAvg = settings.bands.reduce((a, b) => a + b, 0) / settings.bands.length
+    return bandAvg + (settings.bass + settings.clarity + settings.treble) / 3
+  }, [settings])
+
+  return {
+    settings,
+    presetId,
+    presetName,
+    enabled,
+    outputGain,
+    device,
+    devices,
+    inputDevices,
+    preferences,
+    mic,
+    telemetry,
+    backendReady,
+    averageBoost,
+    setBand,
+    setQuick,
+    applyPreset,
+    setEnabled,
+    setOutputGain,
+    setDeviceId,
+    refreshDevices,
+    setPreferences,
+    setMic,
+  }
+}
+
+export type Equalizer = ReturnType<typeof useEqualizer>

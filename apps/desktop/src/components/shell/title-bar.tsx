@@ -1,0 +1,59 @@
+import { AudioWaveform, Minus, Square, X } from 'lucide-react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+function isTauri() {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export function TitleBar() {
+  const handleMinimize = () => {
+    if (isTauri()) void getCurrentWindow().minimize()
+  }
+
+  const handleToggleMaximize = () => {
+    if (isTauri()) void getCurrentWindow().toggleMaximize()
+  }
+
+  const handleClose = () => {
+    if (isTauri()) void getCurrentWindow().close()
+  }
+
+  return (
+    <div
+      data-tauri-drag-region
+      className="flex h-8 shrink-0 items-center justify-between border-b border-line bg-base pl-3"
+    >
+      <div data-tauri-drag-region className="flex items-center gap-2 text-xs text-muted">
+        <AudioWaveform className="size-3.5 text-accent" aria-hidden="true" />
+        <span className="font-pixel text-fg">EQPLUS</span>
+        <span className="font-pixel">0.1.0</span>
+      </div>
+      <div className="flex h-full">
+        <button
+          type="button"
+          aria-label="Minimize"
+          onClick={handleMinimize}
+          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
+        >
+          <Minus className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Maximize"
+          onClick={handleToggleMaximize}
+          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
+        >
+          <Square className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={handleClose}
+          className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )
+}

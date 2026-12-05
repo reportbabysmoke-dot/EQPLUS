@@ -5,3 +5,4 @@ edition.workspace = true
 
 [dependencies]
 eqplus-core = { path = "../eqplus-core" }
+rustfft.workspace = true

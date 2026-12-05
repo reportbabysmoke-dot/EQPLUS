@@ -1,0 +1,918 @@
+use crate::apo_bridge;
+use eqplus_core::{
+    AudioDeviceInfo, DeviceKind, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
+    TelemetrySnapshot,
+};
+use eqplus_dsp::{linear_to_dbfs, EqDspProcessor, SpectrumAnalyzerDsp};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows::core::{Interface, PCWSTR, PWSTR};
+use windows::Win32::Devices::FunctionDiscovery::{PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+use windows::Win32::Media::Audio::{
+    eCapture, eConsole, eRender, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
+    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    ISimpleAudioVolume, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+};
+use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
+use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+
+const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
+
+struct ComGuard;
+impl ComGuard {
+    fn init() -> Self {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        Self
+    }
+}
+
+unsafe fn device_id_string(device: &IMMDevice) -> String {
+    match device.GetId() {
+        Ok(pwstr) => {
+            let s = pwstr.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pwstr.0 as _));
+            s
+        }
+        Err(_) => String::new(),
+    }
+}
+
+unsafe fn device_prop_string(
+    device: &IMMDevice,
+    key: &windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+) -> String {
+    let Ok(store) = device.OpenPropertyStore(STGM_READ) else {
+        return String::new();
+    };
+    let Ok(mut prop) = store.GetValue(key) else {
+        return String::new();
+    };
+    let text = prop.to_string();
+    let _ = PropVariantClear(&mut prop);
+    text
+}
+
+fn infer_device_kind(name: &str, driver: &str) -> DeviceKind {
+    let combined = format!("{} {}", name.to_lowercase(), driver.to_lowercase());
+    if combined.contains("bluetooth")
+        || combined.contains("hands-free")
+        || combined.contains("a2dp")
+        || combined.contains("airpods")
+        || combined.contains("buds")
+        || combined.contains("wh-")
+    {
+        DeviceKind::Bluetooth
+    } else if combined.contains("headphone")
+        || combined.contains("headset")
+        || combined.contains("earphone")
+        || combined.contains("наушник")
+        || combined.contains("гарнитур")
+        || combined.contains("hyperx")
+        || combined.contains("logitech")
+        || combined.contains("razer")
+        || combined.contains("steelseries")
+    {
+        DeviceKind::Headphones
+    } else if combined.contains("hdmi")
+        || combined.contains("display")
+        || combined.contains("nvidia")
+        || combined.contains("amd high definition")
+        || combined.contains("monitor")
+        || combined.contains("dell")
+        || combined.contains("lg ")
+        || combined.contains("samsung")
+    {
+        DeviceKind::Display
+    } else {
+        DeviceKind::Speakers
+    }
+}
+
+fn split_friendly_name(friendly: &str, desc: &str) -> (String, String) {
+    if let Some((left, right)) = friendly.split_once(" (") {
+        let driver = right.trim_end_matches(')').trim();
+        let name = left.trim();
+        if !name.is_empty() && !driver.is_empty() {
+            return (name.to_string(), driver.to_string());
+        }
+    }
+    let name = if friendly.is_empty() {
+        "Audio Device".to_string()
+    } else {
+        friendly.to_string()
+    };
+    let driver = if desc.is_empty() {
+        "Windows Core Audio".to_string()
+    } else {
+        desc.to_string()
+    };
+    (name, driver)
+}
+
+unsafe fn query_device_format(device: &IMMDevice) -> (u32, u16, u16) {
+    let Ok(client) = device.Activate::<IAudioClient>(CLSCTX_ALL, None) else {
+        return (48000, 2, 32);
+    };
+    let Ok(fmt_ptr) = client.GetMixFormat() else {
+        return (48000, 2, 32);
+    };
+    if fmt_ptr.is_null() {
+        return (48000, 2, 32);
+    }
+    let sr = (*fmt_ptr).nSamplesPerSec;
+    let ch = (*fmt_ptr).nChannels;
+    let bits = (*fmt_ptr).wBitsPerSample;
+    CoTaskMemFree(Some(fmt_ptr as _));
+    (sr, ch, bits)
+}
+
+fn format_spec_label(sr: u32, bits: u16) -> String {
+    let khz = if sr % 1000 == 0 {
+        format!("{} kHz", sr / 1000)
+    } else {
+        format!("{:.1} kHz", sr as f32 / 1000.0)
+    };
+    format!("{} · {}-bit", khz, bits)
+}
+
+pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return Vec::new();
+        };
+
+        let default_id = enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .ok()
+            .map(|d| device_id_string(&d))
+            .unwrap_or_default();
+
+        let Ok(collection) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
+            return Vec::new();
+        };
+        let count = collection.GetCount().unwrap_or(0);
+        let mut out = Vec::with_capacity(count as usize);
+
+        for i in 0..count {
+            let Ok(device) = collection.Item(i) else {
+                continue;
+            };
+            let id = device_id_string(&device);
+            let friendly = device_prop_string(&device, &PKEY_Device_FriendlyName);
+            let desc = device_prop_string(&device, &PKEY_Device_DeviceDesc);
+            let (name, driver) = split_friendly_name(&friendly, &desc);
+            let (sr, ch, bits) = query_device_format(&device);
+            let kind = infer_device_kind(&name, &driver);
+
+            out.push(AudioDeviceInfo {
+                is_default: id == default_id,
+                id,
+                name,
+                driver,
+                format: format_spec_label(sr, bits),
+                kind,
+                sample_rate: sr,
+                channels: ch,
+            });
+        }
+
+        // Put default device first for clean UX.
+        out.sort_by_key(|d| !d.is_default);
+        out
+    }
+}
+
+pub fn list_input_devices() -> Vec<InputDeviceInfo> {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return Vec::new();
+        };
+
+        let default_id = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .ok()
+            .map(|d| device_id_string(&d))
+            .unwrap_or_default();
+
+        let Ok(collection) = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
+            return Vec::new();
+        };
+        let count = collection.GetCount().unwrap_or(0);
+        let mut out = Vec::with_capacity(count as usize);
+
+        for i in 0..count {
+            let Ok(device) = collection.Item(i) else {
+                continue;
+            };
+            let id = device_id_string(&device);
+            let friendly = device_prop_string(&device, &PKEY_Device_FriendlyName);
+            let (sr, _ch, bits) = query_device_format(&device);
+
+            out.push(InputDeviceInfo {
+                is_default: id == default_id,
+                id,
+                name: if friendly.is_empty() {
+                    "Microphone".to_string()
+                } else {
+                    friendly
+                },
+                format: format_spec_label(sr, bits),
+            });
+        }
+
+        out.sort_by_key(|d| !d.is_default);
+        out
+    }
+}
+
+unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return Some("System sounds".to_string());
+    }
+    let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut buf = [0u16; 260];
+    let mut len = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(
+        handle,
+        PROCESS_NAME_WIN32,
+        PWSTR(buf.as_mut_ptr()),
+        &mut len,
+    )
+    .is_ok();
+    let _ = CloseHandle(handle);
+    if !ok || len == 0 {
+        return None;
+    }
+    let full = String::from_utf16_lossy(&buf[..len as usize]);
+    let file = full.rsplit(['\\', '/']).next().unwrap_or(&full);
+    let stem = file.strip_suffix(".exe").unwrap_or(file);
+    if stem.is_empty() {
+        return None;
+    }
+    let mut chars = stem.chars();
+    let nice = match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => stem.to_string(),
+    };
+    Some(nice)
+}
+
+fn icon_hint_for_app(name: &str) -> String {
+    let lower = name.to_lowercase();
+    if lower.contains("system") {
+        "system".into()
+    } else if lower.contains("spotify")
+        || lower.contains("music")
+        || lower.contains("aimp")
+        || lower.contains("foobar")
+        || lower.contains("vlc")
+    {
+        "music".into()
+    } else if lower.contains("chrome")
+        || lower.contains("edge")
+        || lower.contains("firefox")
+        || lower.contains("opera")
+        || lower.contains("brave")
+        || lower.contains("yandex")
+    {
+        "browser".into()
+    } else if lower.contains("discord")
+        || lower.contains("telegram")
+        || lower.contains("teams")
+        || lower.contains("zoom")
+        || lower.contains("skype")
+    {
+        "chat".into()
+    } else {
+        "game".into()
+    }
+}
+
+unsafe fn resolve_render_device(
+    enumerator: &IMMDeviceEnumerator,
+    device_id: Option<&str>,
+) -> Option<IMMDevice> {
+    if let Some(id) = device_id.filter(|s| !s.is_empty()) {
+        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+        if let Ok(dev) = enumerator.GetDevice(PCWSTR(wide.as_ptr())) {
+            return Some(dev);
+        }
+    }
+    enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()
+}
+
+pub fn list_mixer_channels(device_id: Option<&str>) -> Vec<MixerChannelInfo> {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return Vec::new();
+        };
+        let Some(device) = resolve_render_device(&enumerator, device_id) else {
+            return Vec::new();
+        };
+        let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+            return Vec::new();
+        };
+        let Ok(session_enum) = manager.GetSessionEnumerator() else {
+            return Vec::new();
+        };
+        let count = session_enum.GetCount().unwrap_or(0);
+
+        // Merge duplicate sessions by PID so an app like Chrome appears once cleanly.
+        let mut by_key: HashMap<String, MixerChannelInfo> = HashMap::new();
+        let mut order: Vec<String> = Vec::new();
+
+        for i in 0..count {
+            let Ok(ctrl) = session_enum.GetSession(i) else {
+                continue;
+            };
+            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
+            let is_system = ctrl2.IsSystemSoundsSession().is_ok();
+            let pid = if is_system {
+                0
+            } else {
+                ctrl2.GetProcessId().unwrap_or(0)
+            };
+
+            let display_name = if is_system {
+                "System sounds".to_string()
+            } else {
+                process_name_for_pid(pid).unwrap_or_else(|| format!("App #{pid}"))
+            };
+
+            // Skip EQPLUS itself from the mixer strip.
+            if display_name.to_lowercase().contains("eqplus") {
+                continue;
+            }
+
+            let (volume, muted) = match ctrl.cast::<ISimpleAudioVolume>() {
+                Ok(vol) => {
+                    let v = vol.GetMasterVolume().unwrap_or(1.0);
+                    let m = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+                    ((v.clamp(0.0, 1.0) * 100.0).round() as u8, m)
+                }
+                Err(_) => (100, false),
+            };
+
+            let peak_lin = ctrl
+                .cast::<IAudioMeterInformation>()
+                .ok()
+                .and_then(|m| m.GetPeakValue().ok())
+                .unwrap_or(0.0);
+            let peak_db = linear_to_dbfs(peak_lin, -60.0);
+
+            let key = if is_system {
+                "system".to_string()
+            } else {
+                format!("pid:{pid}")
+            };
+
+            if let Some(existing) = by_key.get_mut(&key) {
+                existing.peak_left_db = existing.peak_left_db.max(peak_db);
+                existing.peak_right_db = existing.peak_right_db.max(peak_db);
+            } else {
+                order.push(key.clone());
+                by_key.insert(
+                    key.clone(),
+                    MixerChannelInfo {
+                        id: key,
+                        pid,
+                        icon_hint: icon_hint_for_app(&display_name),
+                        name: display_name,
+                        volume,
+                        muted,
+                        peak_left_db: peak_db,
+                        peak_right_db: peak_db,
+                    },
+                );
+            }
+        }
+
+        order
+            .into_iter()
+            .filter_map(|k| by_key.remove(&k))
+            .collect()
+    }
+}
+
+pub fn set_mixer_channel(
+    device_id: Option<&str>,
+    channel_id: &str,
+    volume: u8,
+    muted: bool,
+) -> Result<(), String> {
+    let _com = ComGuard::init();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let device = resolve_render_device(&enumerator, device_id)
+            .ok_or_else(|| "No active render device".to_string())?;
+        let manager = device
+            .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let session_enum = manager.GetSessionEnumerator().map_err(|e| e.to_string())?;
+        let count = session_enum.GetCount().map_err(|e| e.to_string())?;
+
+        let target_is_system = channel_id == "system";
+        let target_pid: Option<u32> = channel_id
+            .strip_prefix("pid:")
+            .and_then(|s| s.parse::<u32>().ok());
+
+        let vol_f32 = (volume.min(100) as f32) / 100.0;
+
+        for i in 0..count {
+            let Ok(ctrl) = session_enum.GetSession(i) else {
+                continue;
+            };
+            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
+            let is_system = ctrl2.IsSystemSoundsSession().is_ok();
+            let pid = if is_system {
+                0
+            } else {
+                ctrl2.GetProcessId().unwrap_or(0)
+            };
+
+            let matched = (target_is_system && is_system)
+                || (!is_system && target_pid == Some(pid));
+
+            if matched {
+                if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
+                    let _ = vol.SetMasterVolume(vol_f32, std::ptr::null());
+                    let _ = vol.SetMute(muted, std::ptr::null());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+unsafe fn is_ieee_float(fmt: &WAVEFORMATEX) -> bool {
+    if fmt.wFormatTag == WAVE_FORMAT_IEEE_FLOAT {
+        return true;
+    }
+    if fmt.wFormatTag == WAVE_FORMAT_EXTENSIBLE as u16 && fmt.cbSize >= 22 {
+        let ext = &*(fmt as *const WAVEFORMATEX as *const WAVEFORMATEXTENSIBLE);
+        let sub = ext.SubFormat;
+        return sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    }
+    false
+}
+
+/// Converts raw WASAPI packet bytes into interleaved stereo `f32` samples.
+unsafe fn decode_to_stereo_f32(
+    data: *const u8,
+    frames: usize,
+    channels: usize,
+    bits: u16,
+    is_float: bool,
+    silent: bool,
+    out: &mut Vec<f32>,
+) {
+    out.clear();
+    out.resize(frames * 2, 0.0);
+    if silent || data.is_null() || channels == 0 || frames == 0 {
+        return;
+    }
+
+    if is_float && bits == 32 {
+        let slice = std::slice::from_raw_parts(data as *const f32, frames * channels);
+        for f in 0..frames {
+            let l = slice[f * channels];
+            let r = if channels > 1 {
+                slice[f * channels + 1]
+            } else {
+                l
+            };
+            out[f * 2] = l;
+            out[f * 2 + 1] = r;
+        }
+    } else if !is_float && bits == 16 {
+        let slice = std::slice::from_raw_parts(data as *const i16, frames * channels);
+        for f in 0..frames {
+            let l = slice[f * channels] as f32 / 32768.0;
+            let r = if channels > 1 {
+                slice[f * channels + 1] as f32 / 32768.0
+            } else {
+                l
+            };
+            out[f * 2] = l;
+            out[f * 2 + 1] = r;
+        }
+    }
+}
+
+unsafe fn encode_from_stereo_f32(
+    stereo: &[f32],
+    dst: *mut u8,
+    frames: usize,
+    channels: usize,
+    bits: u16,
+    is_float: bool,
+) {
+    if dst.is_null() || channels == 0 || frames == 0 {
+        return;
+    }
+    if is_float && bits == 32 {
+        let out = std::slice::from_raw_parts_mut(dst as *mut f32, frames * channels);
+        out.fill(0.0);
+        for f in 0..frames {
+            let l = stereo[f * 2];
+            let r = stereo[f * 2 + 1];
+            out[f * channels] = l;
+            if channels > 1 {
+                out[f * channels + 1] = r;
+            }
+        }
+    } else if !is_float && bits == 16 {
+        let out = std::slice::from_raw_parts_mut(dst as *mut i16, frames * channels);
+        out.fill(0);
+        for f in 0..frames {
+            let l = (stereo[f * 2].clamp(-1.0, 1.0) * 32767.0) as i16;
+            let r = (stereo[f * 2 + 1].clamp(-1.0, 1.0) * 32767.0) as i16;
+            out[f * channels] = l;
+            if channels > 1 {
+                out[f * channels + 1] = r;
+            }
+        }
+    }
+}
+
+unsafe fn read_mic_peak_db(enumerator: &IMMDeviceEnumerator, mic_id: &str, gain_db: f32) -> f32 {
+    let device = if !mic_id.is_empty() {
+        let wide: Vec<u16> = mic_id.encode_utf16().chain(std::iter::once(0)).collect();
+        enumerator
+            .GetDevice(PCWSTR(wide.as_ptr()))
+            .ok()
+            .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+    } else {
+        enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok()
+    };
+
+    let Some(dev) = device else {
+        return -60.0;
+    };
+    let peak = dev
+        .Activate::<IAudioMeterInformation>(CLSCTX_ALL, None)
+        .ok()
+        .and_then(|m| m.GetPeakValue().ok())
+        .unwrap_or(0.0);
+    let linear = peak * 10.0_f32.powf(gain_db / 20.0);
+    linear_to_dbfs(linear, -60.0)
+}
+
+/// Spawns the low-overhead WASAPI real-time audio telemetry & DSP router thread.
+pub fn spawn_engine_thread(
+    settings: Arc<Mutex<EqSettings>>,
+    selected_device: Arc<Mutex<String>>,
+    mic_settings: Arc<Mutex<MicSettings>>,
+    telemetry: Arc<Mutex<TelemetrySnapshot>>,
+) {
+    std::thread::Builder::new()
+        .name("eqplus-wasapi-engine".into())
+        .spawn(move || {
+            let _com = ComGuard::init();
+            loop {
+                if let Err(_err) =
+                    run_wasapi_session(&settings, &selected_device, &mic_settings, &telemetry)
+                {
+                    if let Ok(mut t) = telemetry.lock() {
+                        t.live_audio_active = false;
+                        t.engine_mode = "Reconnecting audio...".into();
+                    }
+                    std::thread::sleep(Duration::from_millis(800));
+                }
+            }
+        })
+        .ok();
+}
+
+fn run_wasapi_session(
+    settings: &Arc<Mutex<EqSettings>>,
+    selected_device: &Arc<Mutex<String>>,
+    mic_settings: &Arc<Mutex<MicSettings>>,
+    telemetry: &Arc<Mutex<TelemetrySnapshot>>,
+) -> Result<(), String> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+
+        // Always capture loopback from the Windows default output endpoint.
+        let default_device = enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .map_err(|e| e.to_string())?;
+        let default_id = device_id_string(&default_device);
+        let target_id = selected_device
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+
+        let cap_client: IAudioClient = default_device
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let fmt_ptr = cap_client.GetMixFormat().map_err(|e| e.to_string())?;
+        if fmt_ptr.is_null() {
+            return Err("Null WASAPI mix format".into());
+        }
+
+        let fmt = *fmt_ptr;
+        let sample_rate = fmt.nSamplesPerSec;
+        let channels = fmt.nChannels as usize;
+        let bits = fmt.wBitsPerSample;
+        let is_float = is_ieee_float(&fmt);
+
+        // 20ms shared-mode loopback buffer
+        let init_res = cap_client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            200_000,
+            0,
+            fmt_ptr,
+            None,
+        );
+        CoTaskMemFree(Some(fmt_ptr as _));
+        init_res.map_err(|e| e.to_string())?;
+
+        let capture: IAudioCaptureClient = cap_client
+            .GetService()
+            .map_err(|e| e.to_string())?;
+
+        // Optional Tier-2 Cross-Device DSP Router:
+        // If user selected a DIFFERENT output device than Windows default (e.g. Windows -> VB-Cable,
+        // EQPLUS -> Real Headphones), open a render stream to output live Rust-DSP-processed audio!
+        let mut render_stream: Option<(IAudioClient, IAudioRenderClient, u32, usize, u16, bool)> =
+            None;
+        let routing_cross_device = !target_id.is_empty() && target_id != default_id;
+        if routing_cross_device {
+            if let Some(target_dev) = resolve_render_device(&enumerator, Some(&target_id)) {
+                if let Ok(r_client) = target_dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
+                    if let Ok(r_fmt_ptr) = r_client.GetMixFormat() {
+                        if !r_fmt_ptr.is_null() {
+                            let r_fmt = *r_fmt_ptr;
+                            let r_sr = r_fmt.nSamplesPerSec;
+                            let r_ch = r_fmt.nChannels as usize;
+                            let r_bits = r_fmt.wBitsPerSample;
+                            let r_float = is_ieee_float(&r_fmt);
+                            // Only direct-route when sample rates match cleanly.
+                            if r_sr == sample_rate
+                                && r_client
+                                    .Initialize(
+                                        AUDCLNT_SHAREMODE_SHARED,
+                                        0,
+                                        250_000,
+                                        0,
+                                        r_fmt_ptr,
+                                        None,
+                                    )
+                                    .is_ok()
+                            {
+                                if let (Ok(buf_frames), Ok(r_render)) = (
+                                    r_client.GetBufferSize(),
+                                    r_client.GetService::<IAudioRenderClient>(),
+                                ) {
+                                    if r_client.Start().is_ok() {
+                                        render_stream = Some((
+                                            r_client, r_render, buf_frames, r_ch, r_bits, r_float,
+                                        ));
+                                    }
+                                }
+                            }
+                            CoTaskMemFree(Some(r_fmt_ptr as _));
+                        }
+                    }
+                }
+            }
+        }
+
+        cap_client.Start().map_err(|e| e.to_string())?;
+
+        let mut last_settings = settings.lock().map(|s| s.clone()).unwrap_or_default();
+        let mut apo_active = apo_bridge::sync_apo_config(&last_settings);
+        let mut dsp = EqDspProcessor::new(sample_rate as f32, &last_settings);
+        let mut fft = SpectrumAnalyzerDsp::new(sample_rate as f32);
+        let mut stereo_buf: Vec<f32> = Vec::with_capacity(4096);
+
+        let mut smooth_l = -60.0_f32;
+        let mut smooth_r = -60.0_f32;
+        let mut peak_hold_l = -60.0_f32;
+        let mut peak_hold_r = -60.0_f32;
+        let mut peak_hold_l_at = Instant::now();
+        let mut peak_hold_r_at = Instant::now();
+        let mut last_device_check = Instant::now();
+        let mut last_telemetry_push = Instant::now();
+        let mut last_clip_at: Option<Instant> = None;
+
+        let engine_mode = if render_stream.is_some() {
+            "WASAPI DSP Router".to_string()
+        } else if apo_active {
+            "APO Live + WASAPI".to_string()
+        } else {
+            "WASAPI Live Monitor".to_string()
+        };
+
+        loop {
+            let loop_start = Instant::now();
+
+            // Check if settings changed
+            if let Ok(curr) = settings.lock() {
+                if *curr != last_settings {
+                    last_settings = curr.clone();
+                    dsp.update_settings(&last_settings);
+                    apo_active = apo_bridge::sync_apo_config(&last_settings);
+                }
+            }
+
+            // Periodically check if selected device or Windows default changed
+            if last_device_check.elapsed() > Duration::from_secs(1) {
+                last_device_check = Instant::now();
+                let current_target = selected_device
+                    .lock()
+                    .map(|s| s.clone())
+                    .unwrap_or_default();
+                let current_default = enumerator
+                    .GetDefaultAudioEndpoint(eRender, eConsole)
+                    .ok()
+                    .map(|d| device_id_string(&d))
+                    .unwrap_or_default();
+                if current_target != target_id || current_default != default_id {
+                    let _ = cap_client.Stop();
+                    if let Some((rc, ..)) = render_stream {
+                        let _ = rc.Stop();
+                    }
+                    return Ok(());
+                }
+            }
+
+            let mut packet_len = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
+            let mut got_frames = false;
+            let mut frame_peak_l = 0.0_f32;
+            let mut frame_peak_r = 0.0_f32;
+            let mut frame_clipped = false;
+
+            while packet_len > 0 {
+                let mut data_ptr = std::ptr::null_mut();
+                let mut num_frames = 0u32;
+                let mut flags = 0u32;
+                capture
+                    .GetBuffer(&mut data_ptr, &mut num_frames, &mut flags, None, None)
+                    .map_err(|e| e.to_string())?;
+
+                let silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                decode_to_stereo_f32(
+                    data_ptr,
+                    num_frames as usize,
+                    channels,
+                    bits,
+                    is_float,
+                    silent,
+                    &mut stereo_buf,
+                );
+                capture
+                    .ReleaseBuffer(num_frames)
+                    .map_err(|e| e.to_string())?;
+
+                if num_frames > 0 {
+                    got_frames = true;
+                    // If Equalizer APO is already applying EQ on Windows, loopback is already post-EQ!
+                    // Otherwise run our Rust EqDspProcessor so meters, spectrum, and cross-device router are post-EQ.
+                    let (pl, pr, clipped) = if apo_active && render_stream.is_none() {
+                        let mut pl = 0.0_f32;
+                        let mut pr = 0.0_f32;
+                        for fr in stereo_buf.chunks_exact(2) {
+                            pl = pl.max(fr[0].abs());
+                            pr = pr.max(fr[1].abs());
+                        }
+                        (pl, pr, pl > 0.985 || pr > 0.985)
+                    } else {
+                        dsp.process_interleaved_stereo(&mut stereo_buf)
+                    };
+
+                    frame_peak_l = frame_peak_l.max(pl);
+                    frame_peak_r = frame_peak_r.max(pr);
+                    frame_clipped |= clipped;
+
+                    fft.push_interleaved_stereo(&stereo_buf);
+
+                    if let Some((ref r_client, ref r_render, buf_frames, r_ch, r_bits, r_float)) =
+                        render_stream
+                    {
+                        if let Ok(padding) = r_client.GetCurrentPadding() {
+                            let avail = buf_frames.saturating_sub(padding);
+                            let to_write = (num_frames).min(avail);
+                            if to_write > 0 {
+                                if let Ok(dst_ptr) = r_render.GetBuffer(to_write) {
+                                    encode_from_stereo_f32(
+                                        &stereo_buf,
+                                        dst_ptr,
+                                        to_write as usize,
+                                        r_ch,
+                                        r_bits,
+                                        r_float,
+                                    );
+                                    let _ = r_render.ReleaseBuffer(to_write, 0);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                packet_len = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
+            }
+
+            let now = Instant::now();
+            if got_frames {
+                let l_db = linear_to_dbfs(frame_peak_l, -60.0);
+                let r_db = linear_to_dbfs(frame_peak_r, -60.0);
+                smooth_l = if l_db > smooth_l {
+                    l_db
+                } else {
+                    (smooth_l - 1.6).max(l_db)
+                };
+                smooth_r = if r_db > smooth_r {
+                    r_db
+                } else {
+                    (smooth_r - 1.6).max(r_db)
+                };
+                if frame_clipped {
+                    last_clip_at = Some(now);
+                }
+            } else {
+                smooth_l = (smooth_l - 1.8).max(-60.0);
+                smooth_r = (smooth_r - 1.8).max(-60.0);
+            }
+
+            if smooth_l >= peak_hold_l {
+                peak_hold_l = smooth_l;
+                peak_hold_l_at = now;
+            } else if now.duration_since(peak_hold_l_at) > Duration::from_millis(1200) {
+                peak_hold_l = (peak_hold_l - 1.0).max(smooth_l);
+            }
+
+            if smooth_r >= peak_hold_r {
+                peak_hold_r = smooth_r;
+                peak_hold_r_at = now;
+            } else if now.duration_since(peak_hold_r_at) > Duration::from_millis(1200) {
+                peak_hold_r = (peak_hold_r - 1.0).max(smooth_r);
+            }
+
+            let work_us = loop_start.elapsed().as_micros() as f32;
+
+            // Update telemetry ~30 times per second (low overhead)
+            if last_telemetry_push.elapsed() >= Duration::from_millis(33) {
+                last_telemetry_push = now;
+                let spectrum = fft.compute_bands_db();
+                let (mic_id, mic_gain) = mic_settings
+                    .lock()
+                    .map(|m| (m.device_id.clone(), m.input_gain_db))
+                    .unwrap_or_default();
+                let mic_db = read_mic_peak_db(&enumerator, &mic_id, mic_gain);
+
+                let clipping = last_clip_at
+                    .map(|at| now.duration_since(at) < Duration::from_millis(500))
+                    .unwrap_or(false);
+
+                if let Ok(mut t) = telemetry.lock() {
+                    t.left_db = smooth_l;
+                    t.right_db = smooth_r;
+                    t.peak_left_db = peak_hold_l;
+                    t.peak_right_db = peak_hold_r;
+                    t.clipping = clipping;
+                    t.mic_left_db = mic_db;
+                    t.mic_right_db = mic_db;
+                    t.spectrum = spectrum;
+                    t.latency_ms = if render_stream.is_some() { 5.3 } else { 3.2 };
+                    t.cpu_percent = ((work_us / 10_000.0) * 100.0).clamp(0.1, 99.0);
+                    t.engine_mode = engine_mode.clone();
+                    t.apo_active = apo_active;
+                    t.live_audio_active = smooth_l > -58.0 || smooth_r > -58.0;
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

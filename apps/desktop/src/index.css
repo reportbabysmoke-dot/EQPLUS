@@ -1,0 +1,136 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-base: #09090d;
+  --color-panel: #111118;
+  --color-raised: #161620;
+  --color-line: #252536;
+  --color-fg: #ecebf5;
+  --color-muted: #8d8ba3;
+  --color-accent: #a99bff;
+  --color-accent-soft: #b8acff;
+  --color-accent-deep: #5b4bc4;
+  --color-ok: #2ee59d;
+  --color-warn: #f59e0b;
+  --color-hot: #ef4444;
+
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Silkscreen', ui-monospace, monospace;
+
+  --animate-pixel-march: pixel-march 1.2s steps(6) infinite;
+  --animate-pixel-blink: pixel-blink 1.6s steps(2, jump-none) infinite;
+  --animate-node-pulse: node-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes pixel-march {
+  to {
+    background-position:
+      12px 0,
+      -12px 100%,
+      0 -12px,
+      100% 12px;
+  }
+}
+
+@keyframes pixel-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes node-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgb(169 155 255 / 0.35), 0 0 10px rgb(169 155 255 / 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(169 155 255 / 0.12), 0 0 18px rgb(169 155 255 / 0.85);
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-base font-sans text-fg antialiased;
+  user-select: none;
+  background-image: radial-gradient(rgb(169 155 255 / 0.03) 1px, transparent 1px);
+  background-size: 4px 4px;
+  font-feature-settings: 'tnum' 1;
+}
+
+select option {
+  @apply bg-panel text-fg;
+}
+
+@utility font-pixel {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  -webkit-font-smoothing: none;
+}
+
+/* Stepped retro shadow: solid offset that "presses" into the surface. */
+@utility btn-pixel {
+  box-shadow: 3px 3px 0 0 var(--color-accent-deep);
+  transition:
+    transform 120ms steps(2),
+    box-shadow 120ms steps(2),
+    background-color 150ms ease,
+    border-color 150ms ease;
+  &:hover {
+    transform: translate(1px, 1px);
+    box-shadow: 2px 2px 0 0 var(--color-accent-deep);
+  }
+  &:active {
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 0 var(--color-accent-deep);
+  }
+}
+
+/* Marching dashed pixel border used on the brand badge and active nav tab. */
+@utility pixel-border {
+  background-image:
+    linear-gradient(90deg, var(--color-accent) 50%, transparent 50%),
+    linear-gradient(90deg, var(--color-accent) 50%, transparent 50%),
+    linear-gradient(0deg, var(--color-accent) 50%, transparent 50%),
+    linear-gradient(0deg, var(--color-accent) 50%, transparent 50%);
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-size:
+    6px 1px,
+    6px 1px,
+    1px 6px,
+    1px 6px;
+  background-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0;
+}
+
+@utility glow-hover {
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+  &:hover,
+  &:focus-within {
+    border-color: rgb(169 155 255 / 0.3);
+    box-shadow: 0 0 0 1px rgb(169 155 255 / 0.08), 0 0 24px -8px rgb(169 155 255 / 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

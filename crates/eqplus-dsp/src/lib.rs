@@ -1,5 +1,451 @@
-/// Soft-clipper to prevent harsh digital clipping when boosting above 0 dBFS.
+use eqplus_core::{EqSettings, BAND_FREQS, SPECTRUM_BANDS};
+use rustfft::{num_complex::Complex, Fft, FftPlanner};
+use std::f32::consts::{PI, SQRT_2};
+use std::sync::Arc;
+
+/// Normalized RBJ biquad coefficients (a0 already normalized to 1.0).
+#[derive(Debug, Clone, Copy)]
+pub struct BiquadCoeffs {
+    pub b0: f32,
+    pub b1: f32,
+    pub b2: f32,
+    pub a1: f32,
+    pub a2: f32,
+}
+
+impl BiquadCoeffs {
+    pub const IDENTITY: Self = Self {
+        b0: 1.0,
+        b1: 0.0,
+        b2: 0.0,
+        a1: 0.0,
+        a2: 0.0,
+    };
+
+    pub fn peaking(sample_rate: f32, freq: f32, gain_db: f32, q: f32) -> Self {
+        if gain_db.abs() < 0.01 || freq <= 1.0 || freq >= sample_rate * 0.49 {
+            return Self::IDENTITY;
+        }
+        let a = 10.0_f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * PI * freq / sample_rate;
+        let alpha = w0.sin() / (2.0 * q);
+        let cos_w0 = w0.cos();
+
+        let b0 = 1.0 + alpha * a;
+        let b1 = -2.0 * cos_w0;
+        let b2 = 1.0 - alpha * a;
+        let a0 = 1.0 + alpha / a;
+        let a1 = -2.0 * cos_w0;
+        let a2 = 1.0 - alpha / a;
+
+        Self {
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
+        }
+    }
+
+    pub fn low_shelf(sample_rate: f32, freq: f32, gain_db: f32) -> Self {
+        if gain_db.abs() < 0.01 || freq <= 1.0 || freq >= sample_rate * 0.49 {
+            return Self::IDENTITY;
+        }
+        let a = 10.0_f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * PI * freq / sample_rate;
+        let cos_w0 = w0.cos();
+        let alpha = (w0.sin() / 2.0) * SQRT_2;
+        let k = 2.0 * a.sqrt() * alpha;
+
+        let b0 = a * ((a + 1.0) - (a - 1.0) * cos_w0 + k);
+        let b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cos_w0);
+        let b2 = a * ((a + 1.0) - (a - 1.0) * cos_w0 - k);
+        let a0 = (a + 1.0) + (a - 1.0) * cos_w0 + k;
+        let a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cos_w0);
+        let a2 = (a + 1.0) + (a - 1.0) * cos_w0 - k;
+
+        Self {
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
+        }
+    }
+
+    pub fn high_shelf(sample_rate: f32, freq: f32, gain_db: f32) -> Self {
+        if gain_db.abs() < 0.01 || freq <= 1.0 || freq >= sample_rate * 0.49 {
+            return Self::IDENTITY;
+        }
+        let a = 10.0_f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * PI * freq / sample_rate;
+        let cos_w0 = w0.cos();
+        let alpha = (w0.sin() / 2.0) * SQRT_2;
+        let k = 2.0 * a.sqrt() * alpha;
+
+        let b0 = a * ((a + 1.0) + (a - 1.0) * cos_w0 + k);
+        let b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0);
+        let b2 = a * ((a + 1.0) + (a - 1.0) * cos_w0 - k);
+        let a0 = (a + 1.0) - (a - 1.0) * cos_w0 + k;
+        let a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cos_w0);
+        let a2 = (a + 1.0) - (a - 1.0) * cos_w0 - k;
+
+        Self {
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
+        }
+    }
+
+    /// Frequency response magnitude in dB at `freq` Hz.
+    pub fn magnitude_db(&self, sample_rate: f32, freq: f32) -> f32 {
+        let w = 2.0 * PI * freq / sample_rate;
+        let cos1 = w.cos();
+        let cos2 = (2.0 * w).cos();
+        let sin1 = w.sin();
+        let sin2 = (2.0 * w).sin();
+
+        let nr = self.b0 + self.b1 * cos1 + self.b2 * cos2;
+        let ni = -(self.b1 * sin1 + self.b2 * sin2);
+        let dr = 1.0 + self.a1 * cos1 + self.a2 * cos2;
+        let di = -(self.a1 * sin1 + self.a2 * sin2);
+
+        10.0 * ((nr * nr + ni * ni) / (dr * dr + di * di).max(1e-20)).log10()
+    }
+}
+
+/// Direct Form II Transposed stereo biquad filter (numerically stable at low frequencies).
+#[derive(Debug, Clone, Copy)]
+struct StereoBiquad {
+    coeffs: BiquadCoeffs,
+    z1_l: f32,
+    z2_l: f32,
+    z1_r: f32,
+    z2_r: f32,
+}
+
+impl StereoBiquad {
+    fn new(coeffs: BiquadCoeffs) -> Self {
+        Self {
+            coeffs,
+            z1_l: 0.0,
+            z2_l: 0.0,
+            z1_r: 0.0,
+            z2_r: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process_stereo(&mut self, left: f32, right: f32) -> (f32, f32) {
+        let c = self.coeffs;
+        let out_l = c.b0 * left + self.z1_l;
+        self.z1_l = c.b1 * left - c.a1 * out_l + self.z2_l;
+        self.z2_l = c.b2 * left - c.a2 * out_l;
+
+        let out_r = c.b0 * right + self.z1_r;
+        self.z1_r = c.b1 * right - c.a1 * out_r + self.z2_r;
+        self.z2_r = c.b2 * right - c.a2 * out_r;
+
+        // Flush denormals to avoid CPU spikes on silent streams.
+        if self.z1_l.abs() < 1e-25 {
+            self.z1_l = 0.0;
+        }
+        if self.z2_l.abs() < 1e-25 {
+            self.z2_l = 0.0;
+        }
+        if self.z1_r.abs() < 1e-25 {
+            self.z1_r = 0.0;
+        }
+        if self.z2_r.abs() < 1e-25 {
+            self.z2_r = 0.0;
+        }
+
+        (out_l, out_r)
+    }
+}
+
+/// Smooth soft-knee safety limiter that keeps boosted signals (>100% loudness) below 0 dBFS.
 #[inline]
-pub fn soft_clip(sample: f32) -> f32 {
-    sample.tanh()
+pub fn soft_limit(sample: f32) -> f32 {
+    const KNEE: f32 = 0.78;
+    const CEILING: f32 = 0.985;
+    let abs = sample.abs();
+    if abs <= KNEE {
+        sample
+    } else {
+        let excess = abs - KNEE;
+        let headroom = CEILING - KNEE;
+        let shaped = KNEE + headroom * (excess / headroom).tanh();
+        shaped.copysign(sample)
+    }
+}
+
+/// Convert linear amplitude to dBFS with `-60.0` floor.
+#[inline]
+pub fn linear_to_dbfs(linear: f32, floor_db: f32) -> f32 {
+    if linear <= 1e-6 {
+        floor_db
+    } else {
+        (20.0 * linear.log10()).clamp(floor_db, 0.0)
+    }
+}
+
+/// Complete real-time zero-allocation EQPLUS stereo DSP processor.
+/// Matches the exact 10-band + Bass/Clarity/Treble filter chain rendered in the UI.
+pub struct EqDspProcessor {
+    sample_rate: f32,
+    enabled: bool,
+    limiter_enabled: bool,
+    output_gain_linear: f32,
+    /// 10 graphic bands + 3 quick controls (bass, clarity, treble).
+    stages: [StereoBiquad; 13],
+}
+
+impl EqDspProcessor {
+    pub fn new(sample_rate: f32, settings: &EqSettings) -> Self {
+        let mut proc = Self {
+            sample_rate: sample_rate.max(8000.0),
+            enabled: settings.enabled,
+            limiter_enabled: settings.limiter_enabled,
+            output_gain_linear: 1.0,
+            stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 13],
+        };
+        proc.update_settings(settings);
+        proc
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f32, settings: &EqSettings) {
+        self.sample_rate = sample_rate.max(8000.0);
+        self.update_settings(settings);
+    }
+
+    /// Updates filter coefficients in place without clearing delay lines (click-free).
+    pub fn update_settings(&mut self, settings: &EqSettings) {
+        let s = settings.clamped();
+        self.enabled = s.enabled;
+        self.limiter_enabled = s.limiter_enabled;
+        self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
+
+        for (i, &freq) in BAND_FREQS.iter().enumerate() {
+            self.stages[i].coeffs = BiquadCoeffs::peaking(self.sample_rate, freq, s.bands[i], 1.41);
+        }
+        self.stages[10].coeffs = BiquadCoeffs::low_shelf(self.sample_rate, 110.0, s.bass);
+        self.stages[11].coeffs = BiquadCoeffs::peaking(self.sample_rate, 3200.0, s.clarity, 0.9);
+        self.stages[12].coeffs = BiquadCoeffs::high_shelf(self.sample_rate, 8000.0, s.treble);
+    }
+
+    pub fn response_db(&self, freq: f32) -> f32 {
+        if !self.enabled {
+            return 0.0;
+        }
+        self.stages
+            .iter()
+            .map(|st| st.coeffs.magnitude_db(self.sample_rate, freq))
+            .sum()
+    }
+
+    #[inline]
+    pub fn process_frame(&mut self, mut left: f32, mut right: f32) -> (f32, f32, bool) {
+        if self.enabled {
+            for stage in &mut self.stages {
+                (left, right) = stage.process_stereo(left, right);
+            }
+            left *= self.output_gain_linear;
+            right *= self.output_gain_linear;
+        }
+
+        let clipped = left.abs() > 0.985 || right.abs() > 0.985;
+
+        if self.limiter_enabled {
+            left = soft_limit(left);
+            right = soft_limit(right);
+        } else {
+            left = left.clamp(-1.0, 1.0);
+            right = right.clamp(-1.0, 1.0);
+        }
+
+        (left, right, clipped)
+    }
+
+    /// Processes an interleaved stereo `f32` buffer in place.
+    /// Returns `(peak_left_linear, peak_right_linear, clipped)`.
+    pub fn process_interleaved_stereo(&mut self, samples: &mut [f32]) -> (f32, f32, bool) {
+        let mut peak_l = 0.0_f32;
+        let mut peak_r = 0.0_f32;
+        let mut any_clip = false;
+
+        for frame in samples.chunks_exact_mut(2) {
+            let (l, r, clipped) = self.process_frame(frame[0], frame[1]);
+            frame[0] = l;
+            frame[1] = r;
+            peak_l = peak_l.max(l.abs());
+            peak_r = peak_r.max(r.abs());
+            any_clip |= clipped;
+        }
+
+        (peak_l, peak_r, any_clip)
+    }
+}
+
+/// Real-time 48-band logarithmic FFT spectrum analyzer (30 Hz to 18 kHz).
+pub struct SpectrumAnalyzerDsp {
+    fft_size: usize,
+    fft: Arc<dyn Fft<f32>>,
+    window: Vec<f32>,
+    ring: Vec<f32>,
+    ring_pos: usize,
+    scratch: Vec<Complex<f32>>,
+    band_edges: Vec<(usize, usize)>,
+}
+
+impl SpectrumAnalyzerDsp {
+    pub fn new(sample_rate: f32) -> Self {
+        let fft_size = 2048;
+        let mut planner = FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(fft_size);
+
+        let window = (0..fft_size)
+            .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / (fft_size - 1) as f32).cos()))
+            .collect();
+
+        let bin_hz = sample_rate / fft_size as f32;
+        let max_bin = fft_size / 2 - 1;
+        let mut band_edges = Vec::with_capacity(SPECTRUM_BANDS);
+        for i in 0..SPECTRUM_BANDS {
+            let f0 = 30.0 * (18000.0_f32 / 30.0).powf(i as f32 / SPECTRUM_BANDS as f32);
+            let f1 = 30.0 * (18000.0_f32 / 30.0).powf((i + 1) as f32 / SPECTRUM_BANDS as f32);
+            let b0 = ((f0 / bin_hz).floor() as usize).clamp(1, max_bin);
+            let b1 = ((f1 / bin_hz).ceil() as usize).clamp(b0 + 1, max_bin + 1);
+            band_edges.push((b0, b1));
+        }
+
+        Self {
+            fft_size,
+            fft,
+            window,
+            ring: vec![0.0; fft_size],
+            ring_pos: 0,
+            scratch: vec![Complex::new(0.0, 0.0); fft_size],
+            band_edges,
+        }
+    }
+
+    pub fn push_mono(&mut self, sample: f32) {
+        self.ring[self.ring_pos] = sample;
+        self.ring_pos = (self.ring_pos + 1) % self.fft_size;
+    }
+
+    pub fn push_interleaved_stereo(&mut self, samples: &[f32]) {
+        for frame in samples.chunks_exact(2) {
+            self.push_mono(0.5 * (frame[0] + frame[1]));
+        }
+    }
+
+    /// Computes 48 logarithmic bands in dBFS (`-72.0..=0.0`).
+    pub fn compute_bands_db(&mut self) -> Vec<f32> {
+        for i in 0..self.fft_size {
+            let idx = (self.ring_pos + i) % self.fft_size;
+            self.scratch[i] = Complex::new(self.ring[idx] * self.window[i], 0.0);
+        }
+        self.fft.process(&mut self.scratch);
+
+        // Compensate for Hann window coherent gain (0.5) and FFT length.
+        let norm = 2.0 / (self.fft_size as f32 * 0.5);
+        let mut out = Vec::with_capacity(SPECTRUM_BANDS);
+
+        for &(b0, b1) in &self.band_edges {
+            let mut sum_sq = 0.0_f32;
+            let count = (b1 - b0).max(1) as f32;
+            for bin in b0..b1 {
+                let mag = self.scratch[bin].norm() * norm;
+                sum_sq += mag * mag;
+            }
+            let rms = (sum_sq / count).sqrt();
+            out.push(linear_to_dbfs(rms, -72.0));
+        }
+
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bypass_passes_audio_unchanged() {
+        let mut settings = EqSettings::default();
+        settings.enabled = false;
+        settings.limiter_enabled = false;
+        settings.output_gain_db = 12.0;
+
+        let mut dsp = EqDspProcessor::new(48000.0, &settings);
+        let mut buf = [0.25_f32, -0.5, 0.1, -0.2];
+        let orig = buf;
+        dsp.process_interleaved_stereo(&mut buf);
+        assert_eq!(buf, orig);
+    }
+
+    #[test]
+    fn bass_boost_amplifies_low_frequencies_more_than_highs() {
+        let mut settings = EqSettings {
+            enabled: true,
+            bands: [0.0; 10],
+            bass: 9.0,
+            clarity: 0.0,
+            treble: 0.0,
+            output_gain_db: 0.0,
+            limiter_enabled: true,
+        };
+        settings.bands[1] = 6.0; // 62 Hz
+        let dsp = EqDspProcessor::new(48000.0, &settings);
+        let low_db = dsp.response_db(62.0);
+        let high_db = dsp.response_db(8000.0);
+        assert!(low_db > 10.0, "expected strong bass boost, got {low_db} dB");
+        assert!(high_db.abs() < 0.5, "expected flat highs, got {high_db} dB");
+    }
+
+    #[test]
+    fn preamp_over_100_percent_is_protected_by_soft_limiter() {
+        let settings = EqSettings {
+            enabled: true,
+            bands: [0.0; 10],
+            bass: 0.0,
+            clarity: 0.0,
+            treble: 0.0,
+            output_gain_db: 18.0, // ~8x linear boost
+            limiter_enabled: true,
+        };
+        let mut dsp = EqDspProcessor::new(48000.0, &settings);
+        let mut buf = [0.5_f32, -0.5, 0.8, -0.8];
+        let (peak_l, peak_r, clipped) = dsp.process_interleaved_stereo(&mut buf);
+        assert!(clipped, "expected limiter engagement / clip flag on hot signal");
+        assert!(peak_l <= 0.99 && peak_r <= 0.99, "soft limiter must keep output <= 0.99");
+        assert!(peak_l > 0.90, "loudness should be strongly boosted");
+    }
+
+    #[test]
+    fn fft_detects_1khz_sine_peak() {
+        let sr = 48000.0_f32;
+        let mut analyzer = SpectrumAnalyzerDsp::new(sr);
+        for i in 0..4096 {
+            let s = (2.0 * PI * 1000.0 * i as f32 / sr).sin() * 0.5;
+            analyzer.push_mono(s);
+        }
+        let bands = analyzer.compute_bands_db();
+        assert_eq!(bands.len(), SPECTRUM_BANDS);
+        let (peak_idx, &peak_db) = bands
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap();
+        // 1 kHz sits around index 26..28 in 48 log bands from 30 Hz..18 kHz
+        assert!(
+            (24..=30).contains(&peak_idx),
+            "expected 1 kHz peak around band 26, got band {peak_idx} ({peak_db} dB)"
+        );
+        assert!(peak_db > -20.0, "expected strong 1 kHz tone, got {peak_db} dB");
+    }
 }
