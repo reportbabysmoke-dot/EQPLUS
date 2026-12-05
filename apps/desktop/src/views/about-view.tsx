@@ -50,23 +50,16 @@ export function AboutView() {
     <div className="flex flex-col gap-4 p-5">
       <PageHeader title="О программе" description="Система › О программе" />
 
-      <div className="flex items-center gap-4 rounded-lg border border-line bg-panel px-5 py-4">
-        <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-accent/40 bg-base shadow-[0_0_24px_-6px_rgba(169,155,255,0.65)]">
-          <AudioWaveform className="size-8 text-accent" aria-hidden="true" />
+      <div className="flex items-center gap-3.5 py-1">
+        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-accent/10 shadow-[0_0_24px_-4px_rgba(169,155,255,0.75)]">
+          <AudioWaveform
+            className="size-7 text-accent drop-shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+            aria-hidden="true"
+          />
         </div>
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-2.5">
-            <span className="text-2xl font-bold tracking-wide text-fg">
-              EQ<span className="text-accent">PLUS</span>
-            </span>
-            <span className="rounded border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-xs text-accent-soft">
-              v{info.version}
-            </span>
-          </div>
-          <span className="font-light text-[13px] text-fg/65">
-            Системный аудиоэквалайзер, усилитель громкости и басов для Windows
-          </span>
-        </div>
+        <span className="text-2xl font-bold tracking-wide text-fg">
+          EQ<span className="text-accent">PLUS</span>
+        </span>
       </div>
 
       <Panel title="Версия" bodyClassName="flex flex-col gap-2.5 px-5 py-4 text-sm">
