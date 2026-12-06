@@ -449,13 +449,87 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           {selected && <Check className="size-4 text-accent" aria-hidden="true" />}
                         </div>
                         <div
-                          className="flex h-10 items-center gap-1.5 rounded-md border p-1.5"
+                          aria-hidden="true"
+                          className="flex h-24 w-full overflow-hidden rounded-md border"
                           style={{ backgroundColor: theme.vars.base, borderColor: theme.vars.line }}
                         >
-                          <div className="h-full w-1/4 rounded-sm" style={{ backgroundColor: theme.vars.panel }} />
-                          <div className="flex h-full flex-1 items-center gap-1.5 rounded-sm px-2" style={{ backgroundColor: theme.vars.raised }}>
-                            <span className="h-2 w-8 rounded-full" style={{ backgroundColor: theme.vars.fg, opacity: 0.7 }} />
-                            <span className="ml-auto size-2.5 rounded-full bg-accent" />
+                          {/* Мини-сайдбар */}
+                          <div
+                            className="flex w-[26%] shrink-0 flex-col justify-between border-r p-1.5"
+                            style={{ backgroundColor: theme.vars.panel, borderColor: theme.vars.line }}
+                          >
+                            <div className="flex flex-col gap-1">
+                              <div className="mb-0.5 flex items-center gap-1 px-0.5">
+                                <span className="size-1.5 rounded-full bg-accent" />
+                                <span className="h-1.5 w-7 rounded-full" style={{ backgroundColor: theme.vars.fg, opacity: 0.75 }} />
+                              </div>
+                              <div
+                                className="flex items-center gap-1 rounded-[3px] px-1 py-0.5"
+                                style={{ backgroundColor: theme.vars.raised }}
+                              >
+                                <span className="h-2 w-0.5 rounded-full bg-accent" />
+                                <span className="h-1 flex-1 rounded-full" style={{ backgroundColor: theme.vars.fg, opacity: 0.85 }} />
+                              </div>
+                              <div className="flex items-center gap-1 px-1 py-0.5">
+                                <span className="h-1 w-4/5 rounded-full" style={{ backgroundColor: theme.vars.muted, opacity: 0.55 }} />
+                              </div>
+                              <div className="flex items-center gap-1 px-1 py-0.5">
+                                <span className="h-1 w-3/5 rounded-full" style={{ backgroundColor: theme.vars.muted, opacity: 0.4 }} />
+                              </div>
+                            </div>
+                            <div
+                              className="flex items-center justify-between rounded-[3px] border px-1 py-0.5"
+                              style={{ backgroundColor: theme.vars.base, borderColor: theme.vars.line }}
+                            >
+                              <span className="size-1 rounded-full bg-accent" />
+                              <span className="h-1 w-5 rounded-full" style={{ backgroundColor: theme.vars.muted, opacity: 0.5 }} />
+                            </div>
+                          </div>
+
+                          {/* Мини-область эквалайзера */}
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-1.5">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: theme.vars.fg, opacity: 0.7 }} />
+                              <div className="flex items-center gap-1">
+                                <span className="h-2.5 w-5 rounded-[2px]" style={{ backgroundColor: theme.vars.raised }} />
+                                <span className="h-2.5 w-6 rounded-[2px] bg-accent" />
+                              </div>
+                            </div>
+
+                            {/* Мини-график АЧХ */}
+                            <div
+                              className="flex h-7 items-center rounded-[3px] border px-1.5"
+                              style={{ backgroundColor: theme.vars.panel, borderColor: theme.vars.line }}
+                            >
+                              <svg viewBox="0 0 120 20" className="h-full w-full overflow-visible">
+                                <path
+                                  d="M0 12 C18 12, 24 4, 42 5 C60 6, 72 15, 90 14 C104 13, 110 7, 120 8"
+                                  fill="none"
+                                  stroke="var(--color-accent)"
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                            </div>
+
+                            {/* Мини-ползунки EQ */}
+                            <div
+                              className="flex flex-1 items-center justify-between gap-1 rounded-[3px] border px-2 py-1"
+                              style={{ backgroundColor: theme.vars.panel, borderColor: theme.vars.line }}
+                            >
+                              {[35, 65, 50, 25, 60, 40].map((pos, idx) => (
+                                <div key={idx} className="relative flex h-full w-1.5 items-center justify-center">
+                                  <div
+                                    className="h-full w-0.5 rounded-full"
+                                    style={{ backgroundColor: theme.vars.raised }}
+                                  />
+                                  <span
+                                    className="absolute h-1 w-2 rounded-[1px] bg-accent"
+                                    style={{ top: `${pos}%` }}
+                                  />
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         </div>
                         <span className="text-xs font-normal leading-snug text-fg/65">{theme.description}</span>
