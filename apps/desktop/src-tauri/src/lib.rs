@@ -456,6 +456,7 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     .decorations(false)
     .resizable(true)
     .skip_taskbar(true)
+    .visible(false)
     .center();
 
     if let Some(main_win) = app.get_webview_window("main") {
@@ -886,6 +887,13 @@ pub fn run() {
                 }
                 return;
             }
+            if window.label() == "settings" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
@@ -901,7 +909,7 @@ pub fn run() {
                     let _ = window.hide();
                 } else {
                     if let Some(settings_win) = window.app_handle().get_webview_window("settings") {
-                        let _ = settings_win.close();
+                        let _ = settings_win.destroy();
                     }
                     if let Some(mixer_win) = window.app_handle().get_webview_window("tray-mixer") {
                         let _ = mixer_win.destroy();

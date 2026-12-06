@@ -144,13 +144,23 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
     })
   }, [])
 
+  // Показываем отдельное окно настроек только после первого рендера React, чтобы не было мигания пустого фона
+  useEffect(() => {
+    if (!standalone || !isTauriRuntime()) return
+    const win = getCurrentWindow()
+    const raf = window.requestAnimationFrame(() => {
+      void win.show().then(() => win.setFocus()).catch(() => {})
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [standalone])
+
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
       if (standalone && isTauriRuntime()) {
-        void getCurrentWindow().close()
+        void getCurrentWindow().hide()
       } else {
         onClose()
       }
@@ -202,7 +212,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
   const handleClose = () => {
     if (standalone && isTauriRuntime()) {
-      void getCurrentWindow().close()
+      void getCurrentWindow().hide()
     } else {
       onClose()
     }
@@ -700,7 +710,29 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStreamer({
+                        autoDetectObs: DEFAULT_STREAMER_SETTINGS.autoDetectObs,
+                        muteNotifications: DEFAULT_STREAMER_SETTINGS.muteNotifications,
+                        muteDiscord: DEFAULT_STREAMER_SETTINGS.muteDiscord,
+                        muteBrowsers: DEFAULT_STREAMER_SETTINGS.muteBrowsers,
+                        maskPaths: DEFAULT_STREAMER_SETTINGS.maskPaths,
+                        hideAppNames: DEFAULT_STREAMER_SETTINGS.hideAppNames,
+                        hideDeviceNames: DEFAULT_STREAMER_SETTINGS.hideDeviceNames,
+                        autoEarProtection: DEFAULT_STREAMER_SETTINGS.autoEarProtection,
+                        autoMicNoiseGate: DEFAULT_STREAMER_SETTINGS.autoMicNoiseGate,
+                        showStatusBanner: DEFAULT_STREAMER_SETTINGS.showStatusBanner,
+                      })
+                    }
+                    title="Вернуть рекомендуемые стандартные настройки Режима стримера"
+                    className="inline-flex items-center gap-1.5 rounded border border-accent/40 bg-raised px-2.5 py-1.5 text-xs text-accent-soft transition-colors hover:border-accent hover:text-fg"
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    По умолчанию
+                  </button>
                   <button
                     type="button"
                     onClick={() =>

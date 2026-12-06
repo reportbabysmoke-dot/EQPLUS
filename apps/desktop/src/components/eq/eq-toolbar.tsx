@@ -33,15 +33,15 @@ export function EqToolbar({ eq }: EqToolbarProps) {
   }
 
   return (
-    <header className="flex items-end justify-between gap-4">
-      <div className="flex flex-col gap-1">
+    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight text-fg">Эквалайзер</h1>
         <p className="text-sm text-muted">
           {eq.telemetry.engineMode} · {eq.device.format} · {eq.enabled ? 'Обработка' : 'Обход'}
         </p>
       </div>
 
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <SelectField
           label="Устройство вывода"
           value={eq.device.id}
