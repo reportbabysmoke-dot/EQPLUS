@@ -1037,7 +1037,32 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   {SYSTEM_TOGGLES.map((t) => (
                     <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3">
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10pt] font-semibold leading-tight text-fg">{t.label}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10pt] font-semibold leading-tight text-fg">{t.label}</span>
+                          {t.key === 'tray' && (
+                            <span className="group relative inline-flex align-middle">
+                              <button
+                                type="button"
+                                aria-label="Подробнее о сворачивании в трей"
+                                className="inline-flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[11px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
+                              >
+                                <span aria-hidden="true">?</span>
+                              </button>
+                              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-left text-xs font-normal leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                                <p className="mb-1 font-medium text-accent-soft">Совет: не стоит отключать</p>
+                                <p className="text-muted">
+                                  Если отключить эту опцию, крестик «×» полностью закроет программу: пропадёт{' '}
+                                  <span className="text-fg/90">мини-микшер в трее</span>, остановятся{' '}
+                                  <span className="text-fg/90">обработка микрофона</span>,{' '}
+                                  <span className="text-fg/90">авто-детект OBS</span> и горячие клавиши.
+                                </p>
+                                <p className="mt-1.5 text-muted">
+                                  Басы и эквалайзер через системный APO продолжат работать на последних настройках, но в свёрнутом виде программа почти не грузит ПК.
+                                </p>
+                              </div>
+                            </span>
+                          )}
+                        </div>
                         <span className="text-xs font-normal leading-tight text-fg/65">{t.detail}</span>
                       </div>
                       <Switch
