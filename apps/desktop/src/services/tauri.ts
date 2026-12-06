@@ -233,6 +233,11 @@ export async function showMainWindow(): Promise<void> {
   await invoke('show_main_window')
 }
 
+export async function quitApp(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('quit_app')
+}
+
 export type MasterVolumeInfo = {
   volume: number
   muted: boolean

@@ -9,7 +9,6 @@ use eqplus_core::{
 };
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -466,6 +465,11 @@ fn show_main_window(app: tauri::AppHandle) {
     }
 }
 
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) {
     let monitor = win
         .primary_monitor()
@@ -711,46 +715,13 @@ pub fn run() {
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
-            let mixer_i = MenuItem::with_id(app, "mixer", "Мини-микшер", true, None::<&str>)?;
-            let show_i = MenuItem::with_id(app, "show", "Открыть EQPlus", true, None::<&str>)?;
-            let toggle_i = MenuItem::with_id(app, "toggle_eq", "Вкл / Выкл EQ", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&mixer_i, &show_i, &toggle_i, &quit_i])?;
-
             let mut tray_builder = TrayIconBuilder::new()
-                .menu(&menu)
                 .show_menu_on_left_click(false)
-                .tooltip("EQPlus — ЛКМ: мини-микшер, ПКМ: меню")
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "mixer" => {
-                        toggle_tray_mixer_window(app, None, true);
-                    }
-                    "show" => {
-                        if let Some(mixer) = app.get_webview_window("tray-mixer") {
-                            let _ = mixer.hide();
-                        }
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
-                        }
-                    }
-                    "toggle_eq" => {
-                        let st = app.state::<AppState>();
-                        if let Ok(mut guard) = st.persisted.lock() {
-                            guard.eq.enabled = !guard.eq.enabled;
-                            st.engine.update_eq(guard.eq.clone());
-                            let _ = save_persisted_state(&guard);
-                        };
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
+                .show_menu_on_right_click(false)
+                .tooltip("EQPlus — Клик: мини-микшер, 2×клик: главное окно")
                 .on_tray_icon_event(|tray, event| match event {
                     TrayIconEvent::Click {
-                        button: MouseButton::Left,
+                        button: MouseButton::Left | MouseButton::Right,
                         button_state: MouseButtonState::Up,
                         position,
                         ..
@@ -792,6 +763,7 @@ pub fn run() {
             }
             let tray = tray_builder.build(app)?;
             let _ = tray.set_show_menu_on_left_click(false);
+            let _ = tray.set_show_menu_on_right_click(false);
 
             // Предзагружаем скрытое окно мини-микшера в фоне через 500мс — открывается мгновенно с первого клика
             let prewarm_handle = app.handle().clone();
@@ -889,6 +861,7 @@ pub fn run() {
             clear_app_cache,
             open_settings_window,
             show_main_window,
+            quit_app,
             open_path,
         ])
         .run(tauri::generate_context!())

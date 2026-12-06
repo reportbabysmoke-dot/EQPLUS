@@ -5,6 +5,7 @@ import {
   AudioWaveform,
   Gamepad2,
   Globe,
+  LogOut,
   Maximize2,
   MessageCircle,
   Monitor,
@@ -27,6 +28,7 @@ import {
   pushMasterVolume,
   pushMixerChannel,
   pushOutputDevice,
+  quitApp,
   showMainWindow,
   type BackendEqSettings,
   type BackendMixerChannel,
@@ -205,11 +207,21 @@ export function TrayMixerView() {
           </button>
           <button
             type="button"
+            onClick={() => void quitApp()}
+            title="Полностью закрыть EQPlus"
+            aria-label="Полностью закрыть EQPlus"
+            className="flex size-7 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/60 hover:text-hot"
+          >
+            <LogOut className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={() => {
               if (isTauriRuntime()) void getCurrentWindow().hide()
             }}
+            title="Свернуть мини-микшер"
             aria-label="Скрыть мини-микшер"
-            className="flex size-7 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/50 hover:text-fg"
+            className="flex size-7 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-accent/50 hover:text-fg"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>
