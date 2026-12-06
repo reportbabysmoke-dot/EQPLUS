@@ -332,7 +332,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                       <span className="text-[10pt] font-normal leading-tight text-fg/65">
-                        Частота и разрядность задаются в настройках звука Windows
+                        Частота и разрядность задаются в параметрах Windows или ПО звуковой карты
                       </span>
                       <button
                         type="button"
