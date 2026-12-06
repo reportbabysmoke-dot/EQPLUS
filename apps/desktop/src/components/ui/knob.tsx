@@ -134,7 +134,7 @@ export function Knob({
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-grab active:cursor-grabbing',
         )}
       >
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="overflow-visible" aria-hidden="true">
           <path
             d={arc(c, trackR, -SWEEP, SWEEP)}
             className="stroke-line"

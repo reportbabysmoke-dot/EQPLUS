@@ -98,7 +98,7 @@ export const ACCENT_COLORS: {
   soft: string
   deep: string
 }[] = [
-  { id: 'violet', name: 'Лаванда', accent: '#a99bff', soft: '#b8acff', deep: '#5b4bc4' },
+  { id: 'violet', name: 'Лаванда (сток)', accent: '#a99bff', soft: '#b8acff', deep: '#5b4bc4' },
   { id: 'mint', name: 'Мята', accent: '#2ee59d', soft: '#6ff2be', deep: '#148056' },
   { id: 'cyan', name: 'Кибер-синий', accent: '#38bdf8', soft: '#7dd3fc', deep: '#0369a1' },
   { id: 'amber', name: 'Янтарь', accent: '#f59e0b', soft: '#fbbf24', deep: '#92400e' },
