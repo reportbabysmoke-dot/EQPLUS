@@ -86,6 +86,7 @@ fn get_initial_state(app: State<'_, AppState>) -> InitialPayload {
 
 #[tauri::command]
 fn set_eq_settings(
+    app_handle: tauri::AppHandle,
     app: State<'_, AppState>,
     settings: EqSettings,
     preset_id: String,
@@ -101,16 +102,18 @@ fn set_eq_settings(
         }
         let _ = save_persisted_state(&guard);
     }
+    let _ = app_handle.emit("eq-settings-updated", &applied);
     applied
 }
 
 #[tauri::command]
-fn set_output_device(app: State<'_, AppState>, device_id: String) {
+fn set_output_device(app_handle: tauri::AppHandle, app: State<'_, AppState>, device_id: String) {
     app.engine.set_output_device(device_id.clone());
     if let Ok(mut guard) = app.persisted.lock() {
-        guard.selected_device_id = device_id;
+        guard.selected_device_id = device_id.clone();
         let _ = save_persisted_state(&guard);
     }
+    let _ = app_handle.emit("output-device-updated", &device_id);
 }
 
 #[tauri::command]

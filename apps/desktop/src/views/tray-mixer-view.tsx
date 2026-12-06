@@ -171,7 +171,10 @@ export function TrayMixerView() {
   // Следим за видимостью окна: когда скрыто — полностью останавливаем опрос (0% ЦП)
   useEffect(() => {
     if (!isTauriRuntime()) return
-    let unlisten: (() => void) | undefined
+    let unlistenVis: (() => void) | undefined
+    let unlistenDev: (() => void) | undefined
+    let unlistenEq: (() => void) | undefined
+
     void listen<boolean>('tray-mixer-visibility', (ev) => {
       const nextVisible = Boolean(ev.payload)
       setVisible(nextVisible)
@@ -183,10 +186,30 @@ export function TrayMixerView() {
         setMasterPeak(0)
       }
     }).then((fn) => {
-      unlisten = fn
+      unlistenVis = fn
     })
+
+    void listen<string>('output-device-updated', (ev) => {
+      if (ev.payload) {
+        setDeviceId(ev.payload)
+        void refreshDevicesAndMaster()
+      }
+    }).then((fn) => {
+      unlistenDev = fn
+    })
+
+    void listen<BackendEqSettings>('eq-settings-updated', (ev) => {
+      if (ev.payload) {
+        setEqState(ev.payload)
+      }
+    }).then((fn) => {
+      unlistenEq = fn
+    })
+
     return () => {
-      unlisten?.()
+      unlistenVis?.()
+      unlistenDev?.()
+      unlistenEq?.()
     }
   }, [refreshDevicesAndMaster, refreshLiveLevels, loadEqState])
 

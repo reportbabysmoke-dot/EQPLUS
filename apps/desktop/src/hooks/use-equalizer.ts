@@ -25,6 +25,7 @@ import {
   pushPreferences,
   toggleTestSound,
   uninstallEqplusApo,
+  type BackendEqSettings,
   type BackendInputDevice,
   type BackendMicSettings,
   type BackendOutputDevice,
@@ -371,16 +372,42 @@ export function useEqualizer() {
 
   useEffect(() => {
     if (!isTauriRuntime()) return
-    let unlisten: (() => void) | undefined
+    let unlistenPrefs: (() => void) | undefined
+    let unlistenDevice: (() => void) | undefined
+    let unlistenEq: (() => void) | undefined
+
     void listen<BackendPreferences>('preferences-updated', (event) => {
       setPreferencesState(event.payload)
     }).then((fn) => {
-      unlisten = fn
+      unlistenPrefs = fn
     })
+
+    void listen<string>('output-device-updated', (event) => {
+      const nextId = event.payload
+      if (!nextId) return
+      setDeviceIdState((prev) => (prev === nextId ? prev : nextId))
+      void refreshDevices()
+      void fetchApoStatus().then((apo) => {
+        if (apo) setApoStatus(apo)
+      })
+    }).then((fn) => {
+      unlistenDevice = fn
+    })
+
+    void listen<BackendEqSettings>('eq-settings-updated', (event) => {
+      const next = event.payload
+      if (!next) return
+      setEnabledState((prev) => (prev === next.enabled ? prev : next.enabled))
+    }).then((fn) => {
+      unlistenEq = fn
+    })
+
     return () => {
-      unlisten?.()
+      unlistenPrefs?.()
+      unlistenDevice?.()
+      unlistenEq?.()
     }
-  }, [])
+  }, [refreshDevices])
 
   const setPreferences = useCallback((next: BackendPreferences) => {
     setPreferencesState(next)
