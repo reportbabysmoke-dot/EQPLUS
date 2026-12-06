@@ -124,6 +124,10 @@ impl AudioEngine {
     }
 
     pub fn set_output_device(&self, device_id: String) {
+        #[cfg(windows)]
+        {
+            let _ = windows_backend::set_default_output_device(&device_id);
+        }
         if let Ok(mut guard) = self.selected_device.lock() {
             *guard = device_id;
         }

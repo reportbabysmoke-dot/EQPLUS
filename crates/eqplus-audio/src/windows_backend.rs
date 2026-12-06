@@ -170,6 +170,75 @@ fn format_spec_label(sr: u32, bits: u16) -> String {
     format!("{} · {}-бит", khz, bits)
 }
 
+/// Переключает системное устройство воспроизведения Windows по умолчанию (как в EarTrumpet)
+/// через COM-интерфейс IPolicyConfig::SetDefaultEndpoint для eConsole, eMultimedia и eCommunications.
+pub fn set_default_output_device(device_id: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use windows::core::{GUID, HRESULT};
+    use windows::Win32::System::Com::CoCreateInstance;
+
+    if device_id.trim().is_empty() {
+        return Ok(());
+    }
+
+    const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+    const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+
+    #[repr(C)]
+    struct IPolicyConfigVtbl {
+        // IUnknown (0..2)
+        query_interface: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+        add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        // Методы IPolicyConfig (3..12)
+        _reserved: [*const c_void; 10],
+        // Слот 13: SetDefaultEndpoint(PCWSTR wszDeviceId, ERole role)
+        set_default_endpoint: unsafe extern "system" fn(*mut c_void, PCWSTR, u32) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct IPolicyConfigRaw {
+        vtbl: *const IPolicyConfigVtbl,
+    }
+
+    let wide_id: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+
+        // Создаём CPolicyConfigClient как IUnknown и запрашиваем IID_IPolicyConfig
+        let unk: windows::core::IUnknown =
+            CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+                .map_err(|e| format!("CoCreateInstance(CPolicyConfigClient) failed: {e}"))?;
+
+        let mut raw_ptr: *mut c_void = std::ptr::null_mut();
+        let qi_hr = unk.query(&IID_POLICY_CONFIG, &mut raw_ptr);
+        if qi_hr.is_err() || raw_ptr.is_null() {
+            return Err(format!("QueryInterface(IPolicyConfig) failed: {qi_hr:?}"));
+        }
+
+        let cfg = raw_ptr as *mut IPolicyConfigRaw;
+        let vtbl = &*(*cfg).vtbl;
+
+        let mut last_err: Option<String> = None;
+        // 0 = eConsole, 1 = eMultimedia, 2 = eCommunications
+        for role in [0u32, 1u32, 2u32] {
+            let hr = (vtbl.set_default_endpoint)(raw_ptr, PCWSTR(wide_id.as_ptr()), role);
+            if hr.is_err() {
+                last_err = Some(format!("SetDefaultEndpoint(role={role}) failed: {hr:?}"));
+            }
+        }
+
+        (vtbl.release)(raw_ptr);
+
+        if let Some(err) = last_err {
+            return Err(err);
+        }
+    }
+
+    Ok(())
+}
+
 pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
     let _com = ComGuard::init();
     unsafe {

@@ -3,8 +3,11 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AudioWaveform,
+  Check,
+  ChevronDown,
   Gamepad2,
   Globe,
+  Headphones,
   LogOut,
   Maximize2,
   MessageCircle,
@@ -118,6 +121,7 @@ export function TrayMixerView() {
   const [channels, setChannels] = useState<BackendMixerChannel[]>([])
   const [devices, setDevices] = useState<BackendOutputDevice[]>([])
   const [deviceId, setDeviceId] = useState('')
+  const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
 
@@ -129,7 +133,12 @@ export function TrayMixerView() {
     }
     if (devs && devs.length > 0) {
       setDevices(devs)
-      setDeviceId((prev) => prev || devs.find((d) => d.isDefault)?.id || devs[0].id)
+      const def = devs.find((d) => d.isDefault)
+      if (def) {
+        setDeviceId(def.id)
+      } else {
+        setDeviceId((prev) => prev || devs[0].id)
+      }
     }
   }, [])
 
@@ -239,7 +248,13 @@ export function TrayMixerView() {
 
   const handleDeviceChange = (nextId: string) => {
     setDeviceId(nextId)
-    void pushOutputDevice(nextId)
+    setDeviceMenuOpen(false)
+    void pushOutputDevice(nextId).then(() => {
+      window.setTimeout(() => {
+        void refreshDevicesAndMaster()
+        void refreshLiveLevels()
+      }, 180)
+    })
   }
 
   const handleToggleEq = () => {
@@ -351,20 +366,58 @@ export function TrayMixerView() {
       {/* Выбор устройства и общая громкость */}
       <div className="flex shrink-0 flex-col gap-2.5 border-b border-line bg-panel/70 px-3.5 py-3">
         {devices.length > 1 ? (
-          <div className="flex items-center gap-2">
-            <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-            <select
-              aria-label="Устройство вывода"
-              value={deviceId}
-              onChange={(e) => handleDeviceChange(e.target.value)}
-              className="min-w-0 flex-1 truncate rounded border border-line bg-raised px-2 py-1 text-xs font-semibold text-fg outline-none focus:border-accent"
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setDeviceMenuOpen((v) => !v)}
+              aria-expanded={deviceMenuOpen}
+              aria-label="Выбрать устройство вывода"
+              className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-xs font-semibold text-fg transition-colors hover:border-accent/55"
             >
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              <span className="flex min-w-0 items-center gap-2">
+                {activeDevice?.kind === 'headphones' ? (
+                  <Headphones className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                ) : (
+                  <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                )}
+                <span className="truncate">{activeDevice?.name ?? 'Динамики'}</span>
+              </span>
+              <ChevronDown
+                className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', deviceMenuOpen && 'rotate-180 text-accent')}
+                aria-hidden="true"
+              />
+            </button>
+
+            {deviceMenuOpen && (
+              <div className="absolute top-full right-0 left-0 z-40 mt-1 flex max-h-44 flex-col overflow-y-auto rounded-md border border-accent/45 bg-panel p-1 shadow-[0_12px_28px_-6px_rgba(0,0,0,0.9)]">
+                {devices.map((d) => {
+                  const isCurrent = d.id === deviceId
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => handleDeviceChange(d.id)}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors',
+                        isCurrent
+                          ? 'bg-accent/18 font-semibold text-fg'
+                          : 'text-fg/80 hover:bg-raised hover:text-fg',
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {d.kind === 'headphones' ? (
+                          <Headphones className={cn('size-3.5 shrink-0', isCurrent ? 'text-accent' : 'text-muted')} aria-hidden="true" />
+                        ) : (
+                          <Speaker className={cn('size-3.5 shrink-0', isCurrent ? 'text-accent' : 'text-muted')} aria-hidden="true" />
+                        )}
+                        <span className="truncate">{d.name}</span>
+                      </span>
+                      {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 text-xs font-semibold text-fg/90">
