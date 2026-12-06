@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, ExternalLink, FolderOpen, X } from 'lucide-react'
+import { AudioWaveform, ExternalLink, FolderOpen, Send, X } from 'lucide-react'
 import { fetchAboutInfo, openPath, type AboutInfo } from '../services/tauri'
 
 type OssLib = {
@@ -154,6 +154,25 @@ export function AboutView() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">Люди...</h2>
+        <div className="flex flex-wrap gap-3 rounded-lg border border-line bg-panel px-5 py-4">
+          <button
+            type="button"
+            onClick={() => void openPath('https://t.me/reportbabysmoke')}
+            className="group flex flex-col items-center gap-2 rounded-lg border border-line bg-raised/70 px-5 py-3.5 transition-all hover:border-accent/60 hover:bg-accent/10"
+          >
+            <div className="flex size-12 items-center justify-center rounded-full border border-[#a99bff]/50 bg-[#a99bff]/15 text-[#a99bff] shadow-[0_0_16px_-6px_rgba(169,155,255,0.65)] transition-transform group-hover:scale-105">
+              <Send className="size-5 -translate-x-0.5 translate-y-0.5" aria-hidden="true" />
+            </div>
+            <span className="inline-flex items-center gap-1 text-[10pt] font-semibold text-accent underline decoration-accent/40 underline-offset-2 group-hover:text-accent-soft">
+              reportbabysmoke
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </span>
+          </button>
         </div>
       </section>
       </div>
