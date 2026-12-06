@@ -4,6 +4,7 @@ import {
   AudioWaveform,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   FolderOpen,
   HardDrive,
   Info,
@@ -18,7 +19,6 @@ import {
 import { cn } from '../../lib/cn'
 import type { Equalizer } from '../../hooks/use-equalizer'
 import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, toggleTestSound, type StorageInfo } from '../../services/tauri'
-import { SelectField } from '../ui/select-field'
 import { Switch } from '../ui/switch'
 import { AboutView } from '../../views/about-view'
 
@@ -305,30 +305,44 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                 </section>
 
                 <section>
-                  <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Аудиодвижок</h2>
-                  <div className="flex flex-col gap-3.5 rounded-lg border border-line bg-panel p-4">
-                    <SelectField
-                      label="Частота дискретизации"
-                      value={String(prefs.sampleRate)}
-                      onChange={(v) => eq.setPreferences({ ...prefs, sampleRate: Number(v) })}
-                      options={[
-                        { value: '44100', label: '44.1 кГц' },
-                        { value: '48000', label: '48 кГц' },
-                        { value: '96000', label: '96 кГц' },
-                      ]}
-                    />
-                    <SelectField
-                      label="Размер буфера"
-                      value={String(prefs.bufferSize)}
-                      onChange={(v) => eq.setPreferences({ ...prefs, bufferSize: Number(v) })}
-                      options={['128', '256', '512', '1024'].map((v) => ({ value: v, label: `${v} сэмплов` }))}
-                    />
-                    <p className="text-[10pt] leading-tight text-fg/75">
-                      Задержка при текущих параметрах:{' '}
-                      <span className="font-semibold text-accent">
-                        {((prefs.bufferSize / prefs.sampleRate) * 1000).toFixed(1)} мс
+                  <h2 className="mb-1.5 text-[10pt] font-semibold text-fg/90">Аудиодвижок (системный формат Windows)</h2>
+                  <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4">
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[10pt] leading-tight">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-normal text-fg/60">Устройство вывода</span>
+                        <span className="truncate font-semibold text-fg" title={eq.device.name}>
+                          {eq.device.name}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-normal text-fg/60">Режим обработки</span>
+                        <span className="truncate font-semibold text-accent-soft">{eq.telemetry.engineMode}</span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-normal text-fg/60">Формат Windows</span>
+                        <span className="font-semibold text-fg">{eq.device.format}</span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-normal text-fg/60">Задержка тракта</span>
+                        <span className="font-semibold text-accent">
+                          {eq.telemetry.latencyMs.toFixed(1)} мс (ЦП {eq.telemetry.cpuPercent.toFixed(1)}%)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+                      <span className="text-[10pt] font-normal leading-tight text-fg/65">
+                        Частота и разрядность задаются в настройках звука Windows
                       </span>
-                    </p>
+                      <button
+                        type="button"
+                        onClick={() => void openPath('ms-settings:sound')}
+                        className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-[10pt] text-fg transition-colors hover:border-accent/50 hover:text-accent-soft"
+                      >
+                        <ExternalLink className="size-3.5 text-accent" aria-hidden="true" />
+                        Параметры звука Windows
+                      </button>
+                    </div>
                   </div>
                 </section>
               </div>
