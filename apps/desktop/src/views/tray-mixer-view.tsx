@@ -64,7 +64,7 @@ type MeterSliderProps = {
 function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onWheelStep }: MeterSliderProps) {
   const effectiveValue = muted ? 0 : value
   const volPercent = max > 0 ? Math.min(100, Math.max(0, (effectiveValue / max) * 100)) : 0
-  const meterPercent = muted || effectiveValue === 0 ? 0 : Math.min(volPercent, volPercent * peakFraction)
+  const innerMeterPercent = muted || effectiveValue === 0 ? 0 : Math.min(100, Math.max(0, peakFraction * 100))
 
   return (
     <div
@@ -76,22 +76,23 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
     >
       {/* Базовый трек */}
       <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-raised">
-        {/* Заполненная громкость цветом акцента */}
+        {/* Заполненная громкость цветом акцента — двигается мгновенно с ползунком и обрезает белую полоску ровно по нему */}
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-accent/55"
+          className="relative h-full overflow-hidden rounded-full bg-accent/55"
           style={{ width: `${volPercent}%` }}
-        />
-        {/* Белая светящаяся полоска живого звука (как в EarTrumpet / Windows) */}
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-white/95 shadow-[0_0_8px_rgba(255,255,255,0.9)] transition-[width] duration-75 ease-out"
-          style={{ width: `${meterPercent}%` }}
-        />
+        >
+          {/* Белая светящаяся полоска живого звука (всегда строго внутри ползунка, без отставания) */}
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-white/95 shadow-[0_0_8px_rgba(255,255,255,0.9)] transition-[width] duration-75 ease-out"
+            style={{ width: `${innerMeterPercent}%` }}
+          />
+        </div>
       </div>
 
       {/* Ползунок */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)] transition-transform duration-75"
+        className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
         style={{ left: `${volPercent}%` }}
       />
 
