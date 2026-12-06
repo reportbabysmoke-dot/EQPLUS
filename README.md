@@ -1,15 +1,93 @@
-# EQPLUS
+<div align="center">
 
-System-wide audio equalizer, volume booster (>100% with limiter), and bass enhancer for Windows and Linux.
+<img src="apps/desktop/src-tauri/icons/icon.png" alt="EQPlus Logo" width="96" height="96" />
 
-## Stack
-- **Desktop Shell:** Tauri v2 (Rust + WebView2 / WebKitGTK)
-- **UI:** React + TypeScript + Tailwind CSS (v0-compatible)
-- **Audio & DSP:** Pure Rust (`eqplus-dsp`, `eqplus-audio`, `eqplus-core`)
+# EQPlus
 
-## Structure
-- `apps/desktop/` — Tauri v2 desktop application (frontend + `src-tauri`)
-- `crates/eqplus-core/` — Shared models, presets, config, IPC types
-- `crates/eqplus-dsp/` — Pure DSP math (Preamp, Biquad EQ, Bass Boost, Soft-Clipper/Limiter, FFT)
-- `crates/eqplus-audio/` — OS audio backend (Windows WASAPI/APO, Linux PipeWire)
-- `docs/` — Architecture, audio pipeline, roadmap, and technical decisions
+**Современный системный аудиоэквалайзер, усилитель громкости и микшер для Windows**
+
+[![Rust](https://img.shields.io/badge/Rust-DSP%20%26%20APO-a99bff?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-a99bff?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
+[![React 19](https://img.shields.io/badge/React-19-a99bff?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-5b4bc4?style=flat-square&logo=windows&logoColor=white)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2ee59d?style=flat-square)](#лицензия)
+
+*Лёгкая, быстрая и красивая альтернатива Equalizer APO с собственным системным драйвером Windows APO на Rust.*
+
+</div>
+
+---
+
+## Возможности
+
+- **10-полосный системный эквалайзер (`31 Гц – 16 кГц`)**
+  - Интерактивная кривая АЧХ и живой 48-полосный анализатор спектра.
+  - Быстрые макро-регуляторы **Бас**, **Чёткость** и **Верха** + пользовательские пресеты с автопамятью для каждого устройства.
+- **Разгон громкости >100% и защита ушей**
+  - Усиление выхода от `-18 дБ` до `+18 дБ` с мягким защитным лимитером от клиппинга и хрипа.
+  - **Защита ушей (автоприглушение)** — встроенный быстрый автокомпрессор (`4 мс`), который автоматически приглушает резкие громкие звуки и музыку в играх и видео.
+- **Поприложенческий микшер Windows в реальном времени**
+  - Ползунок **Общей громкости Windows** с двусторонней синхронизацией.
+  - Разгон отдельных программ до `200%` (кнопка **`×2`** для тихих голосовых сообщений в Telegram / AyuGram).
+  - Режим **Соло**, быстрая кнопка **«Без увед.»**, **Моно (2 уха)** и **Баланс Л / П** через Windows Core Audio.
+- **Микрофон (Beta)**
+  - Захват в реальном времени с живым индикатором уровня, усилением входа, порогом гейта, шумоподавлением, подавлением эха, прослушиванием и пресетами.
+- **Удобство на каждый день**
+  - Работает в системном трее, поддерживает автозапуск с Windows, одиночный экземпляр (без дублей в трее), масштабирование (`Ctrl + колесо`), журнал отладки `eqplus-debug.log` и раздел **Данные и кэш** с очисткой временных файлов.
+
+---
+
+## Горячие клавиши
+
+| Сочетание | Действие |
+| :--- | :--- |
+| `Ctrl + 1..5` | Переключение вкладок (`Обзор`, `Эквалайзер`, `Микшер`, `Устройства`, `Микрофон`) |
+| `Ctrl + ,` | Открыть окно **«Настройки EQPlus»** |
+| `Ctrl + E` | Включить / отключить обработку эквалайзера (обход) |
+| `Ctrl + R` | Сбросить полосы эквалайзера в `0.0 дБ` |
+| `Ctrl + ↑` / `↓` | Изменить усиление выхода на `±1 дБ` |
+| `Ctrl + Колесо` / `Ctrl + 0` | Масштаб интерфейса (`85%–125%`) / сброс на `100%` |
+| `ПКМ` / `2×Клик` | Сбросить ползунок или крутилку в исходное положение |
+
+---
+
+## Архитектура проекта
+
+```text
+EQPLUS/
+├── apps/desktop/          # Tauri v2 + React 19 + Tailwind CSS интерфейс
+├── crates/
+│   ├── eqplus-core/       # Конфигурация, пресеты, IPC-структуры (LiveDspConfig)
+│   ├── eqplus-dsp/        # DSP-математика на чистом Rust (EQ, лимитер, автокомпрессор, FFT)
+│   ├── eqplus-audio/      # Windows WASAPI / Core Audio, микшер, микрофон, установщик APO
+│   └── eqplus-apo/        # Нативный системный Windows COM APO драйвер (eqplus_apo.dll)
+└── docs/                  # Документация по архитектуре и аудиопайплайну
+```
+
+---
+
+## Сборка из исходников (Windows x64)
+
+### Требования
+- **Rust** (stable MSVC toolchain)
+- **Node.js 20+** и **pnpm**
+- **Visual Studio Build Tools 2022** (C++ x64) — только при пересборке `eqplus_apo.dll`
+
+### Команды
+
+```powershell
+# Установка зависимостей фронтенда
+pnpm install
+
+# Запуск всех Rust-тестов
+cargo test --workspace
+
+# Сборка релизного бинарника (target\release\eqplus-desktop.exe)
+pnpm --filter @eqplus/desktop tauri build --no-bundle
+```
+
+---
+
+## Лицензия
+
+Проект распространяется под лицензией **MIT** — подробности в файле [LICENSE](LICENSE) (или в разделе **Настройки → Система → О программе**).
