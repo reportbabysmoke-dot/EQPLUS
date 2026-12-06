@@ -78,7 +78,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
             >
               {current && (
                 <span
-                  className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+                  className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
                   aria-hidden="true"
                 />
               )}
@@ -106,7 +106,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
         >
           {settingsOpen && (
             <span
-              className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+              className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
               aria-hidden="true"
             />
           )}
@@ -150,7 +150,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                 className={cn(
                   'size-2 shrink-0 rounded-full',
                   enabled
-                    ? 'bg-accent shadow-[0_0_8px_rgba(169,155,255,0.9)]'
+                    ? 'bg-accent shadow-[0_0_8px_var(--color-accent)]'
                     : 'bg-muted/60',
                 )}
                 aria-hidden="true"

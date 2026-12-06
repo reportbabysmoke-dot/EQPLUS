@@ -96,9 +96,9 @@ export function ResponseGraph({ settings, enabled, onBandChange, className }: Re
           ))}
           <defs>
             <linearGradient id="eq-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#a99bff" stopOpacity="0.32" />
-              <stop offset="50%" stopColor="#a99bff" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="#a99bff" stopOpacity="0.32" />
+              <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.32" />
+              <stop offset="50%" stopColor="var(--color-accent)" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.32" />
             </linearGradient>
           </defs>
           {enabled ? (

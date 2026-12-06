@@ -45,10 +45,14 @@
 @keyframes node-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 2px rgb(169 155 255 / 0.35), 0 0 10px rgb(169 155 255 / 0.6);
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent),
+      0 0 10px color-mix(in srgb, var(--color-accent) 60%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px rgb(169 155 255 / 0.12), 0 0 18px rgb(169 155 255 / 0.85);
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--color-accent) 12%, transparent),
+      0 0 18px color-mix(in srgb, var(--color-accent) 85%, transparent);
   }
 }
 
@@ -190,8 +194,10 @@ select option {
     box-shadow 180ms ease;
   &:hover,
   &:focus-within {
-    border-color: rgb(169 155 255 / 0.3);
-    box-shadow: 0 0 0 1px rgb(169 155 255 / 0.08), 0 0 24px -8px rgb(169 155 255 / 0.35);
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-accent) 8%, transparent),
+      0 0 24px -8px color-mix(in srgb, var(--color-accent) 35%, transparent);
   }
 }
 

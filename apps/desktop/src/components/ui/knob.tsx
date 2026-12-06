@@ -157,7 +157,7 @@ export function Knob({
               strokeWidth={4}
               strokeLinecap="round"
               fill="none"
-              style={{ filter: 'drop-shadow(0 0 4px rgba(169, 155, 255, 0.7))' }}
+              style={{ filter: 'drop-shadow(0 0 4px color-mix(in srgb, var(--color-accent) 70%, transparent))' }}
             />
           )}
           <circle cx={c} cy={c} r={size * 0.31} className="fill-raised stroke-line" strokeWidth={1.5} />
