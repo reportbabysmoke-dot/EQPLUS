@@ -1,6 +1,12 @@
+import { useEffect, useState } from 'react'
 import { AudioWaveform, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
+
+type ZoomWindow = Window & {
+  __EQPLUS_GET_ZOOM__?: () => number
+  __EQPLUS_SET_ZOOM__?: (z: number) => void
+}
 
 export type ViewId = 'equalizer' | 'mixer' | 'devices' | 'microphone'
 
@@ -22,6 +28,19 @@ type SidebarProps = {
 }
 
 export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enabled, presetName, telemetry }: SidebarProps) {
+  const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
+
+  useEffect(() => {
+    const onZoom = (e: Event) => {
+      const val = (e as CustomEvent<number>).detail
+      if (typeof val === 'number' && Number.isFinite(val)) setZoom(val)
+    }
+    window.addEventListener('eqplus-zoom-changed', onZoom)
+    return () => window.removeEventListener('eqplus-zoom-changed', onZoom)
+  }, [])
+
+  const zoomPercent = Math.round(zoom * 100)
+
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
       <div className="flex h-16 items-center gap-2.5 px-5">
@@ -85,6 +104,33 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           Настройки
         </button>
       </nav>
+
+      {zoomPercent !== 100 && (
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            onClick={() => (window as ZoomWindow).__EQPLUS_SET_ZOOM__?.(1)}
+            title="Нажмите или используйте Ctrl + 0, чтобы вернуть 100%"
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-2 text-left transition-colors hover:border-accent/60 hover:bg-accent/15"
+          >
+            <div className="flex flex-col">
+              <span className="text-[11px] font-medium leading-tight text-accent-soft">
+                Масштаб {zoomPercent}%
+              </span>
+              <span className="text-[10px] text-muted">Вернуть 100%:</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
+              <kbd className="inline-flex h-5 items-center rounded border border-accent/45 border-b-2 bg-raised px-1.5 font-mono text-[10px] font-semibold text-fg shadow-[0_1px_0_rgba(0,0,0,0.4)]">
+                Ctrl
+              </kbd>
+              <span className="text-[10px] text-muted">+</span>
+              <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-accent/45 border-b-2 bg-raised px-1.5 font-mono text-[10px] font-semibold text-fg shadow-[0_1px_0_rgba(0,0,0,0.4)]">
+                0
+              </kbd>
+            </div>
+          </button>
+        </div>
+      )}
 
       <div className="border-t border-line p-3">
         <div className="flex flex-col gap-2 rounded-lg border border-line bg-base/70 px-3 py-2.5">
