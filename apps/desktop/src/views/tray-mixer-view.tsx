@@ -264,50 +264,87 @@ export function TrayMixerView() {
 
         <div className="flex shrink-0 items-center gap-1">
           {eqState && (
+            <div className="group relative">
+              <button
+                type="button"
+                onClick={handleToggleEq}
+                aria-label={eqState.enabled ? 'Выключить эквалайзер' : 'Включить эквалайзер'}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold transition-colors',
+                  eqState.enabled
+                    ? 'border-accent/70 bg-accent/20 text-accent-soft'
+                    : 'border-line bg-raised text-muted hover:text-fg',
+                )}
+              >
+                <Power className="size-3 shrink-0" aria-hidden="true" />
+                EQ
+              </button>
+              <div
+                role="tooltip"
+                className="pointer-events-none absolute top-full left-1/2 z-50 mt-1.5 flex -translate-x-1/2 translate-y-1 items-center gap-1.5 whitespace-nowrap border border-accent/70 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
+              >
+                <span
+                  className={cn('size-1.5 shrink-0', eqState.enabled ? 'bg-ok shadow-[0_0_4px] shadow-ok' : 'bg-muted')}
+                  aria-hidden="true"
+                />
+                {eqState.enabled ? 'Выключить эквалайзер' : 'Включить эквалайзер'}
+              </div>
+            </div>
+          )}
+
+          <div className="group relative">
             <button
               type="button"
-              onClick={handleToggleEq}
-              title="Включить / отключить эквалайзер"
-              className={cn(
-                'inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold transition-colors',
-                eqState.enabled
-                  ? 'border-accent/70 bg-accent/20 text-accent-soft'
-                  : 'border-line bg-raised text-muted hover:text-fg',
-              )}
+              onClick={() => void showMainWindow()}
+              aria-label="Открыть главное окно EQPlus"
+              className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] font-medium text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
             >
-              <Power className="size-3 shrink-0" aria-hidden="true" />
-              EQ
+              <Maximize2 className="size-3 shrink-0 text-accent" aria-hidden="true" />
+              Открыть
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void showMainWindow()}
-            title="Открыть главное окно EQPlus"
-            className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] font-medium text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
-          >
-            <Maximize2 className="size-3 shrink-0 text-accent" aria-hidden="true" />
-            Открыть
-          </button>
-          <button
-            type="button"
-            onClick={() => void quitApp()}
-            title="Полностью закрыть EQPlus"
-            aria-label="Полностью закрыть EQPlus"
-            className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/60 hover:text-hot"
-          >
-            <LogOut className="size-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (isTauriRuntime()) void getCurrentWindow().hide()
-            }}
-            title="Свернуть мини-микшер"
-            aria-label="Скрыть мини-микшер"
-            className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-accent/50 hover:text-fg"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute top-full left-1/2 z-50 mt-1.5 -translate-x-1/2 translate-y-1 whitespace-nowrap border border-accent/60 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
+            >
+              Главное окно
+            </div>
+          </div>
+
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => void quitApp()}
+              aria-label="Полностью закрыть EQPlus"
+              className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/60 hover:text-hot"
+            >
+              <LogOut className="size-3.5" aria-hidden="true" />
+            </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 translate-y-1 whitespace-nowrap border border-hot/70 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-hot opacity-0 shadow-[2px_2px_0_0_#7f1d1d] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
+            >
+              Закрыть EQPlus
+            </div>
+          </div>
+
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => {
+                if (isTauriRuntime()) void getCurrentWindow().hide()
+              }}
+              aria-label="Свернуть мини-микшер"
+              className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-accent/50 hover:text-fg"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 translate-y-1 whitespace-nowrap border border-accent/60 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
+            >
+              Свернуть
+            </div>
+          </div>
         </div>
       </header>
 

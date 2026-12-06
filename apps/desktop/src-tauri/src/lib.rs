@@ -453,6 +453,75 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Генерирует чёткую сглаженную иконку динамика (64×64 RGBA) для системного трея Windows:
+/// белый корпус динамика слева + две лавандовые звуковые волны справа на прозрачном фоне.
+fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
+    const SIZE: usize = 64;
+    const SS: usize = 4; // 4×4 суперсэмплинг для идеально гладких краёв
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+
+    for py in 0..SIZE {
+        for px in 0..SIZE {
+            let mut body_hits = 0.0f32;
+            let mut wave_hits = 0.0f32;
+
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) / SIZE as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) / SIZE as f32;
+
+                    // Прямоугольная база динамика со скруглённым левым краем
+                    let in_base = x >= 0.08 && x <= 0.28 && y >= 0.34 && y <= 0.66;
+                    // Трапеция диффузора динамика
+                    let in_cone = if x >= 0.25 && x <= 0.52 {
+                        let t = (x - 0.25) / (0.52 - 0.25);
+                        let half_h = 0.16 + t * 0.22; // от 0.16 до 0.38
+                        (y - 0.5).abs() <= half_h
+                    } else {
+                        false
+                    };
+                    if in_base || in_cone {
+                        body_hits += 1.0;
+                    }
+
+                    // Две изогнутые звуковые волны справа от динамика (центр дуги в (0.50, 0.50))
+                    let dx = x - 0.50;
+                    let dy = y - 0.50;
+                    let r = (dx * dx + dy * dy).sqrt();
+                    let angle = dy.atan2(dx).abs();
+                    let in_arc1 = angle <= 0.72 && (r - 0.17).abs() <= 0.042;
+                    let in_arc2 = angle <= 0.78 && (r - 0.33).abs() <= 0.044;
+                    if in_arc1 || in_arc2 {
+                        wave_hits += 1.0;
+                    }
+                }
+            }
+
+            let samples = (SS * SS) as f32;
+            let body_a = body_hits / samples;
+            let wave_a = wave_hits / samples;
+            let total_a = (body_a + wave_a).min(1.0);
+            if total_a > 0.0 {
+                // Корпус динамика: чистый светлый #f2f1fa, волны: фирменная лаванда #a99bff
+                let w_body = body_a / (body_a + wave_a);
+                let w_wave = wave_a / (body_a + wave_a);
+                let r = (242.0 * w_body + 169.0 * w_wave).round() as u8;
+                let g = (241.0 * w_body + 155.0 * w_wave).round() as u8;
+                let b = (250.0 * w_body + 255.0 * w_wave).round() as u8;
+                let a = (total_a * 255.0).round() as u8;
+
+                let idx = (py * SIZE + px) * 4;
+                rgba[idx] = r;
+                rgba[idx + 1] = g;
+                rgba[idx + 2] = b;
+                rgba[idx + 3] = a;
+            }
+        }
+    }
+
+    tauri::image::Image::new_owned(rgba, SIZE as u32, SIZE as u32)
+}
+
 #[tauri::command]
 fn show_main_window(app: tauri::AppHandle) {
     if let Some(mixer) = app.get_webview_window("tray-mixer") {
@@ -758,9 +827,7 @@ pub fn run() {
                     _ => {}
                 });
 
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(icon);
-            }
+            tray_builder = tray_builder.icon(build_tray_speaker_icon());
             let tray = tray_builder.build(app)?;
             let _ = tray.set_show_menu_on_left_click(false);
             let _ = tray.set_show_menu_on_right_click(false);
