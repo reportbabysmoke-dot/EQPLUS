@@ -21,10 +21,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eMultimedia, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
-    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
-    ISimpleAudioVolume, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    eCapture, eConsole, eMultimedia, AudioSessionStateExpired, IAudioCaptureClient, IAudioClient,
+    IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE,
 };
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
@@ -374,6 +375,50 @@ unsafe fn process_name_for_pid(pid: u32) -> Option<String> {
     process_exe_and_name(pid).map(|(_, name)| name)
 }
 
+fn format_exe_stem(raw: &str) -> Option<String> {
+    let file = raw.rsplit(['\\', '/']).next().unwrap_or(raw).trim();
+    let stem = file
+        .strip_suffix(".exe")
+        .or_else(|| file.strip_suffix(".EXE"))
+        .unwrap_or(file);
+    if stem.is_empty() {
+        return None;
+    }
+    let mut chars = stem.chars();
+    Some(match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => stem.to_string(),
+    })
+}
+
+/// Пытается достать имя приложения из DisplayName или SessionIdentifier WASAPI,
+/// когда OpenProcess недоступен (например, процесс запущен от администратора или с защитой).
+unsafe fn session_fallback_name(ctrl2: &IAudioSessionControl2) -> Option<String> {
+    if let Ok(pw) = ctrl2.GetDisplayName() {
+        if !pw.is_null() {
+            let s = pw.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pw.0 as *const _));
+            let trimmed = s.trim();
+            if !trimmed.is_empty() && !trimmed.starts_with('@') {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Ok(pw) = ctrl2.GetSessionIdentifier() {
+        if !pw.is_null() {
+            let s = pw.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(pw.0 as *const _));
+            // Формат Windows: "{guid}|#\Device\HarddiskVolume3\...\App.exe%b{guid}"
+            let path_part = s.split("|#").nth(1).unwrap_or(&s);
+            let exe_part = path_part.split("%b").next().unwrap_or(path_part);
+            if exe_part.to_lowercase().contains(".exe") {
+                return format_exe_stem(exe_part);
+            }
+        }
+    }
+    None
+}
+
 fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -596,7 +641,15 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
                 } else if let Some((path, name)) = process_exe_and_name(pid) {
                     (Some(path), name)
                 } else {
-                    (None, format!("Приложение #{pid}"))
+                    // Пропускаем уже завершившиеся (Expired) фантомные сессии, если процесс закрыт
+                    if ctrl.GetState().ok() == Some(AudioSessionStateExpired) {
+                        continue;
+                    }
+                    if let Some(name) = session_fallback_name(&ctrl2) {
+                        (None, name)
+                    } else {
+                        continue;
+                    }
                 };
 
                 if display_name.to_lowercase().contains("eqplus") {
@@ -784,6 +837,7 @@ pub fn set_mixer_channel(
                     false
                 } else if let Some(app_name) = target_app {
                     let proc_name = process_name_for_pid(pid)
+                        .or_else(|| session_fallback_name(&ctrl2))
                         .unwrap_or_else(|| format!("Приложение #{pid}"))
                         .to_lowercase();
                     proc_name == app_name
