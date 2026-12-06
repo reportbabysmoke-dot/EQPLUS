@@ -16,6 +16,7 @@ use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEve
 struct AppState {
     engine: AudioEngine,
     persisted: Mutex<PersistedState>,
+    tray_mixer_hidden_at: Mutex<Option<std::time::Instant>>,
 }
 
 #[derive(Serialize)]
@@ -496,45 +497,73 @@ fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
             let _ = app.emit("tray-mixer-visibility", false);
-        } else {
-            position_tray_mixer(&win, click_pos);
-            let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
-            let _ = app.emit("tray-mixer-visibility", true);
+            return;
         }
+        // Если окно только что скрылось из-за потери фокуса при повторном клике на иконку трея — не открываем его снова
+        let recently_hidden = app
+            .state::<AppState>()
+            .tray_mixer_hidden_at
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .map(|t| t.elapsed() < std::time::Duration::from_millis(250))
+            .unwrap_or(false);
+        if recently_hidden {
+            return;
+        }
+        position_tray_mixer(&win, click_pos);
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        let _ = app.emit("tray-mixer-visibility", true);
         return;
     }
 
-    let mut builder = WebviewWindowBuilder::new(
-        app,
-        "tray-mixer",
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("EQPlus Микшер")
-    .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
-    .background_color(tauri::window::Color(9, 9, 13, 255))
-    .inner_size(360.0, 460.0)
-    .decorations(false)
-    .resizable(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .visible(false);
-
-    if let Some(icon) = app.default_window_icon().cloned() {
-        if let Ok(b) = builder.icon(icon) {
-            builder = b;
-        } else {
+    // Создаём окно WebView2 в фоновой задаче, чтобы не блокировать цикл событий трея Windows
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(win) = app_handle.get_webview_window("tray-mixer") {
+            position_tray_mixer(&win, click_pos);
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = app_handle.emit("tray-mixer-visibility", true);
             return;
         }
-    }
 
-    if let Ok(win) = builder.build() {
-        position_tray_mixer(&win, click_pos);
-        let _ = win.show();
-        let _ = win.set_focus();
-        let _ = app.emit("tray-mixer-visibility", true);
-    }
+        let mut builder = WebviewWindowBuilder::new(
+            &app_handle,
+            "tray-mixer",
+            WebviewUrl::App("index.html".into()),
+        )
+        .title("EQPlus Микшер")
+        .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
+        .background_color(tauri::window::Color(9, 9, 13, 255))
+        .inner_size(360.0, 460.0)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false);
+
+        if let Some(icon) = app_handle.default_window_icon().cloned() {
+            match builder.icon(icon) {
+                Ok(b) => builder = b,
+                Err(_) => return,
+            }
+        }
+
+        match builder.build() {
+            Ok(win) => {
+                position_tray_mixer(&win, click_pos);
+                let _ = win.show();
+                let _ = win.set_focus();
+                let _ = app_handle.emit("tray-mixer-visibility", true);
+            }
+            Err(err) => {
+                debug_log::log_line("ERROR", "tray", &format!("failed to build tray-mixer window: {err}"));
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -651,6 +680,7 @@ pub fn run() {
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
+            tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
             let mixer_i = MenuItem::with_id(app, "mixer", "Мини-микшер", true, None::<&str>)?;
@@ -749,6 +779,9 @@ pub fn run() {
             if window.label() == "tray-mixer" {
                 match event {
                     WindowEvent::Focused(false) => {
+                        if let Ok(mut ts) = window.app_handle().state::<AppState>().tray_mixer_hidden_at.lock() {
+                            *ts = Some(std::time::Instant::now());
+                        }
                         let _ = window.hide();
                         let _ = window.app_handle().emit("tray-mixer-visibility", false);
                     }
