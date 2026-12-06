@@ -787,7 +787,7 @@ pub fn run() {
             let mut tray_builder = TrayIconBuilder::new()
                 .show_menu_on_left_click(false)
                 .show_menu_on_right_click(false)
-                .tooltip("EQPlus — Клик: мини-микшер, 2×клик: главное окно")
+                .tooltip("EQPlus — Клик: мини-микшер")
                 .on_tray_icon_event(|tray, event| match event {
                     TrayIconEvent::Click {
                         button: MouseButton::Left | MouseButton::Right,
@@ -805,20 +805,6 @@ pub fn run() {
                         if use_tray_mixer {
                             toggle_tray_mixer_window(app, Some((position.x, position.y)), false);
                         } else if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.unminimize();
-                            let _ = win.set_focus();
-                        }
-                    }
-                    TrayIconEvent::DoubleClick {
-                        button: MouseButton::Left,
-                        ..
-                    } => {
-                        let app = tray.app_handle();
-                        if let Some(mixer) = app.get_webview_window("tray-mixer") {
-                            let _ = mixer.hide();
-                        }
-                        if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.unminimize();
                             let _ = win.set_focus();

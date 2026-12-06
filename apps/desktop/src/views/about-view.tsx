@@ -11,6 +11,7 @@ type OssLib = {
 
 type PersonEntry = {
   name: string
+  role: string
   url: string
   avatarUrl?: string
 }
@@ -18,6 +19,7 @@ type PersonEntry = {
 const PEOPLE: PersonEntry[] = [
   {
     name: 'reportbabysmoke',
+    role: 'Разработчик',
     url: 'https://t.me/reportbabysmoke',
   },
 ]
@@ -191,10 +193,13 @@ export function AboutView() {
                   <AudioWaveform className="size-9" aria-hidden="true" />
                 </div>
               )}
-              <span className="inline-flex items-center gap-1 text-[10pt] font-semibold text-accent underline decoration-accent/40 underline-offset-2 group-hover:text-accent-soft">
-                {person.name}
-                <ExternalLink className="size-3" aria-hidden="true" />
-              </span>
+              <div className="flex flex-col items-center gap-0.5">
+                <span className="inline-flex items-center gap-1 text-[10pt] font-semibold text-accent underline decoration-accent/40 underline-offset-2 group-hover:text-accent-soft">
+                  {person.name}
+                  <ExternalLink className="size-3" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-normal text-muted">{person.role}</span>
+              </div>
             </button>
           ))}
         </div>
