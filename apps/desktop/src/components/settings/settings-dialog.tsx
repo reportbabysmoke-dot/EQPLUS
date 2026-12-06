@@ -1048,16 +1048,16 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                               >
                                 <span aria-hidden="true">?</span>
                               </button>
-                              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-left text-xs font-normal leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                                <p className="mb-1 font-medium text-accent-soft">Совет: не стоит отключать</p>
-                                <p className="text-muted">
+                              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-pink-400/45 bg-[#12121a] p-3 text-left text-xs font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(244,114,182,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                                <p className="mb-1.5 font-bold text-pink-400">Совет: не стоит отключать</p>
+                                <p className="text-fg/80">
                                   Если отключить эту опцию, крестик «×» полностью закроет программу: пропадёт{' '}
-                                  <span className="text-fg/90">мини-микшер в трее</span>, остановятся{' '}
-                                  <span className="text-fg/90">обработка микрофона</span>,{' '}
-                                  <span className="text-fg/90">авто-детект OBS</span> и горячие клавиши.
+                                  <span className="font-semibold text-white">мини-микшер в трее</span>, остановятся{' '}
+                                  <span className="font-semibold text-white">обработка микрофона</span>,{' '}
+                                  <span className="font-semibold text-white">авто-детект OBS</span> и горячие клавиши.
                                 </p>
-                                <p className="mt-1.5 text-muted">
-                                  Басы и эквалайзер через системный APO продолжат работать на последних настройках, но в свёрнутом виде программа почти не грузит ПК.
+                                <p className="mt-1.5 text-fg/80">
+                                  <span className="font-semibold text-white">Басы и эквалайзер</span> через системный APO продолжат работать на последних настройках, но в свёрнутом виде программа почти не грузит ПК.
                                 </p>
                               </div>
                             </span>

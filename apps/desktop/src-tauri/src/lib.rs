@@ -145,8 +145,17 @@ fn get_master_volume(app: State<'_, AppState>) -> MasterVolumeInfo {
 }
 
 #[tauri::command]
-fn set_master_volume(app: State<'_, AppState>, volume: u8, muted: bool) -> Result<(), String> {
-    app.engine.set_master_volume(volume, muted)
+fn set_master_volume(
+    app_handle: tauri::AppHandle,
+    app: State<'_, AppState>,
+    volume: u8,
+    muted: bool,
+) -> Result<(), String> {
+    let res = app.engine.set_master_volume(volume, muted);
+    if res.is_ok() {
+        sync_tray_volume_icon(&app_handle, volume, muted);
+    }
+    res
 }
 
 #[tauri::command]
@@ -472,9 +481,22 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Генерирует чёткую сглаженную иконку динамика (64×64 RGBA) для системного трея Windows:
-/// белый корпус динамика слева + две лавандовые звуковые волны справа на прозрачном фоне.
-fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
+/// Определяет уровень отображения волн на иконке трея: 0 (выкл/0%), 1 (1–33%), 2 (34–66%), 3 (67–100%).
+fn volume_bucket(volume: u8, muted: bool) -> usize {
+    if muted || volume == 0 {
+        0
+    } else if volume <= 33 {
+        1
+    } else if volume <= 66 {
+        2
+    } else {
+        3
+    }
+}
+
+/// Генерирует крупную сглаженную иконку динамика (64×64 RGBA) для системного трея Windows:
+/// waves = 0 -> значок без звука с крестиком ×; 1..3 -> от 1 до 3 звуковых волн как в Windows.
+fn build_tray_speaker_icon(waves: usize) -> tauri::image::Image<'static> {
     const SIZE: usize = 64;
     const SS: usize = 4; // 4×4 суперсэмплинг для идеально гладких краёв
     let mut rgba = vec![0u8; SIZE * SIZE * 4];
@@ -483,18 +505,18 @@ fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
         for px in 0..SIZE {
             let mut body_hits = 0.0f32;
             let mut wave_hits = 0.0f32;
+            let mut mute_hits = 0.0f32;
 
             for sy in 0..SS {
                 for sx in 0..SS {
                     let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) / SIZE as f32;
                     let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) / SIZE as f32;
 
-                    // Прямоугольная база динамика со скруглённым левым краем
-                    let in_base = x >= 0.08 && x <= 0.28 && y >= 0.34 && y <= 0.66;
-                    // Трапеция диффузора динамика
-                    let in_cone = if x >= 0.25 && x <= 0.52 {
-                        let t = (x - 0.25) / (0.52 - 0.25);
-                        let half_h = 0.16 + t * 0.22; // от 0.16 до 0.38
+                    // Крупный корпус динамика
+                    let in_base = x >= 0.03 && x <= 0.24 && y >= 0.31 && y <= 0.69;
+                    let in_cone = if x >= 0.21 && x <= 0.46 {
+                        let t = (x - 0.21) / (0.46 - 0.21);
+                        let half_h = 0.19 + t * 0.23; // от 0.19 до 0.42 (высота 0.08..0.92)
                         (y - 0.5).abs() <= half_h
                     } else {
                         false
@@ -503,15 +525,30 @@ fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
                         body_hits += 1.0;
                     }
 
-                    // Две изогнутые звуковые волны справа от динамика (центр дуги в (0.50, 0.50))
-                    let dx = x - 0.50;
-                    let dy = y - 0.50;
-                    let r = (dx * dx + dy * dy).sqrt();
-                    let angle = dy.atan2(dx).abs();
-                    let in_arc1 = angle <= 0.72 && (r - 0.17).abs() <= 0.042;
-                    let in_arc2 = angle <= 0.78 && (r - 0.33).abs() <= 0.044;
-                    if in_arc1 || in_arc2 {
-                        wave_hits += 1.0;
+                    if waves == 0 {
+                        // Чёткий крестик × справа для беззвучного режима
+                        let mx = x - 0.72;
+                        let my = y - 0.50;
+                        if mx.abs() <= 0.17 && my.abs() <= 0.17 {
+                            let d1 = (mx - my).abs() / std::f32::consts::SQRT_2;
+                            let d2 = (mx + my).abs() / std::f32::consts::SQRT_2;
+                            if d1 <= 0.044 || d2 <= 0.044 {
+                                mute_hits += 1.0;
+                            }
+                        }
+                    } else {
+                        // От 1 до 3 звуковых волн справа от динамика (как на стандартном значке Windows)
+                        let dx = x - 0.44;
+                        let dy = y - 0.50;
+                        let r = (dx * dx + dy * dy).sqrt();
+                        let angle = dy.atan2(dx).abs();
+
+                        let in_arc1 = waves >= 1 && angle <= 0.66 && (r - 0.16).abs() <= 0.042;
+                        let in_arc2 = waves >= 2 && angle <= 0.72 && (r - 0.31).abs() <= 0.042;
+                        let in_arc3 = waves >= 3 && angle <= 0.76 && (r - 0.46).abs() <= 0.042;
+                        if in_arc1 || in_arc2 || in_arc3 {
+                            wave_hits += 1.0;
+                        }
                     }
                 }
             }
@@ -519,14 +556,17 @@ fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
             let samples = (SS * SS) as f32;
             let body_a = body_hits / samples;
             let wave_a = wave_hits / samples;
-            let total_a = (body_a + wave_a).min(1.0);
+            let mute_a = mute_hits / samples;
+            let sum_parts = body_a + wave_a + mute_a;
+            let total_a = sum_parts.min(1.0);
             if total_a > 0.0 {
-                // Корпус динамика: чистый светлый #f2f1fa, волны: фирменная лаванда #a99bff
-                let w_body = body_a / (body_a + wave_a);
-                let w_wave = wave_a / (body_a + wave_a);
-                let r = (242.0 * w_body + 169.0 * w_wave).round() as u8;
-                let g = (241.0 * w_body + 155.0 * w_wave).round() as u8;
-                let b = (250.0 * w_body + 255.0 * w_wave).round() as u8;
+                // Корпус динамика: #f2f1fa, волны: лаванда #a99bff, крестик мута: #fb7185
+                let w_body = body_a / sum_parts;
+                let w_wave = wave_a / sum_parts;
+                let w_mute = mute_a / sum_parts;
+                let r = (242.0 * w_body + 169.0 * w_wave + 251.0 * w_mute).round() as u8;
+                let g = (241.0 * w_body + 155.0 * w_wave + 113.0 * w_mute).round() as u8;
+                let b = (250.0 * w_body + 255.0 * w_wave + 133.0 * w_mute).round() as u8;
                 let a = (total_a * 255.0).round() as u8;
 
                 let idx = (py * SIZE + px) * 4;
@@ -539,6 +579,29 @@ fn build_tray_speaker_icon() -> tauri::image::Image<'static> {
     }
 
     tauri::image::Image::new_owned(rgba, SIZE as u32, SIZE as u32)
+}
+
+fn cached_tray_icon(bucket: usize) -> &'static tauri::image::Image<'static> {
+    static ICONS: std::sync::OnceLock<[tauri::image::Image<'static>; 4]> = std::sync::OnceLock::new();
+    let icons = ICONS.get_or_init(|| [
+        build_tray_speaker_icon(0),
+        build_tray_speaker_icon(1),
+        build_tray_speaker_icon(2),
+        build_tray_speaker_icon(3),
+    ]);
+    &icons[bucket.min(3)]
+}
+
+static LAST_TRAY_BUCKET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+fn sync_tray_volume_icon(app: &tauri::AppHandle, volume: u8, muted: bool) {
+    let bucket = volume_bucket(volume, muted);
+    let prev = LAST_TRAY_BUCKET.swap(bucket, std::sync::atomic::Ordering::Relaxed);
+    if prev != bucket {
+        if let Some(tray) = app.tray_by_id("eqplus-tray") {
+            let _ = tray.set_icon(Some(cached_tray_icon(bucket).clone()));
+        }
+    }
 }
 
 #[tauri::command]
@@ -803,7 +866,11 @@ pub fn run() {
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
-            let mut tray_builder = TrayIconBuilder::new()
+            let (init_vol, init_muted) = app.state::<AppState>().engine.get_master_volume();
+            let init_bucket = volume_bucket(init_vol, init_muted);
+            LAST_TRAY_BUCKET.store(init_bucket, std::sync::atomic::Ordering::Relaxed);
+
+            let mut tray_builder = TrayIconBuilder::with_id("eqplus-tray")
                 .show_menu_on_left_click(false)
                 .show_menu_on_right_click(false)
                 .tooltip("EQPlus — Клик: мини-микшер")
@@ -832,10 +899,18 @@ pub fn run() {
                     _ => {}
                 });
 
-            tray_builder = tray_builder.icon(build_tray_speaker_icon());
+            tray_builder = tray_builder.icon(cached_tray_icon(init_bucket).clone());
             let tray = tray_builder.build(app)?;
             let _ = tray.set_show_menu_on_left_click(false);
             let _ = tray.set_show_menu_on_right_click(false);
+
+            // Лёгкое отслеживание громкости Windows: обновляем волны на иконке трея только при смене уровня
+            let tray_watch_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+                let (v, m) = tray_watch_handle.state::<AppState>().engine.get_master_volume();
+                sync_tray_volume_icon(&tray_watch_handle, v, m);
+            });
 
             // Предзагружаем скрытое окно мини-микшера в фоне через 500мс — открывается мгновенно с первого клика
             let prewarm_handle = app.handle().clone();
