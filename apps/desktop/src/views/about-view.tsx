@@ -144,7 +144,17 @@ export function AboutView() {
             <span>Автор и мейнтейнер: </span>
             <span className="font-semibold text-accent-soft">reportbabysmoke-dot</span>
           </div>
-          <div className="font-normal text-fg/75">Лицензия проекта: MIT License (открытый исходный код)</div>
+          <div className="flex flex-wrap items-center gap-1.5 font-normal text-fg/75">
+            <span>Лицензия проекта: MIT License (открытый исходный код) —</span>
+            <button
+              type="button"
+              onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS/blob/main/LICENSE')}
+              className="inline-flex items-center gap-1 font-semibold text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
+            >
+              показать лицензию
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </section>
 

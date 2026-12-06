@@ -4,13 +4,13 @@ import { cn } from '../../lib/cn'
 
 const MIN_F = 20
 const MAX_F = 20000
-const RANGE = 15
+const RANGE = 20
 const W = 1000
 const H = 300
 const SAMPLES = 220
 
 const xOf = (f: number) => Math.log10(f / MIN_F) / Math.log10(MAX_F / MIN_F)
-const yOf = (db: number) => (RANGE - clamp(db, -RANGE, RANGE)) / (2 * RANGE)
+const yOf = (db: number) => (RANGE - clamp(db, -(RANGE - 0.8), RANGE - 0.8)) / (2 * RANGE)
 
 const MINOR_GRID = [30, 40, 60, 70, 80, 90, 300, 400, 600, 700, 800, 900, 3000, 4000, 6000, 7000, 8000, 9000]
 const MAJOR_GRID = [50, 100, 200, 500, 1000, 2000, 5000, 10000]
