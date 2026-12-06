@@ -387,9 +387,12 @@ export function useEqualizer() {
       if (!nextId) return
       setDeviceIdState((prev) => (prev === nextId ? prev : nextId))
       void refreshDevices()
-      void fetchApoStatus().then((apo) => {
-        if (apo) setApoStatus(apo)
-      })
+      window.setTimeout(() => {
+        void refreshDevices()
+        void fetchApoStatus().then((apo) => {
+          if (apo) setApoStatus(apo)
+        })
+      }, 150)
     }).then((fn) => {
       unlistenDevice = fn
     })

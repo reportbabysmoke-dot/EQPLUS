@@ -195,7 +195,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                 window.setTimeout(() => void eq.refreshApoStatus(), 150)
               }}
               className={cn(
-                'glow-hover flex items-center gap-4 rounded-lg border bg-panel px-4 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60',
+                'glow-hover flex cursor-pointer items-center gap-4 rounded-lg border bg-panel px-4 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60',
                 selected ? 'border-accent/60 bg-accent/5' : 'border-line hover:border-muted/60',
               )}
             >

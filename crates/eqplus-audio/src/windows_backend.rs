@@ -388,7 +388,8 @@ pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
             });
         }
 
-        out.sort_by_key(|d| !d.is_default);
+        // Стабильная сортировка по имени/ID, чтобы карточки не прыгали местами при смене устройства по умолчанию
+        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         out
     }
 }
@@ -435,7 +436,8 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
             });
         }
 
-        out.sort_by_key(|d| !d.is_default);
+        // Стабильная сортировка по имени/ID, чтобы карточки не прыгали местами при смене устройства по умолчанию
+        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         out
     }
 }
