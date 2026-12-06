@@ -22,6 +22,7 @@ import {
   fetchMasterVolume,
   fetchMixerChannels,
   fetchOutputDevices,
+  fetchTelemetry,
   getInitialState,
   isTauriRuntime,
   pushEqSettings,
@@ -43,32 +44,102 @@ const ICON_MAP: Record<string, LucideIcon> = {
   game: Gamepad2,
 }
 
+/** Преобразует уровень сигнала в дБ (-60..0) в визуальную долю 0..1 для белой полоски активности */
+function dbToMeterFraction(db: number): number {
+  if (!Number.isFinite(db) || db <= -58) return 0
+  const linear = Math.pow(10, Math.min(0, db) / 20)
+  return Math.min(1, Math.max(0, Math.pow(linear, 0.65)))
+}
+
+type MeterSliderProps = {
+  value: number
+  max: number
+  muted: boolean
+  peakFraction: number
+  ariaLabel: string
+  onChange: (next: number) => void
+  onWheelStep: (delta: number) => void
+}
+
+function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onWheelStep }: MeterSliderProps) {
+  const effectiveValue = muted ? 0 : value
+  const volPercent = max > 0 ? Math.min(100, Math.max(0, (effectiveValue / max) * 100)) : 0
+  const meterPercent = muted || effectiveValue === 0 ? 0 : Math.min(volPercent, volPercent * peakFraction)
+
+  return (
+    <div
+      className="relative flex h-5 flex-1 items-center"
+      onWheel={(e) => {
+        e.preventDefault()
+        onWheelStep(e.deltaY < 0 ? 1 : -1)
+      }}
+    >
+      {/* Базовый трек */}
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-raised">
+        {/* Заполненная громкость цветом акцента */}
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-accent/55"
+          style={{ width: `${volPercent}%` }}
+        />
+        {/* Белая светящаяся полоска живого звука (как в EarTrumpet / Windows) */}
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-white/95 shadow-[0_0_8px_rgba(255,255,255,0.9)] transition-[width] duration-75 ease-out"
+          style={{ width: `${meterPercent}%` }}
+        />
+      </div>
+
+      {/* Ползунок */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)] transition-transform duration-75"
+        style={{ left: `${volPercent}%` }}
+      />
+
+      {/* Нативный range поверх для плавного перетаскивания и клавиатуры */}
+      <input
+        type="range"
+        min={0}
+        max={max}
+        value={effectiveValue}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={ariaLabel}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  )
+}
+
 export function TrayMixerView() {
   const [visible, setVisible] = useState(false)
   const [masterVol, setMasterVol] = useState(100)
   const [masterMuted, setMasterMuted] = useState(false)
+  const [masterPeak, setMasterPeak] = useState(0)
   const [channels, setChannels] = useState<BackendMixerChannel[]>([])
   const [devices, setDevices] = useState<BackendOutputDevice[]>([])
   const [deviceId, setDeviceId] = useState('')
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
 
-  const refresh = useCallback(async () => {
-    const [master, list, devs] = await Promise.all([
-      fetchMasterVolume(),
-      fetchMixerChannels(),
-      fetchOutputDevices(),
-    ])
+  const refreshDevicesAndMaster = useCallback(async () => {
+    const [master, devs] = await Promise.all([fetchMasterVolume(), fetchOutputDevices()])
     if (master) {
       setMasterVol(master.volume)
       setMasterMuted(master.muted)
     }
-    if (list) {
-      setChannels(list)
-    }
     if (devs && devs.length > 0) {
       setDevices(devs)
       setDeviceId((prev) => prev || devs.find((d) => d.isDefault)?.id || devs[0].id)
+    }
+  }, [])
+
+  const refreshLiveLevels = useCallback(async () => {
+    const [list, tel] = await Promise.all([fetchMixerChannels(), fetchTelemetry()])
+    if (list) {
+      setChannels(list)
+    }
+    if (tel) {
+      const peakDb = Math.max(tel.leftDb, tel.rightDb)
+      setMasterPeak(dbToMeterFraction(peakDb))
     }
   }, [])
 
@@ -90,8 +161,11 @@ export function TrayMixerView() {
       const nextVisible = Boolean(ev.payload)
       setVisible(nextVisible)
       if (nextVisible) {
-        void refresh()
+        void refreshDevicesAndMaster()
+        void refreshLiveLevels()
         void loadEqState()
+      } else {
+        setMasterPeak(0)
       }
     }).then((fn) => {
       unlisten = fn
@@ -99,12 +173,13 @@ export function TrayMixerView() {
     return () => {
       unlisten?.()
     }
-  }, [refresh, loadEqState])
+  }, [refreshDevicesAndMaster, refreshLiveLevels, loadEqState])
 
   useEffect(() => {
     if (!isTauriRuntime()) {
       setVisible(true)
-      void refresh()
+      void refreshDevicesAndMaster()
+      void refreshLiveLevels()
       void loadEqState()
       return
     }
@@ -113,20 +188,28 @@ export function TrayMixerView() {
       .then((isVis) => {
         if (isVis) {
           setVisible(true)
-          void refresh()
+          void refreshDevicesAndMaster()
+          void refreshLiveLevels()
           void loadEqState()
         }
       })
       .catch(() => {})
-  }, [refresh, loadEqState])
+  }, [refreshDevicesAndMaster, refreshLiveLevels, loadEqState])
 
+  // Живое обновление полосок звука (~11 FPS) только пока мини-микшер открыт
   useEffect(() => {
     if (!visible) return
-    const timer = window.setInterval(() => {
-      void refresh()
-    }, 1200)
-    return () => window.clearInterval(timer)
-  }, [visible, refresh])
+    const liveTimer = window.setInterval(() => {
+      void refreshLiveLevels()
+    }, 90)
+    const metaTimer = window.setInterval(() => {
+      void refreshDevicesAndMaster()
+    }, 1500)
+    return () => {
+      window.clearInterval(liveTimer)
+      window.clearInterval(metaTimer)
+    }
+  }, [visible, refreshLiveLevels, refreshDevicesAndMaster])
 
   // Закрытие по Esc
   useEffect(() => {
@@ -271,18 +354,14 @@ export function TrayMixerView() {
             )}
           </button>
 
-          <input
-            type="range"
-            min={0}
+          <MeterSlider
+            value={masterVol}
             max={100}
-            value={masterMuted ? 0 : masterVol}
-            onChange={(e) => handleMasterChange(Number(e.target.value), false)}
-            onWheel={(e) => {
-              e.preventDefault()
-              handleMasterChange(masterVol + (e.deltaY < 0 ? 4 : -4), false)
-            }}
-            aria-label="Общая громкость Windows"
-            className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-raised accent-[var(--color-accent)]"
+            muted={masterMuted}
+            peakFraction={masterPeak}
+            ariaLabel="Общая громкость Windows"
+            onChange={(v) => handleMasterChange(v, false)}
+            onWheelStep={(dir) => handleMasterChange(masterVol + dir * 4, false)}
           />
 
           <span className="w-9 shrink-0 text-right text-xs font-bold tabular-nums text-fg">
@@ -292,7 +371,7 @@ export function TrayMixerView() {
       </div>
 
       {/* Список запущенных приложений */}
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5">
         {channels.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center text-xs text-muted">
             <Volume2 className="size-6 opacity-40" aria-hidden="true" />
@@ -303,6 +382,7 @@ export function TrayMixerView() {
             const FallbackIcon = ICON_MAP[ch.iconHint] ?? Monitor
             const isBoosted = ch.volume > 100
             const maxRange = isBoosted ? 200 : 100
+            const appPeak = dbToMeterFraction(Math.max(ch.peakLeftDb, ch.peakRightDb))
             return (
               <div
                 key={ch.id}
@@ -329,7 +409,7 @@ export function TrayMixerView() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => handleChannelChange(ch.id, ch.volume, !ch.muted)}
@@ -348,18 +428,16 @@ export function TrayMixerView() {
                     )}
                   </button>
 
-                  <input
-                    type="range"
-                    min={0}
+                  <MeterSlider
+                    value={ch.volume}
                     max={maxRange}
-                    value={ch.muted ? 0 : ch.volume}
-                    onChange={(e) => handleChannelChange(ch.id, Number(e.target.value), false)}
-                    onWheel={(e) => {
-                      e.preventDefault()
-                      handleChannelChange(ch.id, Math.min(maxRange, Math.max(0, ch.volume + (e.deltaY < 0 ? 5 : -5))), false)
-                    }}
-                    aria-label={`Громкость ${ch.name}`}
-                    className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-raised accent-[var(--color-accent)]"
+                    muted={ch.muted}
+                    peakFraction={appPeak}
+                    ariaLabel={`Громкость ${ch.name}`}
+                    onChange={(v) => handleChannelChange(ch.id, v, false)}
+                    onWheelStep={(dir) =>
+                      handleChannelChange(ch.id, Math.min(maxRange, Math.max(0, ch.volume + dir * 5)), false)
+                    }
                   />
                 </div>
               </div>
