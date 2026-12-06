@@ -534,7 +534,7 @@ export function TrayMixerView() {
                       ch.muted ? 'text-hot' : isBoosted ? 'text-accent' : 'text-fg/80',
                     )}
                   >
-                    {ch.muted ? 'MUTE' : `${ch.volume}%`}
+                    {ch.muted ? 'ВЫКЛ' : `${ch.volume}%`}
                   </span>
                 </div>
 

@@ -815,7 +815,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Показывать индикатор «СТРИМ»</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Показывать индикатор «Режим стримера»</span>
                       <span className="text-xs font-normal text-fg/65">
                         Отображать статусную плашку режима стримера и кнопку быстрого выключения в сайдбаре
                       </span>
@@ -823,7 +823,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     <Switch
                       checked={streamer.showStatusBanner}
                       onChange={(v) => updateStreamer({ showStatusBanner: v })}
-                      label="Показывать индикатор СТРИМ"
+                      label="Показывать индикатор Режим стримера"
                     />
                   </div>
                 </div>
