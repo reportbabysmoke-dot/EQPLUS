@@ -2,7 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { App } from './App'
+import { initAppearance } from './lib/appearance'
 import './index.css'
+
+initAppearance()
 
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault()

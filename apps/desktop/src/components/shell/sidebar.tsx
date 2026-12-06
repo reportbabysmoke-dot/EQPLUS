@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AudioWaveform, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
 
@@ -29,14 +30,23 @@ type SidebarProps = {
 
 export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enabled, presetName, telemetry }: SidebarProps) {
   const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
+  const [showZoomHint, setShowZoomHint] = useState<boolean>(() => loadAppearance().showZoomHint)
 
   useEffect(() => {
     const onZoom = (e: Event) => {
       const val = (e as CustomEvent<number>).detail
       if (typeof val === 'number' && Number.isFinite(val)) setZoom(val)
     }
+    const onAppearance = (e: Event) => {
+      const next = (e as CustomEvent<AppearanceSettings>).detail
+      if (next) setShowZoomHint(next.showZoomHint)
+    }
     window.addEventListener('eqplus-zoom-changed', onZoom)
-    return () => window.removeEventListener('eqplus-zoom-changed', onZoom)
+    window.addEventListener(APPEARANCE_EVENT, onAppearance)
+    return () => {
+      window.removeEventListener('eqplus-zoom-changed', onZoom)
+      window.removeEventListener(APPEARANCE_EVENT, onAppearance)
+    }
   }, [])
 
   const zoomPercent = Math.round(zoom * 100)
@@ -105,7 +115,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
         </button>
       </nav>
 
-      {zoomPercent !== 100 && (
+      {showZoomHint && zoomPercent !== 100 && (
         <div className="px-3 pb-2">
           <button
             type="button"

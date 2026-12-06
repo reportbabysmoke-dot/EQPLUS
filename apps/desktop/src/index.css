@@ -68,19 +68,35 @@ body {
   font-size: 10pt;
   font-weight: 600;
   user-select: none;
-  background-image: radial-gradient(rgb(169 155 255 / 0.03) 1px, transparent 1px);
+  background-image: radial-gradient(color-mix(in srgb, var(--color-accent) 4%, transparent) 1px, transparent 1px);
   background-size: 4px 4px;
   font-feature-settings: 'tnum' 1;
+}
+
+html[data-dot-grid='false'] body {
+  background-image: none;
+}
+
+html[data-compact='true'] body {
+  font-size: 9.25pt;
+}
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 select option {
   @apply bg-panel text-fg;
 }
 
-/* Тёмно-лавандовые полосы прокрутки в стиле EQPlus */
+/* Тёмные полосы прокрутки в цветах активной темы EQPlus */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2c2c42 #09090d;
+  scrollbar-color: var(--color-line) var(--color-base);
 }
 
 ::-webkit-scrollbar {
@@ -89,21 +105,21 @@ select option {
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090d;
+  background: var(--color-base);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2c2c42;
+  background: var(--color-line);
   border-radius: 9999px;
-  border: 1px solid #09090d;
+  border: 1px solid var(--color-base);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #a99bff;
+  background: var(--color-accent);
 }
 
 ::-webkit-scrollbar-corner {
-  background: #09090d;
+  background: var(--color-base);
 }
 
 @utility font-pixel {

@@ -1,4 +1,4 @@
-import { ShieldCheck, Zap } from 'lucide-react'
+import { ShieldCheck, X, Zap } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { BandSliders } from '../components/eq/band-sliders'
 import { EqToolbar } from '../components/eq/eq-toolbar'
@@ -38,8 +38,16 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
       )}
 
       {eq.apoMessage && (
-        <div className="rounded-lg border border-ok/40 bg-ok/10 px-4 py-2 text-xs text-fg">
-          {eq.apoMessage}
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-ok/40 bg-ok/10 px-4 py-2 text-xs text-fg">
+          <span>{eq.apoMessage}</span>
+          <button
+            type="button"
+            onClick={eq.clearApoMessage}
+            aria-label="Скрыть уведомление"
+            className="flex size-5 shrink-0 items-center justify-center rounded text-fg/70 transition-colors hover:bg-ok/20 hover:text-fg"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
 

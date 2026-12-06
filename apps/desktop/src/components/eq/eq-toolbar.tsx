@@ -128,25 +128,25 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           onClick={() => void eq.toggleTestSound()}
           title="Включить встроенный тест DSP-движка (бас + аккорд + хэт)"
           className={cn(
-            'btn-pixel flex h-9 items-center gap-2 border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+            'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
             eq.testSoundPlaying
               ? 'border-ok bg-ok/20 text-ok'
               : 'border-accent/40 bg-raised text-fg hover:border-accent/70',
           )}
         >
           {eq.testSoundPlaying ? (
-            <Square className="size-3.5 fill-current" aria-hidden="true" />
+            <Square className="size-3.5 shrink-0 fill-current" aria-hidden="true" />
           ) : (
-            <Play className="size-3.5 fill-current text-accent" aria-hidden="true" />
+            <Play className="size-3.5 shrink-0 fill-current text-accent" aria-hidden="true" />
           )}
           {eq.testSoundPlaying ? 'Стоп' : 'Тест'}
         </button>
         <button
           type="button"
           onClick={() => eq.applyPreset('flat')}
-          className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70 focus-visible:ring-2 focus-visible:ring-accent/60"
+          className="btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70 focus-visible:ring-2 focus-visible:ring-accent/60"
         >
-          <RotateCcw className="size-4 text-accent" aria-hidden="true" />
+          <RotateCcw className="size-4 shrink-0 text-accent" aria-hidden="true" />
           Сброс
         </button>
         <button
@@ -155,14 +155,14 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           aria-checked={eq.enabled}
           onClick={() => eq.setEnabled(!eq.enabled)}
           className={cn(
-            'btn-pixel flex h-9 items-center gap-2 border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+            'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
             eq.enabled ? 'border-accent bg-accent text-base' : 'border-line bg-raised text-muted hover:border-accent/50',
           )}
         >
-          <Power className="size-4" aria-hidden="true" />
+          <Power className="size-4 shrink-0" aria-hidden="true" />
           {eq.enabled ? 'EQ Вкл' : 'EQ Выкл'}
           <span
-            className={cn('size-2', eq.enabled ? 'bg-ok shadow-[0_0_6px] shadow-ok' : 'bg-line')}
+            className={cn('size-2 shrink-0', eq.enabled ? 'bg-ok shadow-[0_0_6px] shadow-ok' : 'bg-line')}
             aria-hidden="true"
           />
         </button>

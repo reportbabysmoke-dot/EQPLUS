@@ -469,6 +469,7 @@ export function useEqualizer() {
     apoStatus,
     apoBusy,
     apoMessage,
+    clearApoMessage: () => setApoMessage(null),
     averageBoost,
     setBand,
     setQuick,
