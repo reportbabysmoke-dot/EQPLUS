@@ -13,6 +13,7 @@ import {
   Speaker,
   Volume2,
   VolumeX,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
@@ -41,7 +42,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
 }
 
 export function TrayMixerView() {
-  const [visible, setVisible] = useState(true)
+  const [visible, setVisible] = useState(false)
   const [masterVol, setMasterVol] = useState(100)
   const [masterMuted, setMasterMuted] = useState(false)
   const [channels, setChannels] = useState<BackendMixerChannel[]>([])
@@ -99,8 +100,22 @@ export function TrayMixerView() {
   }, [refresh, loadEqState])
 
   useEffect(() => {
-    void refresh()
-    void loadEqState()
+    if (!isTauriRuntime()) {
+      setVisible(true)
+      void refresh()
+      void loadEqState()
+      return
+    }
+    void getCurrentWindow()
+      .isVisible()
+      .then((isVis) => {
+        if (isVis) {
+          setVisible(true)
+          void refresh()
+          void loadEqState()
+        }
+      })
+      .catch(() => {})
   }, [refresh, loadEqState])
 
   useEffect(() => {
@@ -187,6 +202,16 @@ export function TrayMixerView() {
           >
             <Maximize2 className="size-3 text-accent" aria-hidden="true" />
             Открыть
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (isTauriRuntime()) void getCurrentWindow().hide()
+            }}
+            aria-label="Скрыть мини-микшер"
+            className="flex size-7 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/50 hover:text-fg"
+          >
+            <X className="size-3.5" aria-hidden="true" />
           </button>
         </div>
       </header>

@@ -16,6 +16,7 @@ use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEve
 struct AppState {
     engine: AudioEngine,
     persisted: Mutex<PersistedState>,
+    tray_mixer_shown_at: Mutex<Option<std::time::Instant>>,
     tray_mixer_hidden_at: Mutex<Option<std::time::Instant>>,
 }
 
@@ -492,7 +493,54 @@ fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>
     }
 }
 
-fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)>) {
+fn build_tray_mixer_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(win) = app.get_webview_window("tray-mixer") {
+        return Ok(win);
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        "tray-mixer",
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("EQPlus Микшер")
+    .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
+    .background_color(tauri::window::Color(9, 9, 13, 255))
+    .inner_size(360.0, 460.0)
+    .decorations(false)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false);
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon).map_err(|e| e.to_string())?;
+    }
+
+    builder.build().map_err(|e| e.to_string())
+}
+
+fn show_tray_mixer_now(app: &tauri::AppHandle, win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) {
+    if let Ok(mut ts) = app.state::<AppState>().tray_mixer_shown_at.lock() {
+        *ts = Some(std::time::Instant::now());
+    }
+    position_tray_mixer(win, click_pos);
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+    let _ = app.emit("tray-mixer-visibility", true);
+
+    // Повторно запрашиваем фокус через 60мс на случай, если панель задач Windows забрала его при клике
+    let win_clone = win.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        if win_clone.is_visible().unwrap_or(false) {
+            let _ = win_clone.set_focus();
+        }
+    });
+}
+
+fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)>, from_menu: bool) {
     if let Some(win) = app.get_webview_window("tray-mixer") {
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
@@ -500,64 +548,43 @@ fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)
             return;
         }
         // Если окно только что скрылось из-за потери фокуса при повторном клике на иконку трея — не открываем его снова
-        let recently_hidden = app
-            .state::<AppState>()
-            .tray_mixer_hidden_at
-            .lock()
-            .ok()
-            .and_then(|g| *g)
-            .map(|t| t.elapsed() < std::time::Duration::from_millis(250))
-            .unwrap_or(false);
-        if recently_hidden {
-            return;
+        if !from_menu {
+            let recently_hidden = app
+                .state::<AppState>()
+                .tray_mixer_hidden_at
+                .lock()
+                .ok()
+                .and_then(|g| *g)
+                .map(|t| t.elapsed() < std::time::Duration::from_millis(250))
+                .unwrap_or(false);
+            if recently_hidden {
+                return;
+            }
         }
-        position_tray_mixer(&win, click_pos);
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-        let _ = app.emit("tray-mixer-visibility", true);
+        if from_menu {
+            // Даём Windows закрыть контекстное меню до показа микшера, чтобы меню не перехватило фокус
+            let app_handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                if let Some(w) = app_handle.get_webview_window("tray-mixer") {
+                    show_tray_mixer_now(&app_handle, &w, click_pos);
+                }
+            });
+        } else {
+            show_tray_mixer_now(app, &win, click_pos);
+        }
         return;
     }
 
-    // Создаём окно WebView2 в фоновой задаче, чтобы не блокировать цикл событий трея Windows
+    // Создаём окно WebView2 в фоновом потоке, чтобы не блокировать цикл событий трея Windows
     let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Some(win) = app_handle.get_webview_window("tray-mixer") {
-            position_tray_mixer(&win, click_pos);
-            let _ = win.show();
-            let _ = win.set_focus();
-            let _ = app_handle.emit("tray-mixer-visibility", true);
-            return;
+    std::thread::spawn(move || {
+        if from_menu {
+            std::thread::sleep(std::time::Duration::from_millis(80));
         }
-
-        let mut builder = WebviewWindowBuilder::new(
-            &app_handle,
-            "tray-mixer",
-            WebviewUrl::App("index.html".into()),
-        )
-        .title("EQPlus Микшер")
-        .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
-        .background_color(tauri::window::Color(9, 9, 13, 255))
-        .inner_size(360.0, 460.0)
-        .decorations(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false);
-
-        if let Some(icon) = app_handle.default_window_icon().cloned() {
-            match builder.icon(icon) {
-                Ok(b) => builder = b,
-                Err(_) => return,
-            }
-        }
-
-        match builder.build() {
+        match build_tray_mixer_window(&app_handle) {
             Ok(win) => {
-                position_tray_mixer(&win, click_pos);
-                let _ = win.show();
-                let _ = win.set_focus();
-                let _ = app_handle.emit("tray-mixer-visibility", true);
+                show_tray_mixer_now(&app_handle, &win, click_pos);
             }
             Err(err) => {
                 debug_log::log_line("ERROR", "tray", &format!("failed to build tray-mixer window: {err}"));
@@ -680,6 +707,7 @@ pub fn run() {
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
+            tray_mixer_shown_at: Mutex::new(None),
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
@@ -692,10 +720,10 @@ pub fn run() {
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .tooltip("EQPlus — Системный эквалайзер и микшер")
+                .tooltip("EQPlus — ЛКМ: мини-микшер, ПКМ: меню")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "mixer" => {
-                        toggle_tray_mixer_window(app, None);
+                        toggle_tray_mixer_window(app, None, true);
                     }
                     "show" => {
                         if let Some(mixer) = app.get_webview_window("tray-mixer") {
@@ -735,7 +763,7 @@ pub fn run() {
                             .map(|g| g.preferences.tray_mixer)
                             .unwrap_or(true);
                         if use_tray_mixer {
-                            toggle_tray_mixer_window(app, Some((position.x, position.y)));
+                            toggle_tray_mixer_window(app, Some((position.x, position.y)), false);
                         } else if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.unminimize();
@@ -762,7 +790,15 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray_builder = tray_builder.icon(icon);
             }
-            tray_builder.build(app)?;
+            let tray = tray_builder.build(app)?;
+            let _ = tray.set_show_menu_on_left_click(false);
+
+            // Предзагружаем скрытое окно мини-микшера в фоне через 500мс — открывается мгновенно с первого клика
+            let prewarm_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let _ = build_tray_mixer_window(&prewarm_handle);
+            });
 
             if start_minimized {
                 if let Some(win) = app.get_webview_window("main") {
@@ -779,6 +815,19 @@ pub fn run() {
             if window.label() == "tray-mixer" {
                 match event {
                     WindowEvent::Focused(false) => {
+                        // Игнорируем потерю фокуса в первые 600мс после показа (передача фокуса от панели задач/меню)
+                        let just_shown = window
+                            .app_handle()
+                            .state::<AppState>()
+                            .tray_mixer_shown_at
+                            .lock()
+                            .ok()
+                            .and_then(|g| *g)
+                            .map(|t| t.elapsed() < std::time::Duration::from_millis(600))
+                            .unwrap_or(false);
+                        if just_shown {
+                            return;
+                        }
                         if let Ok(mut ts) = window.app_handle().state::<AppState>().tray_mixer_hidden_at.lock() {
                             *ts = Some(std::time::Instant::now());
                         }
