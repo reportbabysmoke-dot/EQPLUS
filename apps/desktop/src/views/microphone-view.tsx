@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Mic, Sparkles } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
-import { isTauriRuntime } from '../services/tauri'
+import { isTauriRuntime, setMicCaptureActive } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Knob } from '../components/ui/knob'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -65,6 +65,13 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const useLive = isTauriRuntime()
   const [selectedPresetId, setSelectedPresetId] = useState(MIC_PRESETS[0].id)
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null)
+
+  useEffect(() => {
+    void setMicCaptureActive(true)
+    return () => {
+      void setMicCaptureActive(false)
+    }
+  }, [])
 
   const left = useLive ? eq.telemetry.micLeftDb : sim.left
   const right = useLive ? eq.telemetry.micRightDb : sim.right

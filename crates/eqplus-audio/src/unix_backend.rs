@@ -49,6 +49,7 @@ pub fn spawn_engine_thread(
     _settings: std::sync::Arc<std::sync::Mutex<EqSettings>>,
     _selected_device: std::sync::Arc<std::sync::Mutex<String>>,
     _mic_settings: std::sync::Arc<std::sync::Mutex<MicSettings>>,
+    _mic_capture_active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     telemetry: std::sync::Arc<std::sync::Mutex<TelemetrySnapshot>>,
 ) {
     if let Ok(mut t) = telemetry.lock() {

@@ -1015,16 +1015,33 @@ pub fn spawn_engine_thread(
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,
     mic_settings: Arc<Mutex<MicSettings>>,
+    mic_capture_active: Arc<AtomicBool>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
 ) {
     let mic_settings_for_mic = Arc::clone(&mic_settings);
+    let mic_active_for_mic = Arc::clone(&mic_capture_active);
     let telemetry_for_mic = Arc::clone(&telemetry);
     std::thread::Builder::new()
         .name("eqplus-mic-engine".into())
         .spawn(move || {
             let _com = ComGuard::init();
             loop {
-                if let Err(_err) = run_mic_session(&mic_settings_for_mic, &telemetry_for_mic) {
+                let want_mic = mic_active_for_mic.load(Ordering::Relaxed)
+                    || mic_settings_for_mic
+                        .lock()
+                        .map(|m| m.listen_to_device)
+                        .unwrap_or(false);
+                if !want_mic {
+                    if let Ok(mut t) = telemetry_for_mic.lock() {
+                        t.mic_left_db = -60.0;
+                        t.mic_right_db = -60.0;
+                    }
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                if let Err(_err) =
+                    run_mic_session(&mic_settings_for_mic, &mic_active_for_mic, &telemetry_for_mic)
+                {
                     if let Ok(mut t) = telemetry_for_mic.lock() {
                         t.mic_left_db = -60.0;
                         t.mic_right_db = -60.0;
@@ -1081,6 +1098,7 @@ fn resample_stereo_linear(src: &[f32], src_sr: u32, dst_sr: u32, out: &mut Vec<f
 
 fn run_mic_session(
     mic_settings: &Arc<Mutex<MicSettings>>,
+    mic_capture_active: &Arc<AtomicBool>,
     telemetry: &Arc<Mutex<TelemetrySnapshot>>,
 ) -> Result<(), String> {
     unsafe {
@@ -1154,6 +1172,14 @@ fn run_mic_session(
 
         loop {
             let cur_mic = mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+
+            if !mic_capture_active.load(Ordering::Relaxed) && !cur_mic.listen_to_device {
+                let _ = cap_client.Stop();
+                if let Some((rc_client, ..)) = monitor_stream {
+                    let _ = rc_client.Stop();
+                }
+                return Ok(());
+            }
 
             if last_check.elapsed() > Duration::from_secs(1) {
                 last_check = Instant::now();

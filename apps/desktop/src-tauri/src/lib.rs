@@ -161,6 +161,11 @@ fn get_telemetry(app: State<'_, AppState>) -> TelemetrySnapshot {
 }
 
 #[tauri::command]
+fn set_mic_capture_active(app: State<'_, AppState>, active: bool) {
+    app.engine.set_mic_capture_active(active);
+}
+
+#[tauri::command]
 fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
     app.engine.update_mic_settings(mic.clone());
     if let Ok(mut guard) = app.persisted.lock() {
@@ -654,6 +659,7 @@ pub fn run() {
             get_master_volume,
             set_master_volume,
             get_telemetry,
+            set_mic_capture_active,
             set_mic_settings,
             set_preferences,
             toggle_test_sound,

@@ -38,6 +38,7 @@ pub struct AudioEngine {
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,
     mic_settings: Arc<Mutex<MicSettings>>,
+    mic_capture_active: Arc<AtomicBool>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
     test_sound_running: Arc<AtomicBool>,
 }
@@ -51,6 +52,7 @@ impl AudioEngine {
         let settings = Arc::new(Mutex::new(initial_settings.clamped()));
         let selected_device = Arc::new(Mutex::new(initial_device_id));
         let mic_settings = Arc::new(Mutex::new(initial_mic));
+        let mic_capture_active = Arc::new(AtomicBool::new(false));
         let telemetry = Arc::new(Mutex::new(TelemetrySnapshot::default()));
         let test_sound_running = Arc::new(AtomicBool::new(false));
 
@@ -58,6 +60,7 @@ impl AudioEngine {
             Arc::clone(&settings),
             Arc::clone(&selected_device),
             Arc::clone(&mic_settings),
+            Arc::clone(&mic_capture_active),
             Arc::clone(&telemetry),
         );
 
@@ -65,9 +68,14 @@ impl AudioEngine {
             settings,
             selected_device,
             mic_settings,
+            mic_capture_active,
             telemetry,
             test_sound_running,
         }
+    }
+
+    pub fn set_mic_capture_active(&self, active: bool) {
+        self.mic_capture_active.store(active, Ordering::Relaxed);
     }
 
     pub fn update_eq(&self, next: EqSettings) -> EqSettings {

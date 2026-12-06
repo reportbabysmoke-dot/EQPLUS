@@ -1,11 +1,10 @@
-import { AudioWaveform, LayoutGrid, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { TelemetrySnapshot } from '../../services/tauri'
 
-export type ViewId = 'overview' | 'equalizer' | 'mixer' | 'devices' | 'microphone'
+export type ViewId = 'equalizer' | 'mixer' | 'devices' | 'microphone'
 
 export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
-  { id: 'overview', label: 'Обзор', icon: LayoutGrid },
   { id: 'equalizer', label: 'Эквалайзер', icon: SlidersHorizontal },
   { id: 'mixer', label: 'Микшер', icon: SlidersVertical },
   { id: 'devices', label: 'Устройства', icon: Speaker },
@@ -42,22 +41,17 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               onClick={() => onNavigate(id)}
               aria-current={current ? 'page' : undefined}
               className={cn(
-                'relative flex h-9 items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
+                'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/50',
                 current
-                  ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
-                  : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
+                  ? 'bg-accent/14 text-fg'
+                  : 'text-muted hover:bg-raised/70 hover:text-fg',
               )}
             >
               {current && (
-                <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
-                  {[0, 1, 2, 3].map((d) => (
-                    <span
-                      key={d}
-                      className="h-1 w-0.5 animate-pixel-blink bg-accent"
-                      style={{ animationDelay: `${d * 0.2}s` }}
-                    />
-                  ))}
-                </span>
+                <span
+                  className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+                  aria-hidden="true"
+                />
               )}
               <Icon className={cn('size-4', current && 'text-accent')} aria-hidden="true" />
               <span>{label}</span>
@@ -75,22 +69,17 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           onClick={onOpenSettings}
           aria-expanded={settingsOpen}
           className={cn(
-            'relative flex h-9 items-center gap-3 border px-3 text-sm outline-none transition-[background-color,border-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-accent/60',
+            'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/50',
             settingsOpen
-              ? 'border-accent/30 bg-accent/10 text-fg shadow-[0_0_16px_-6px] shadow-accent/60'
-              : 'border-transparent text-muted hover:border-line hover:bg-raised hover:text-fg',
+              ? 'bg-accent/14 text-fg'
+              : 'text-muted hover:bg-raised/70 hover:text-fg',
           )}
         >
           {settingsOpen && (
-            <span className="absolute inset-y-1.5 left-0 flex w-0.5 flex-col justify-between" aria-hidden="true">
-              {[0, 1, 2, 3].map((d) => (
-                <span
-                  key={d}
-                  className="h-1 w-0.5 animate-pixel-blink bg-accent"
-                  style={{ animationDelay: `${d * 0.2}s` }}
-                />
-              ))}
-            </span>
+            <span
+              className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_rgba(169,155,255,0.85)]"
+              aria-hidden="true"
+            />
           )}
           <Settings className={cn('size-4', settingsOpen && 'text-accent')} aria-hidden="true" />
           Настройки

@@ -241,3 +241,8 @@ export async function pushMasterVolume(volume: number, muted: boolean): Promise<
   if (!isTauriRuntime()) return
   await invoke('set_master_volume', { volume, muted })
 }
+
+export async function setMicCaptureActive(active: boolean): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_mic_capture_active', { active })
+}

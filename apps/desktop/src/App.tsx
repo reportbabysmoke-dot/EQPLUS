@@ -8,7 +8,6 @@ import { DevicesView } from './views/devices-view'
 import { EqualizerView } from './views/equalizer-view'
 import { MicrophoneView } from './views/microphone-view'
 import { MixerView } from './views/mixer-view'
-import { OverviewView } from './views/overview-view'
 
 export function App() {
   const isSettingsWindow =
@@ -36,17 +35,14 @@ export function App() {
       const key = e.key.toLowerCase()
       if (key === '1') {
         e.preventDefault()
-        setView('overview')
+        setView('equalizer')
       } else if (key === '2') {
         e.preventDefault()
-        setView('equalizer')
+        setView('mixer')
       } else if (key === '3') {
         e.preventDefault()
-        setView('mixer')
-      } else if (key === '4') {
-        e.preventDefault()
         setView('devices')
-      } else if (key === '5') {
+      } else if (key === '4') {
         e.preventDefault()
         setView('microphone')
       } else if (key === ',' || key === 'б') {
@@ -93,7 +89,6 @@ export function App() {
           telemetry={eq.telemetry}
         />
         <main className="min-w-0 flex-1 overflow-auto">
-          {view === 'overview' && <OverviewView eq={eq} onOpenEqualizer={() => setView('equalizer')} />}
           {view === 'equalizer' && <EqualizerView eq={eq} />}
           {view === 'mixer' && <MixerView eq={eq} />}
           {view === 'devices' && <DevicesView eq={eq} />}
