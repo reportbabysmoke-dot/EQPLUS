@@ -3,7 +3,7 @@ use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use std::f32::consts::{PI, SQRT_2};
 use std::sync::Arc;
 
-/// Normalized RBJ biquad coefficients (a0 already normalized to 1.0).
+/// Нормализованные коэффициенты биквадратного фильтра RBJ (`a0` уже приведён к `1.0`).
 #[derive(Debug, Clone, Copy)]
 pub struct BiquadCoeffs {
     pub b0: f32,
@@ -99,7 +99,7 @@ impl BiquadCoeffs {
         }
     }
 
-    /// Frequency response magnitude in dB at `freq` Hz.
+    /// Амплитудно-частотная характеристика (дБ) на частоте `freq` Гц.
     pub fn magnitude_db(&self, sample_rate: f32, freq: f32) -> f32 {
         let w = 2.0 * PI * freq / sample_rate;
         let cos1 = w.cos();
@@ -116,7 +116,7 @@ impl BiquadCoeffs {
     }
 }
 
-/// Direct Form II Transposed stereo biquad filter (numerically stable at low frequencies).
+/// Стерео биквадратный фильтр Direct Form II Transposed (численно устойчив на низких частотах).
 #[derive(Debug, Clone, Copy)]
 struct StereoBiquad {
     coeffs: BiquadCoeffs,
@@ -148,7 +148,7 @@ impl StereoBiquad {
         self.z1_r = c.b1 * right - c.a1 * out_r + self.z2_r;
         self.z2_r = c.b2 * right - c.a2 * out_r;
 
-        // Flush denormals to avoid CPU spikes on silent streams.
+        // Обнуляем денормализованные числа, чтобы не грузить ЦП на тишине.
         if self.z1_l.abs() < 1e-25 {
             self.z1_l = 0.0;
         }
@@ -166,7 +166,7 @@ impl StereoBiquad {
     }
 }
 
-/// Smooth soft-knee safety limiter that keeps boosted signals (>100% loudness) below 0 dBFS.
+/// Мягкий защитный лимитер, удерживающий разогнанный сигнал (>100% громкости) ниже 0 dBFS.
 #[inline]
 pub fn soft_limit(sample: f32) -> f32 {
     const KNEE: f32 = 0.78;
@@ -182,7 +182,7 @@ pub fn soft_limit(sample: f32) -> f32 {
     }
 }
 
-/// Convert linear amplitude to dBFS with `-60.0` floor.
+/// Переводит линейную амплитуду в dBFS с нижним порогом `floor_db`.
 #[inline]
 pub fn linear_to_dbfs(linear: f32, floor_db: f32) -> f32 {
     if linear <= 1e-6 {
@@ -213,8 +213,8 @@ fn ear_protection_gain(peak: f32, env: &mut f32, gain: &mut f32, sample_rate: f3
     *gain
 }
 
-/// Complete real-time zero-allocation EQPLUS stereo DSP processor.
-/// Uses the 10-band EQ stage (quick controls are linked macro-controls in the UI).
+/// Полноценный стерео DSP-процессор EQPLUS в реальном времени без аллокаций.
+/// Использует 10-полосный каскад EQ (быстрые регуляторы связаны с полосами в UI).
 pub struct EqDspProcessor {
     sample_rate: f32,
     enabled: bool,
@@ -251,7 +251,7 @@ impl EqDspProcessor {
         self.update_settings(settings);
     }
 
-    /// Updates filter coefficients in place without clearing delay lines (click-free).
+    /// Обновляет коэффициенты фильтров на лету без сброса линий задержки (без щелчков).
     pub fn update_settings(&mut self, settings: &EqSettings) {
         let s = settings.clamped();
         self.enabled = s.enabled;
@@ -321,8 +321,8 @@ impl EqDspProcessor {
         (left, right, clipped)
     }
 
-    /// Processes an interleaved stereo `f32` buffer in place.
-    /// Returns `(peak_left_linear, peak_right_linear, clipped)`.
+    /// Обрабатывает чередующийся стереобуфер `f32` на месте.
+    /// Возвращает `(пик_левый_лин, пик_правый_лин, клиппинг)`.
     pub fn process_interleaved_stereo(&mut self, samples: &mut [f32]) -> (f32, f32, bool) {
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
@@ -341,7 +341,7 @@ impl EqDspProcessor {
     }
 }
 
-/// Multi-channel (1..=8ch) zero-allocation EQPLUS DSP processor used by Windows APO (`eqplus_apo.dll`).
+/// Многоканальный (1..=8 каналов) DSP-процессор EQPLUS без аллокаций для Windows APO (`eqplus_apo.dll`).
 pub struct MultiChannelEqDsp {
     sample_rate: f32,
     channels: usize,
@@ -354,7 +354,7 @@ pub struct MultiChannelEqDsp {
     comp_env: f32,
     comp_gain: f32,
     coeffs: [BiquadCoeffs; 10],
-    // Per-channel, per-stage DF2T state: [channel][stage]
+    // Состояния DF2T по каналам и каскадам: [канал][каскад]
     z1: [[f32; 10]; 8],
     z2: [[f32; 10]; 8],
 }
@@ -394,7 +394,7 @@ impl MultiChannelEqDsp {
         }
     }
 
-    /// Processes interleaved `f32` audio in place (`frames * stride` samples).
+    /// Обрабатывает чередующийся `f32`-буфер на месте (`frames * stride` сэмплов).
     pub fn process_interleaved(&mut self, samples: &mut [f32], frames: usize, stride: usize) {
         if (!self.enabled && !self.ear_protection) || stride == 0 || frames == 0 {
             return;
@@ -479,7 +479,7 @@ impl MultiChannelEqDsp {
     }
 }
 
-/// Real-time 48-band logarithmic FFT spectrum analyzer (30 Hz to 18 kHz).
+/// Логарифмический 48-полосный БПФ-анализатор спектра в реальном времени (от 30 Гц до 18 кГц).
 pub struct SpectrumAnalyzerDsp {
     fft_size: usize,
     fft: Arc<dyn Fft<f32>>,
@@ -533,7 +533,7 @@ impl SpectrumAnalyzerDsp {
         }
     }
 
-    /// Computes 48 logarithmic bands in dBFS (`-72.0..=0.0`).
+    /// Вычисляет 48 логарифмических полос спектра в dBFS (`-72.0..=0.0`).
     pub fn compute_bands_db(&mut self) -> Vec<f32> {
         for i in 0..self.fft_size {
             let idx = (self.ring_pos + i) % self.fft_size;
@@ -541,7 +541,7 @@ impl SpectrumAnalyzerDsp {
         }
         self.fft.process(&mut self.scratch);
 
-        // Compensate for Hann window coherent gain (0.5) and FFT length.
+        // Компенсируем когерентное усиление окна Ханна (0.5) и длину БПФ.
         let norm = 2.0 / (self.fft_size as f32 * 0.5);
         let mut out = Vec::with_capacity(SPECTRUM_BANDS);
 
@@ -638,7 +638,7 @@ mod tests {
             .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
             .unwrap();
-        // 1 kHz sits around index 26..28 in 48 log bands from 30 Hz..18 kHz
+        // Частота 1 кГц приходится примерно на индексы 26..28 из 48 логарифмических полос (30 Гц..18 кГц)
         assert!(
             (24..=30).contains(&peak_idx),
             "expected 1 kHz peak around band 26, got band {peak_idx} ({peak_db} dB)"

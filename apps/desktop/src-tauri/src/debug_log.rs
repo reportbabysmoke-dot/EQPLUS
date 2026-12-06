@@ -30,7 +30,7 @@ fn format_utc_now() -> String {
     let min = (rem % 3600) / 60;
     let sec = rem % 60;
 
-    // Howard Hinnant civil-from-days algorithm
+    // Алгоритм Говарда Хиннанта для перевода дней в календарную дату UTC
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;

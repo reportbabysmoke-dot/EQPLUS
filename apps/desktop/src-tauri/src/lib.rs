@@ -482,8 +482,8 @@ mod single_instance {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    /// Acquires the app-wide mutex. If another instance is already running,
-    /// signals it to show its main window and exits this duplicate process.
+    /// Захватывает мьютекс приложения. Если другой экземпляр уже запущен,
+    /// подаёт ему сигнал показать главное окно и завершает дублирующий процесс.
     pub fn acquire_or_exit() -> usize {
         unsafe {
             let mutex_name = wide("Local\\EQPlus_SingleInstance_Mutex_v1");

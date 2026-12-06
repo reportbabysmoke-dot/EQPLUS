@@ -6,7 +6,7 @@ const APO_CONFIG_DIR: &str = r"C:\Program Files\EqualizerAPO\config";
 const EQPLUS_APO_FILE: &str = "eqplus_live.txt";
 const INCLUDE_DIRECTIVE: &str = "Include: eqplus_live.txt";
 
-/// Checks whether Equalizer APO's config directory exists on Windows.
+/// Проверяет, существует ли папка конфигурации Equalizer APO в Windows.
 pub fn detect_apo_dir() -> Option<PathBuf> {
     let p = PathBuf::from(APO_CONFIG_DIR);
     if p.is_dir() {
@@ -16,7 +16,7 @@ pub fn detect_apo_dir() -> Option<PathBuf> {
     }
 }
 
-/// Generates Equalizer APO filter directives matching `EqSettings`.
+/// Генерирует директивы фильтров Equalizer APO, соответствующие `EqSettings`.
 pub fn render_apo_config(settings: &EqSettings) -> String {
     let s = settings.clamped();
     if !s.enabled {
@@ -59,8 +59,8 @@ pub fn render_apo_config(settings: &EqSettings) -> String {
     out
 }
 
-/// Attempts to write `eqplus_live.txt` into Equalizer APO's config folder.
-/// Returns `true` if Equalizer APO is installed and synced successfully.
+/// Пытается записать `eqplus_live.txt` в папку конфигурации Equalizer APO.
+/// Возвращает `true`, если Equalizer APO установлен и успешно синхронизирован.
 pub fn sync_apo_config(settings: &EqSettings) -> bool {
     let Some(dir) = detect_apo_dir() else {
         return false;
@@ -72,7 +72,7 @@ pub fn sync_apo_config(settings: &EqSettings) -> bool {
         return false;
     }
 
-    // Ensure main config.txt includes eqplus_live.txt without destroying user's config.
+    // Подключаем eqplus_live.txt в основном config.txt, не затирая пользовательский конфиг.
     let main_config = dir.join("config.txt");
     if let Ok(existing) = fs::read_to_string(&main_config) {
         if !existing.contains(EQPLUS_APO_FILE) {

@@ -9,8 +9,8 @@ pub const EQPLUS_APO_CLSID: &str = "{E9A15C10-4D2B-4E8A-9F71-52B8E0742026}";
 
 static CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
 
-/// Fixed C-compatible binary struct written by `eqplus-desktop.exe`
-/// and read in real time by `eqplus_apo.dll` inside Windows `audiodg.exe`.
+/// Фиксированная C-совместимая бинарная структура, записываемая `eqplus-desktop.exe`
+/// и считываемая в реальном времени модулем `eqplus_apo.dll` внутри Windows `audiodg.exe`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct LiveDspConfig {
@@ -81,8 +81,8 @@ impl LiveDspConfig {
     }
 }
 
-/// Heartbeat written periodically by `eqplus_apo.dll` inside `audiodg.exe`
-/// so the UI can prove live system-wide processing is active.
+/// Сигнал активности (heartbeat), периодически записываемый `eqplus_apo.dll` внутри `audiodg.exe`,
+/// чтобы интерфейс мог подтвердить активную системную обработку звука.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApoHeartbeat {
@@ -131,8 +131,8 @@ pub fn apo_heartbeat_path() -> PathBuf {
     shared_data_dir().join("apo_status.bin")
 }
 
-/// Writes the binary DSP config to `C:\ProgramData\EQPLUS\live_dsp.bin` so `eqplus_apo.dll`
-/// picks up changes within milliseconds (no admin rights required once directory is initialized).
+/// Записывает бинарную конфигурацию DSP в `C:\ProgramData\EQPLUS\live_dsp.bin`, чтобы `eqplus_apo.dll`
+/// подхватывал изменения за миллисекунды (права администратора не требуются после создания папки).
 pub fn write_live_dsp_config(settings: &EqSettings) -> bool {
     let dir = shared_data_dir();
     let _ = fs::create_dir_all(&dir);
@@ -140,11 +140,11 @@ pub fn write_live_dsp_config(settings: &EqSettings) -> bool {
     let cfg = LiveDspConfig::from_settings(settings);
     let bytes = cfg.to_bytes();
 
-    // Write directly (tiny 72-byte atomic write on NTFS) so readers with FILE_SHARE_WRITE never fail.
+    // Пишем напрямую (короткая атомарная запись на NTFS), чтобы читатели с FILE_SHARE_WRITE не падали.
     fs::write(&path, bytes).is_ok()
 }
 
-/// Reads the heartbeat written by `eqplus_apo.dll` and checks if it was modified recently (< 4s).
+/// Читает сигнал активности от `eqplus_apo.dll` и проверяет, обновлялся ли он недавно (< 4 с).
 pub fn read_apo_heartbeat() -> Option<(ApoHeartbeat, bool)> {
     let path = apo_heartbeat_path();
     let meta = fs::metadata(&path).ok()?;

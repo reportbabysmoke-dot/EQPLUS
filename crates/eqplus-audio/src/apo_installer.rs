@@ -15,7 +15,7 @@ pub struct NativeApoStatus {
     pub device_guid: String,
 }
 
-/// Extracts `{GUID}` from a Windows MMDevice endpoint ID like `{0.0.0.00000000}.{d09e53bb-...}`.
+/// Извлекает `{GUID}` из идентификатора конечной точки Windows MMDevice вида `{0.0.0.00000000}.{d09e53bb-...}`.
 pub fn extract_device_guid(device_id: &str) -> String {
     if let Some((_, guid)) = device_id.rsplit_once("}.") {
         guid.to_string()
@@ -26,7 +26,7 @@ pub fn extract_device_guid(device_id: &str) -> String {
     }
 }
 
-/// Locates `eqplus_apo.dll` next to the executable, in Tauri resources, or in dev target dir.
+/// Находит `eqplus_apo.dll` рядом с исполняемым файлом, в ресурсах Tauri или в папке сборки dev.
 pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -50,7 +50,7 @@ pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
     None
 }
 
-/// Reads Windows Registry directly via Win32 API (ZERO child processes, ZERO console flashes!).
+/// Читает реестр Windows напрямую через Win32 API (без дочерних процессов и мигания консоли).
 #[cfg(windows)]
 pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
     use windows::core::PCWSTR;

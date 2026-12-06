@@ -33,7 +33,7 @@ pub fn backend_name() -> &'static str {
     }
 }
 
-/// Thread-safe handle to the live EQPLUS audio engine shared with Tauri commands.
+/// Потокобезопасный дескриптор живого аудиодвижка EQPLUS, разделяемый с командами Tauri.
 pub struct AudioEngine {
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,

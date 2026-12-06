@@ -4,7 +4,7 @@ export type MeterReading = { left: number; right: number; peakLeft: number; peak
 
 const FLOOR = -60
 
-/** Simulated stereo program level in dBFS, so the UI behaves like it is fed by a live engine. */
+/** Симулированный уровень стереосигнала в dBFS для предпросмотра интерфейса вне Tauri. */
 export function useMeterSignal(gainDb: number, boostDb = 0, baseDb = -15) {
   const [reading, setReading] = useState<MeterReading>({ left: FLOOR, right: FLOOR, peakLeft: FLOOR, peakRight: FLOOR })
   const params = useRef({ gainDb, boostDb, baseDb })

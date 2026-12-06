@@ -298,7 +298,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
         })
       })
     } catch {
-      // Keep previous list on transient COM error
+      // Сохраняем предыдущий список при временной ошибке COM
     }
   }
 

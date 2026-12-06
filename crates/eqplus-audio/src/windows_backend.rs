@@ -408,7 +408,7 @@ unsafe fn extract_exe_icon_uncached(exe_path: &str) -> Option<String> {
         return None;
     }
 
-    // Convert BGRA -> RGBA and handle legacy icons without alpha channel
+    // Конвертируем BGRA -> RGBA и обрабатываем старые иконки без альфа-канала
     let has_alpha = pixels.chunks_exact(4).any(|px| px[3] != 0);
     for px in pixels.chunks_exact_mut(4) {
         px.swap(0, 2);
@@ -550,7 +550,7 @@ pub fn list_mixer_channels(_device_id: Option<&str>) -> Vec<MixerChannelInfo> {
                     .unwrap_or(0.0);
                 let peak_db = linear_to_dbfs(peak_lin, -60.0);
 
-                // Group multi-process apps (Discord, Chrome, Firefox, AyuGram) by normalized app name.
+                // Группируем многопроцессные приложения (Discord, Chrome, Firefox, AyuGram) по нормализованному имени.
                 let key = if is_system {
                     "system".to_string()
                 } else {
@@ -734,7 +734,7 @@ pub fn set_mixer_channel(
     }
 }
 
-/// Inspects the ORIGINAL heap pointer from `GetMixFormat()` (never a truncated stack copy!).
+/// Проверяет исходный указатель кучи из `GetMixFormat()` (а не усечённую копию на стеке).
 unsafe fn is_ieee_float_ptr(fmt_ptr: *const WAVEFORMATEX) -> bool {
     if fmt_ptr.is_null() {
         return false;
@@ -751,7 +751,7 @@ unsafe fn is_ieee_float_ptr(fmt_ptr: *const WAVEFORMATEX) -> bool {
     false
 }
 
-/// Converts raw WASAPI packet bytes into interleaved stereo `f32` samples.
+/// Преобразует сырые байты пакета WASAPI в чередующиеся стереосэмплы `f32`.
 unsafe fn decode_to_stereo_f32(
     data: *const u8,
     frames: usize,
@@ -889,8 +889,8 @@ unsafe fn read_mic_peak_db(enumerator: &IMMDeviceEnumerator, mic_id: &str, gain_
     linear_to_dbfs(linear, -60.0)
 }
 
-/// Built-in musical DSP test loop (deep bass + warm synth chord + hi-hat pulse)
-/// processed LIVE through `EqDspProcessor` so the user can hear Bass Boost, EQ bands, and >100% Gain immediately!
+/// Встроенный музыкальный тестовый цикл DSP (глубокий бас + тёплый синт-аккорд + хай-хэт),
+/// обрабатываемый в реальном времени через `EqDspProcessor` для проверки басов, EQ и усиления >100%.
 pub fn spawn_test_sound_thread(
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,
@@ -968,15 +968,15 @@ fn run_test_sound_loop(
                     let t = sample_idx as f32 / sr;
                     sample_idx += 1;
 
-                    // 120 BPM beat phase (0.5 sec per beat)
+                    // Фаза бита 120 BPM (0.5 сек на удар)
                     let beat_pos = (t * 2.0) % 1.0;
-                    // Punchy sub-bass kick (60 Hz dropping smoothly)
+                    // Плотный саб-бас бочки (плавное снижение от 60 Гц)
                     let kick_env = (-beat_pos * 10.0).exp();
                     let kick = (2.0 * PI * (58.0 + 42.0 * (-beat_pos * 24.0).exp()) * t).sin()
                         * kick_env
                         * 0.30;
 
-                    // Warm stereo synth pad chord (C3, G3, B3, E4)
+                    // Тёплый стерео-аккорд синта (C3, G3, B3, E4)
                     let chord_l = 0.08 * (2.0 * PI * 130.81 * t).sin()
                         + 0.06 * (2.0 * PI * 196.0 * t).sin()
                         + 0.05 * (2.0 * PI * 329.63 * t).sin();
@@ -984,7 +984,7 @@ fn run_test_sound_loop(
                         + 0.06 * (2.0 * PI * 246.94 * t).sin()
                         + 0.05 * (2.0 * PI * 392.0 * t).sin();
 
-                    // Crisp off-beat hi-hat noise for testing Treble/Clarity
+                    // Чёткий хай-хэт на слабую долю для проверки верхов и чёткости
                     rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
                     let noise = ((rng >> 16) as f32 / 32768.0) - 1.0;
                     let hat_pos = ((t * 4.0) + 0.5) % 1.0;
@@ -1010,7 +1010,7 @@ fn run_test_sound_loop(
     }
 }
 
-/// Spawns the low-overhead WASAPI real-time audio telemetry & DSP router thread.
+/// Запускает фоновые потоки WASAPI для телеметрии, DSP-роутера и микрофона.
 pub fn spawn_engine_thread(
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,
@@ -1138,7 +1138,7 @@ fn run_mic_session(
         let mut stereo_buf: Vec<f32> = Vec::with_capacity(2048);
         let mut resampled_buf: Vec<f32> = Vec::with_capacity(2048);
 
-        // 1st-order high-pass filter state (~95 Hz) for noise suppression rumble cut
+        // Состояние ФВЧ 1-го порядка (~95 Гц) для отсечения низкочастотного гула при шумодаве
         let rc = 1.0 / (2.0 * PI * 95.0);
         let dt = 1.0 / (sample_rate.max(8000) as f32);
         let hp_alpha = rc / (rc + dt);
@@ -1176,7 +1176,7 @@ fn run_mic_session(
                 }
             }
 
-            // Open or close live monitor render stream on demand
+            // Открываем или закрываем поток прослушивания микрофона по требованию
             if cur_mic.listen_to_device && monitor_stream.is_none() {
                 if let Some(out_dev) = default_render_device(&enumerator) {
                     let out_id = device_id_string(&out_dev);
@@ -1226,7 +1226,7 @@ fn run_mic_session(
                 .unwrap_or(-60.0);
 
             let input_gain = 10.0_f32.powf(cur_mic.input_gain_db.clamp(-24.0, 24.0) / 20.0);
-            // Gate threshold: at 0 dB -> -46 dBFS (gentle); positive values raise up to -18 dBFS
+            // Порог гейта: при 0 дБ -> -46 dBFS (мягко); положительные значения поднимают до -18 dBFS
             let gate_thresh_db = if cur_mic.gate_threshold_db <= -23.0 {
                 -96.0
             } else {
@@ -1236,7 +1236,7 @@ fn run_mic_session(
             let effective_thresh_db = gate_thresh_db.max(ns_floor_db);
             let effective_thresh_lin = 10.0_f32.powf(effective_thresh_db / 20.0);
 
-            // Echo ducking factor when speakers are loud and echo_cancellation is ON
+            // Коэффициент приглушения эха при громком звуке с колонок и включённом подавлении эха
             let echo_duck = if cur_mic.echo_cancellation && spk_db > -28.0 {
                 let excess = ((spk_db + 28.0) / 28.0).clamp(0.0, 1.0);
                 1.0 - 0.72 * excess
@@ -1390,7 +1390,7 @@ fn run_wasapi_session(
             .map(|s| s.clone())
             .unwrap_or_default();
 
-        // Capture loopback from default Windows output endpoint (eMultimedia).
+        // Захват loopback с устройства вывода Windows по умолчанию (eMultimedia).
         let cap_client: IAudioClient = default_device
             .Activate(CLSCTX_ALL, None)
             .map_err(|e| e.to_string())?;
@@ -1417,10 +1417,10 @@ fn run_wasapi_session(
 
         let capture: IAudioCaptureClient = cap_client.GetService().map_err(|e| e.to_string())?;
 
-        // Tier-2 Cross-Device DSP Router ONLY when Windows default output is a virtual cable
-        // (e.g. VB-Cable / VoiceMeeter -> Headphones/Speakers).
-        // Never mirror audio between two physical outputs (e.g. Headphones + Laptop Speakers),
-        // which would cause dual playback with loopback delay.
+        // Кросс-девайс DSP-роутер ТОЛЬКО когда устройство по умолчанию в Windows — виртуальный кабель
+        // (например, VB-Cable / VoiceMeeter -> Наушники/Колонки).
+        // Никогда не дублируем звук между двумя физическими выходами (наушники + динамики ноутбука),
+        // чтобы не вызывать двойное воспроизведение с задержкой loopback.
         let default_name = device_prop_string(&default_device, &PKEY_Device_FriendlyName).to_lowercase();
         let default_is_virtual_cable = default_name.contains("vb-audio")
             || default_name.contains("cable input")

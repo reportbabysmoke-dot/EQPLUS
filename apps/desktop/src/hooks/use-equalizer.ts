@@ -129,7 +129,7 @@ export function useEqualizer() {
 
   const hydratedRef = useRef(false)
 
-  // Hydrate initial persisted state + real Windows audio devices from Rust backend.
+  // Загружаем сохранённое состояние и реальные аудиоустройства Windows из Rust-бэкенда.
   useEffect(() => {
     let active = true
     void (async () => {
@@ -179,7 +179,7 @@ export function useEqualizer() {
         const apo = await fetchApoStatus()
         if (active && apo) setApoStatus(apo)
       } catch {
-        // Ignore if running outside Tauri
+        // Игнорируем при запуске вне Tauri
       }
     })()
 
@@ -188,7 +188,7 @@ export function useEqualizer() {
     }
   }, [])
 
-  // Poll real-time WASAPI telemetry (~25 fps) when running inside Tauri desktop app.
+  // Опрашиваем телеметрию WASAPI в реальном времени (~25 кадров/с) внутри Tauri.
   useEffect(() => {
     if (!isTauriRuntime()) return
     let alive = true
@@ -213,7 +213,7 @@ export function useEqualizer() {
     }
   }, [])
 
-  // Push EQ settings to Rust backend whenever user edits sliders/knobs/presets/gain.
+  // Отправляем настройки EQ в Rust-бэкенд при любом изменении ползунков, крутилок, пресета или усиления.
   useEffect(() => {
     if (!isTauriRuntime() || !hydratedRef.current) return
     if (preferences.perDevice && deviceId) {
@@ -310,7 +310,7 @@ export function useEqualizer() {
         try {
           window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(updated))
         } catch {
-          // Ignore storage quota errors
+          // Игнорируем ошибки квоты localStorage
         }
         return updated
       })
@@ -327,7 +327,7 @@ export function useEqualizer() {
         try {
           window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(updated))
         } catch {
-          // Ignore
+          // Игнорируем ошибку, если устройство ещё не готово
         }
         return updated
       })

@@ -102,8 +102,8 @@ function magnitudeDb(c: Coeffs, freq: number) {
 export type FilterChain = Coeffs[]
 
 export function buildFilters(settings: EqSettings): FilterChain {
-  // Quick controls (Bass, Clarity, Treble) are linked macro-controls for the 10 bands,
-  // so we only build the 10 band filters to avoid double-boosting and overload.
+  // Быстрые регуляторы (Бас, Чёткость, Верха) связаны с 10 полосами,
+  // поэтому строим фильтры только по 10 полосам без двойного усиления.
   return BAND_FREQS.map((freq, i) => peaking(freq, settings.bands[i] ?? 0, 1.41))
 }
 

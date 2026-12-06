@@ -12,7 +12,7 @@
 #include <cstring>
 #include <cstdint>
 
-// Unique CLSID for EQPLUS Audio Processing Object:
+// Уникальный CLSID для объекта обработки звука EQPLUS APO:
 // {E9A15C10-4D2B-4E8A-9F71-52B8E0742026}
 DEFINE_GUID(CLSID_EQPlusAPO,
     0xe9a15c10, 0x4d2b, 0x4e8a, 0x9f, 0x71, 0x52, 0xb8, 0xe0, 0x74, 0x20, 0x26);
@@ -25,7 +25,7 @@ static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
 static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
 
 static void appendTrace(const char* /*msg*/) {
-    // Disabled in release builds to avoid disk I/O inside audiodg.exe.
+    // Отключено в релизной сборке, чтобы избежать лишнего дискового ввода-вывода внутри audiodg.exe.
 }
 
 static void appendTraceGuid(const char* prefix, REFIID riid) {
@@ -105,14 +105,14 @@ static APO_REG_PROPERTIES g_regProps = {
     { __uuidof(IAudioProcessingObject) }
 };
 
-/// Non-delegating IUnknown for COM Aggregation (required by Windows audiodg.exe!).
+/// Неделегирующий IUnknown для COM-агрегации (обязательно для Windows audiodg.exe).
 struct INonDelegatingUnknown {
     virtual HRESULT STDMETHODCALLTYPE NonDelegatingQueryInterface(REFIID riid, void** ppv) = 0;
     virtual ULONG   STDMETHODCALLTYPE NonDelegatingAddRef() = 0;
     virtual ULONG   STDMETHODCALLTYPE NonDelegatingRelease() = 0;
 };
 
-/// Minimal self-contained `IAudioMediaType` for returning a 32-bit IEEE float format suggestion (`S_FALSE`).
+/// Минимальный автономный `IAudioMediaType` для возврата рекомендуемого 32-битного float-формата (`S_FALSE`).
 class FloatAudioMediaType final : public IAudioMediaType {
 public:
     FloatAudioMediaType(DWORD channels, FLOAT sampleRate, DWORD channelMask)
@@ -239,7 +239,7 @@ public:
         g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
     }
 
-    // Non-delegating IUnknown (used directly by outer aggregator!)
+    // Неделегирующий IUnknown (используется напрямую внешним агрегатором)
     STDMETHODIMP NonDelegatingQueryInterface(REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
@@ -264,7 +264,7 @@ public:
             return E_NOINTERFACE;
         }
 
-        // Standard COM aggregation rule: AddRef goes to the controlling outer IUnknown.
+        // Стандартное правило COM-агрегации: AddRef вызывается у управляющего внешнего IUnknown.
         reinterpret_cast<IUnknown*>(*ppv)->AddRef();
         return S_OK;
     }
@@ -281,7 +281,7 @@ public:
         return remaining;
     }
 
-    // Delegating IUnknown (forwards to outer aggregator if aggregated, or self if standalone!)
+    // Делегирующий IUnknown (перенаправляет внешнему агрегатору или себе, если объект создан отдельно)
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
         return m_pUnkOuter->QueryInterface(riid, ppv);
     }
@@ -664,7 +664,7 @@ public:
     STDMETHODIMP CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
-        // Standard COM aggregation rule: aggregated objects must initially request IID_IUnknown.
+        // Стандартное правило COM-агрегации: агрегированные объекты должны сначала запрашивать IID_IUnknown.
         if (pUnkOuter != nullptr && riid != IID_IUnknown) {
             return CLASS_E_NOAGGREGATION;
         }

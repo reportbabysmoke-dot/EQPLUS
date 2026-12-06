@@ -24,7 +24,7 @@ try {
     currentZoom = saved
   }
 } catch {
-  // Ignore
+  // Игнорируем ошибку localStorage
 }
 
 const applyZoom = (next: number) => {
@@ -35,7 +35,7 @@ const applyZoom = (next: number) => {
   try {
     window.localStorage.setItem(ZOOM_KEY, String(currentZoom))
   } catch {
-    // Ignore
+    // Игнорируем ошибку localStorage
   }
   window.dispatchEvent(new CustomEvent('eqplus-zoom-changed', { detail: currentZoom }))
 }
