@@ -71,8 +71,8 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               >
                 <span aria-hidden="true">?</span>
               </button>
-              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-pink-400/45 bg-[#12121a] p-3 text-left text-xs font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(244,114,182,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                <p className="mb-1.5 font-bold text-pink-400">Зачем нужен этот модуль?</p>
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/45 bg-[#12121a] p-3 text-left text-xs font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="mb-1.5 font-bold text-accent">Зачем нужен этот модуль?</p>
                 <p className="text-fg/80">
                   Он встраивается в аудиостек Windows и применяет <span className="font-semibold text-white">эквалайзер, басы и усиление</span> ко всем программам и играм в реальном времени.
                 </p>

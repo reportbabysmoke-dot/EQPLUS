@@ -537,15 +537,15 @@ fn build_tray_speaker_icon(waves: usize) -> tauri::image::Image<'static> {
                             }
                         }
                     } else {
-                        // От 1 до 3 звуковых волн справа от динамика (как на стандартном значке Windows)
-                        let dx = x - 0.44;
+                        // От 1 до 3 длинных звуковых волн справа от динамика (пропорции как в Windows)
+                        let dx = x - 0.40;
                         let dy = y - 0.50;
                         let r = (dx * dx + dy * dy).sqrt();
                         let angle = dy.atan2(dx).abs();
 
-                        let in_arc1 = waves >= 1 && angle <= 0.66 && (r - 0.16).abs() <= 0.042;
-                        let in_arc2 = waves >= 2 && angle <= 0.72 && (r - 0.31).abs() <= 0.042;
-                        let in_arc3 = waves >= 3 && angle <= 0.76 && (r - 0.46).abs() <= 0.042;
+                        let in_arc1 = waves >= 1 && angle <= 0.78 && (r - 0.19).abs() <= 0.044;
+                        let in_arc2 = waves >= 2 && angle <= 0.88 && (r - 0.34).abs() <= 0.044;
+                        let in_arc3 = waves >= 3 && angle <= 0.96 && (r - 0.49).abs() <= 0.044;
                         if in_arc1 || in_arc2 || in_arc3 {
                             wave_hits += 1.0;
                         }
