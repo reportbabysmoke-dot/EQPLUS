@@ -135,11 +135,17 @@ impl Default for MicSettings {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferences {
     pub startup: bool,
     pub tray: bool,
+    #[serde(default = "default_true")]
+    pub tray_mixer: bool,
     pub limiter: bool,
     #[serde(default)]
     pub ear_protection: bool,
@@ -153,6 +159,7 @@ impl Default for AppPreferences {
         Self {
             startup: false,
             tray: true,
+            tray_mixer: true,
             limiter: true,
             ear_protection: false,
             per_device: false,

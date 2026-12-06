@@ -64,6 +64,7 @@ const FALLBACK_INPUT_DEVICES: BackendInputDevice[] = INPUT_DEVICES.map((d, idx) 
 const DEFAULT_PREFERENCES: BackendPreferences = {
   startup: false,
   tray: true,
+  trayMixer: true,
   limiter: true,
   earProtection: false,
   perDevice: false,

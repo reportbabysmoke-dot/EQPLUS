@@ -8,11 +8,22 @@ import { DevicesView } from './views/devices-view'
 import { EqualizerView } from './views/equalizer-view'
 import { MicrophoneView } from './views/microphone-view'
 import { MixerView } from './views/mixer-view'
+import { TrayMixerView } from './views/tray-mixer-view'
 
 export function App() {
-  const isSettingsWindow =
-    typeof window !== 'undefined' &&
-    (window as Window & { __EQPLUS_WINDOW__?: string }).__EQPLUS_WINDOW__ === 'settings'
+  const windowKind =
+    typeof window !== 'undefined'
+      ? (window as Window & { __EQPLUS_WINDOW__?: string }).__EQPLUS_WINDOW__
+      : undefined
+
+  if (windowKind === 'tray-mixer') {
+    return <TrayMixerView />
+  }
+
+  return <MainApp isSettingsWindow={windowKind === 'settings'} />
+}
+
+function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
   const [view, setView] = useState<ViewId>('equalizer')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const eq = useEqualizer()

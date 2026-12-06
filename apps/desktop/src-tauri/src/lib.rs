@@ -453,6 +453,91 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn show_main_window(app: tauri::AppHandle) {
+    if let Some(mixer) = app.get_webview_window("tray-mixer") {
+        let _ = mixer.hide();
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) {
+    let monitor = win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.current_monitor().ok().flatten());
+
+    if let Some(mon) = monitor {
+        let scale = mon.scale_factor();
+        let work = mon.work_area();
+        let win_w = (360.0 * scale).round() as i32;
+        let win_h = (460.0 * scale).round() as i32;
+        let margin = (10.0 * scale).round() as i32;
+
+        let min_x = work.position.x + margin;
+        let max_x = work.position.x + work.size.width as i32 - win_w - margin;
+        let target_x = match click_pos {
+            Some((cx, _)) => ((cx.round() as i32) - win_w / 2).clamp(min_x, max_x.max(min_x)),
+            None => max_x.max(min_x),
+        };
+        let target_y = (work.position.y + work.size.height as i32 - win_h - margin)
+            .max(work.position.y + margin);
+
+        let _ = win.set_position(tauri::PhysicalPosition::new(target_x, target_y));
+    }
+}
+
+fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)>) {
+    if let Some(win) = app.get_webview_window("tray-mixer") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            let _ = app.emit("tray-mixer-visibility", false);
+        } else {
+            position_tray_mixer(&win, click_pos);
+            let _ = win.show();
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+            let _ = app.emit("tray-mixer-visibility", true);
+        }
+        return;
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        "tray-mixer",
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("EQPlus Микшер")
+    .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
+    .background_color(tauri::window::Color(9, 9, 13, 255))
+    .inner_size(360.0, 460.0)
+    .decorations(false)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false);
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        if let Ok(b) = builder.icon(icon) {
+            builder = b;
+        } else {
+            return;
+        }
+    }
+
+    if let Ok(win) = builder.build() {
+        position_tray_mixer(&win, click_pos);
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = app.emit("tray-mixer-visibility", true);
+    }
+}
+
+#[tauri::command]
 fn open_path(target: String) {
     #[cfg(windows)]
     {
@@ -568,16 +653,24 @@ pub fn run() {
             persisted: Mutex::new(persisted),
         })
         .setup(move |app| {
-            let show_i = MenuItem::with_id(app, "show", "Открыть EQPLUS", true, None::<&str>)?;
+            let mixer_i = MenuItem::with_id(app, "mixer", "Мини-микшер", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", "Открыть EQPlus", true, None::<&str>)?;
             let toggle_i = MenuItem::with_id(app, "toggle_eq", "Вкл / Выкл EQ", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &toggle_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&mixer_i, &show_i, &toggle_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("EQPLUS — Системный эквалайзер")
+                .show_menu_on_left_click(false)
+                .tooltip("EQPlus — Системный эквалайзер и микшер")
                 .on_menu_event(|app, event| match event.id.as_ref() {
+                    "mixer" => {
+                        toggle_tray_mixer_window(app, None);
+                    }
                     "show" => {
+                        if let Some(mixer) = app.get_webview_window("tray-mixer") {
+                            let _ = mixer.hide();
+                        }
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.unminimize();
@@ -597,20 +690,43 @@ pub fn run() {
                     }
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
+                        position,
                         ..
-                    } = event
-                    {
+                    } => {
                         let app = tray.app_handle();
+                        let use_tray_mixer = app
+                            .state::<AppState>()
+                            .persisted
+                            .lock()
+                            .map(|g| g.preferences.tray_mixer)
+                            .unwrap_or(true);
+                        if use_tray_mixer {
+                            toggle_tray_mixer_window(app, Some((position.x, position.y)));
+                        } else if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        let app = tray.app_handle();
+                        if let Some(mixer) = app.get_webview_window("tray-mixer") {
+                            let _ = mixer.hide();
+                        }
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.show();
                             let _ = win.unminimize();
                             let _ = win.set_focus();
                         }
                     }
+                    _ => {}
                 });
 
             if let Some(icon) = app.default_window_icon().cloned() {
@@ -630,6 +746,21 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "tray-mixer" {
+                match event {
+                    WindowEvent::Focused(false) => {
+                        let _ = window.hide();
+                        let _ = window.app_handle().emit("tray-mixer-visibility", false);
+                    }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        let _ = window.app_handle().emit("tray-mixer-visibility", false);
+                    }
+                    _ => {}
+                }
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
@@ -643,8 +774,13 @@ pub fn run() {
                 if minimize_to_tray {
                     api.prevent_close();
                     let _ = window.hide();
-                } else if let Some(settings_win) = window.app_handle().get_webview_window("settings") {
-                    let _ = settings_win.close();
+                } else {
+                    if let Some(settings_win) = window.app_handle().get_webview_window("settings") {
+                        let _ = settings_win.close();
+                    }
+                    if let Some(mixer_win) = window.app_handle().get_webview_window("tray-mixer") {
+                        let _ = mixer_win.destroy();
+                    }
                 }
             }
         })
@@ -670,6 +806,7 @@ pub fn run() {
             get_storage_info,
             clear_app_cache,
             open_settings_window,
+            show_main_window,
             open_path,
         ])
         .run(tauri::generate_context!())

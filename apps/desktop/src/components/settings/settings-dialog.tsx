@@ -53,6 +53,7 @@ const AUDIO_TOGGLES = [
 const SYSTEM_TOGGLES = [
   { key: 'startup', label: 'Запускать вместе с Windows', detail: 'Стартовать свёрнутым и сразу применять последний пресет' },
   { key: 'tray', label: 'Сворачивать в системный трей', detail: 'Продолжать обработку звука при закрытии окна' },
+  { key: 'trayMixer', label: 'Мини-микшер в трее (как EarTrumpet)', detail: 'По левому клику на иконку в трее открывать быстрый микшер приложений (двойной клик — главное окно)' },
 ] as const
 
 const ZOOM_PRESETS = [0.9, 1, 1.1, 1.2]
@@ -753,6 +754,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         eq.setPreferences({
                           startup: false,
                           tray: true,
+                          trayMixer: true,
                           limiter: true,
                           earProtection: false,
                           perDevice: true,

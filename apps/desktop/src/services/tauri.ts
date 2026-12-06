@@ -55,6 +55,7 @@ export type BackendMicSettings = {
 export type BackendPreferences = {
   startup: boolean
   tray: boolean
+  trayMixer?: boolean
   limiter: boolean
   earProtection?: boolean
   perDevice: boolean
@@ -225,6 +226,11 @@ export async function clearAppCache(target: 'logs' | 'cache' | 'temp'): Promise<
 export async function openSettingsWindow(): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('open_settings_window')
+}
+
+export async function showMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('show_main_window')
 }
 
 export type MasterVolumeInfo = {
