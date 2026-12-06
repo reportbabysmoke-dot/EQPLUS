@@ -125,9 +125,15 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
   }, [])
 
   useEffect(() => {
-    if (!open || standalone) return
+    if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      if (standalone && isTauriRuntime()) {
+        void getCurrentWindow().close()
+      } else {
+        onClose()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
