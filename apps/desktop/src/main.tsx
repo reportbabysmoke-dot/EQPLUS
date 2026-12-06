@@ -37,6 +37,7 @@ const applyZoom = (next: number) => {
   } catch {
     // Ignore
   }
+  window.dispatchEvent(new CustomEvent('eqplus-zoom-changed', { detail: currentZoom }))
 }
 
 applyZoom(currentZoom)

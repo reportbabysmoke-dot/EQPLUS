@@ -1017,6 +1017,24 @@ pub fn spawn_engine_thread(
     mic_settings: Arc<Mutex<MicSettings>>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
 ) {
+    let mic_settings_for_mic = Arc::clone(&mic_settings);
+    let telemetry_for_mic = Arc::clone(&telemetry);
+    std::thread::Builder::new()
+        .name("eqplus-mic-engine".into())
+        .spawn(move || {
+            let _com = ComGuard::init();
+            loop {
+                if let Err(_err) = run_mic_session(&mic_settings_for_mic, &telemetry_for_mic) {
+                    if let Ok(mut t) = telemetry_for_mic.lock() {
+                        t.mic_left_db = -60.0;
+                        t.mic_right_db = -60.0;
+                    }
+                    std::thread::sleep(Duration::from_millis(800));
+                }
+            }
+        })
+        .ok();
+
     std::thread::Builder::new()
         .name("eqplus-wasapi-engine".into())
         .spawn(move || {
@@ -1036,10 +1054,328 @@ pub fn spawn_engine_thread(
         .ok();
 }
 
+fn resample_stereo_linear(src: &[f32], src_sr: u32, dst_sr: u32, out: &mut Vec<f32>) {
+    out.clear();
+    let src_frames = src.len() / 2;
+    if src_frames == 0 || src_sr == 0 || dst_sr == 0 {
+        return;
+    }
+    if src_sr == dst_sr {
+        out.extend_from_slice(src);
+        return;
+    }
+    let ratio = src_sr as f64 / dst_sr as f64;
+    let dst_frames = ((src_frames as f64) / ratio).round().max(1.0) as usize;
+    out.reserve(dst_frames * 2);
+    for i in 0..dst_frames {
+        let pos = i as f64 * ratio;
+        let idx = (pos as usize).min(src_frames - 1);
+        let next = (idx + 1).min(src_frames - 1);
+        let frac = (pos - idx as f64) as f32;
+        let l = src[idx * 2] * (1.0 - frac) + src[next * 2] * frac;
+        let r = src[idx * 2 + 1] * (1.0 - frac) + src[next * 2 + 1] * frac;
+        out.push(l);
+        out.push(r);
+    }
+}
+
+fn run_mic_session(
+    mic_settings: &Arc<Mutex<MicSettings>>,
+    telemetry: &Arc<Mutex<TelemetrySnapshot>>,
+) -> Result<(), String> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+
+        let initial_mic = mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+        let capture_dev = if !initial_mic.device_id.is_empty() {
+            let wide: Vec<u16> = initial_mic
+                .device_id
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok())
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        } else {
+            enumerator
+                .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        }
+        .ok_or_else(|| "Нет микрофона".to_string())?;
+
+        let active_mic_id = device_id_string(&capture_dev);
+        let cap_client: IAudioClient = capture_dev
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let fmt_ptr = cap_client.GetMixFormat().map_err(|e| e.to_string())?;
+        if fmt_ptr.is_null() {
+            return Err("Null mic format".into());
+        }
+        let sample_rate = (*fmt_ptr).nSamplesPerSec;
+        let channels = (*fmt_ptr).nChannels as usize;
+        let bits = (*fmt_ptr).wBitsPerSample;
+        let is_float = is_ieee_float_ptr(fmt_ptr);
+
+        let init_res = cap_client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            0,
+            200_000,
+            0,
+            fmt_ptr,
+            None,
+        );
+        CoTaskMemFree(Some(fmt_ptr as _));
+        init_res.map_err(|e| e.to_string())?;
+
+        let capture: IAudioCaptureClient = cap_client.GetService().map_err(|e| e.to_string())?;
+        cap_client.Start().map_err(|e| e.to_string())?;
+
+        let mut monitor_stream: Option<(IAudioClient, IAudioRenderClient, u32, u32, usize, u16, bool, String)> = None;
+        let mut stereo_buf: Vec<f32> = Vec::with_capacity(2048);
+        let mut resampled_buf: Vec<f32> = Vec::with_capacity(2048);
+
+        // 1st-order high-pass filter state (~95 Hz) for noise suppression rumble cut
+        let rc = 1.0 / (2.0 * PI * 95.0);
+        let dt = 1.0 / (sample_rate.max(8000) as f32);
+        let hp_alpha = rc / (rc + dt);
+        let mut hp_prev_in = [0.0_f32; 2];
+        let mut hp_prev_out = [0.0_f32; 2];
+
+        let mut env = 0.0_f32;
+        let mut gate_gain = 1.0_f32;
+        let mut smooth_l = -60.0_f32;
+        let mut smooth_r = -60.0_f32;
+        let mut last_check = Instant::now();
+        let mut last_push = Instant::now();
+
+        loop {
+            let cur_mic = mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+
+            if last_check.elapsed() > Duration::from_secs(1) {
+                last_check = Instant::now();
+                if !cur_mic.device_id.is_empty() && cur_mic.device_id != active_mic_id {
+                    let _ = cap_client.Stop();
+                    if let Some((rc_client, ..)) = monitor_stream {
+                        let _ = rc_client.Stop();
+                    }
+                    return Ok(());
+                }
+                if let Some((_, _, _, _, _, _, _, ref mon_dev_id)) = monitor_stream {
+                    let cur_def = default_render_device(&enumerator)
+                        .map(|d| device_id_string(&d))
+                        .unwrap_or_default();
+                    if !cur_def.is_empty() && cur_def != *mon_dev_id {
+                        if let Some((rc_client, ..)) = monitor_stream.take() {
+                            let _ = rc_client.Stop();
+                        }
+                    }
+                }
+            }
+
+            // Open or close live monitor render stream on demand
+            if cur_mic.listen_to_device && monitor_stream.is_none() {
+                if let Some(out_dev) = default_render_device(&enumerator) {
+                    let out_id = device_id_string(&out_dev);
+                    if let Ok(r_client) = out_dev.Activate::<IAudioClient>(CLSCTX_ALL, None) {
+                        if let Ok(r_fmt_ptr) = r_client.GetMixFormat() {
+                            if !r_fmt_ptr.is_null() {
+                                let r_sr = (*r_fmt_ptr).nSamplesPerSec;
+                                let r_ch = (*r_fmt_ptr).nChannels as usize;
+                                let r_bits = (*r_fmt_ptr).wBitsPerSample;
+                                let r_float = is_ieee_float_ptr(r_fmt_ptr);
+                                if r_client
+                                    .Initialize(
+                                        AUDCLNT_SHAREMODE_SHARED,
+                                        0,
+                                        250_000,
+                                        0,
+                                        r_fmt_ptr,
+                                        None,
+                                    )
+                                    .is_ok()
+                                {
+                                    if let (Ok(buf_frames), Ok(r_render)) = (
+                                        r_client.GetBufferSize(),
+                                        r_client.GetService::<IAudioRenderClient>(),
+                                    ) {
+                                        if r_client.Start().is_ok() {
+                                            monitor_stream = Some((
+                                                r_client, r_render, buf_frames, r_sr, r_ch, r_bits, r_float, out_id,
+                                            ));
+                                        }
+                                    }
+                                }
+                                CoTaskMemFree(Some(r_fmt_ptr as _));
+                            }
+                        }
+                    }
+                }
+            } else if !cur_mic.listen_to_device && monitor_stream.is_some() {
+                if let Some((rc_client, ..)) = monitor_stream.take() {
+                    let _ = rc_client.Stop();
+                }
+            }
+
+            let spk_db = telemetry
+                .lock()
+                .map(|t| t.left_db.max(t.right_db))
+                .unwrap_or(-60.0);
+
+            let input_gain = 10.0_f32.powf(cur_mic.input_gain_db.clamp(-24.0, 24.0) / 20.0);
+            // Gate threshold: at 0 dB -> -46 dBFS (gentle); positive values raise up to -18 dBFS
+            let gate_thresh_db = if cur_mic.gate_threshold_db <= -23.0 {
+                -96.0
+            } else {
+                (-46.0 + cur_mic.gate_threshold_db * 1.15).clamp(-72.0, -14.0)
+            };
+            let ns_floor_db = if cur_mic.noise_suppression { -36.0 } else { -96.0 };
+            let effective_thresh_db = gate_thresh_db.max(ns_floor_db);
+            let effective_thresh_lin = 10.0_f32.powf(effective_thresh_db / 20.0);
+
+            // Echo ducking factor when speakers are loud and echo_cancellation is ON
+            let echo_duck = if cur_mic.echo_cancellation && spk_db > -28.0 {
+                let excess = ((spk_db + 28.0) / 28.0).clamp(0.0, 1.0);
+                1.0 - 0.72 * excess
+            } else {
+                1.0
+            };
+
+            let mut packet_len = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
+            let mut peak_l = 0.0_f32;
+            let mut peak_r = 0.0_f32;
+            let mut got = false;
+
+            while packet_len > 0 {
+                let mut data_ptr = std::ptr::null_mut();
+                let mut num_frames = 0u32;
+                let mut flags = 0u32;
+                capture
+                    .GetBuffer(&mut data_ptr, &mut num_frames, &mut flags, None, None)
+                    .map_err(|e| e.to_string())?;
+
+                let silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                decode_to_stereo_f32(
+                    data_ptr,
+                    num_frames as usize,
+                    channels,
+                    bits,
+                    is_float,
+                    silent,
+                    &mut stereo_buf,
+                );
+                capture.ReleaseBuffer(num_frames).map_err(|e| e.to_string())?;
+
+                if num_frames > 0 {
+                    got = true;
+                    for fr in stereo_buf.chunks_exact_mut(2) {
+                        let mut l = fr[0];
+                        let mut r = fr[1];
+
+                        if cur_mic.noise_suppression {
+                            let hl = hp_alpha * (hp_prev_out[0] + l - hp_prev_in[0]);
+                            hp_prev_in[0] = l;
+                            hp_prev_out[0] = hl;
+                            l = hl;
+
+                            let hr = hp_alpha * (hp_prev_out[1] + r - hp_prev_in[1]);
+                            hp_prev_in[1] = r;
+                            hp_prev_out[1] = hr;
+                            r = hr;
+                        }
+
+                        l *= input_gain;
+                        r *= input_gain;
+
+                        let level = l.abs().max(r.abs());
+                        let coeff = if level > env { 0.08 } else { 0.0025 };
+                        env += coeff * (level - env);
+
+                        let target_gate = if env >= effective_thresh_lin {
+                            1.0
+                        } else if cur_mic.noise_suppression {
+                            let ratio = (env / effective_thresh_lin.max(1e-6)).clamp(0.0, 1.0);
+                            0.06 + 0.94 * ratio * ratio
+                        } else {
+                            0.02
+                        };
+                        let g_coeff = if target_gate > gate_gain { 0.06 } else { 0.004 };
+                        gate_gain += g_coeff * (target_gate - gate_gain);
+
+                        let total_g = gate_gain * echo_duck;
+                        l = (l * total_g).clamp(-1.5, 1.5);
+                        r = (r * total_g).clamp(-1.5, 1.5);
+                        if l.abs() > 0.92 {
+                            l = l.signum() * (0.92 + 0.08 * ((l.abs() - 0.92) / 0.08).tanh());
+                        }
+                        if r.abs() > 0.92 {
+                            r = r.signum() * (0.92 + 0.08 * ((r.abs() - 0.92) / 0.08).tanh());
+                        }
+
+                        fr[0] = l;
+                        fr[1] = r;
+                        peak_l = peak_l.max(l.abs());
+                        peak_r = peak_r.max(r.abs());
+                    }
+
+                    if let Some((ref r_client, ref r_render, buf_frames, r_sr, r_ch, r_bits, r_float, _)) =
+                        monitor_stream
+                    {
+                        resample_stereo_linear(&stereo_buf, sample_rate, r_sr, &mut resampled_buf);
+                        let out_frames = (resampled_buf.len() / 2) as u32;
+                        if let Ok(padding) = r_client.GetCurrentPadding() {
+                            let avail = buf_frames.saturating_sub(padding);
+                            let to_write = out_frames.min(avail);
+                            if to_write > 0 {
+                                if let Ok(dst_ptr) = r_render.GetBuffer(to_write) {
+                                    encode_from_stereo_f32(
+                                        &resampled_buf,
+                                        dst_ptr,
+                                        to_write as usize,
+                                        r_ch,
+                                        r_bits,
+                                        r_float,
+                                    );
+                                    let _ = r_render.ReleaseBuffer(to_write, 0);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                packet_len = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
+            }
+
+            if got {
+                let db_l = linear_to_dbfs(peak_l, -60.0);
+                let db_r = linear_to_dbfs(peak_r, -60.0);
+                smooth_l = if db_l > smooth_l { smooth_l * 0.3 + db_l * 0.7 } else { smooth_l * 0.8 + db_l * 0.2 };
+                smooth_r = if db_r > smooth_r { smooth_r * 0.3 + db_r * 0.7 } else { smooth_r * 0.8 + db_r * 0.2 };
+            } else {
+                smooth_l = (smooth_l - 2.0).max(-60.0);
+                smooth_r = (smooth_r - 2.0).max(-60.0);
+            }
+
+            if last_push.elapsed() >= Duration::from_millis(33) {
+                last_push = Instant::now();
+                if let Ok(mut t) = telemetry.lock() {
+                    t.mic_left_db = smooth_l;
+                    t.mic_right_db = smooth_r;
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
+}
+
 fn run_wasapi_session(
     settings: &Arc<Mutex<EqSettings>>,
     selected_device: &Arc<Mutex<String>>,
-    mic_settings: &Arc<Mutex<MicSettings>>,
+    _mic_settings: &Arc<Mutex<MicSettings>>,
     telemetry: &Arc<Mutex<TelemetrySnapshot>>,
 ) -> Result<(), String> {
     unsafe {
@@ -1318,11 +1654,6 @@ fn run_wasapi_session(
             if last_telemetry_push.elapsed() >= Duration::from_millis(33) {
                 last_telemetry_push = now;
                 let spectrum = fft.compute_bands_db();
-                let (mic_id, mic_gain) = mic_settings
-                    .lock()
-                    .map(|m| (m.device_id.clone(), m.input_gain_db))
-                    .unwrap_or_default();
-                let mic_db = read_mic_peak_db(&enumerator, &mic_id, mic_gain);
 
                 let clipping = last_clip_at
                     .map(|at| now.duration_since(at) < Duration::from_millis(500))
@@ -1334,8 +1665,6 @@ fn run_wasapi_session(
                     t.peak_left_db = peak_hold_l;
                     t.peak_right_db = peak_hold_r;
                     t.clipping = clipping;
-                    t.mic_left_db = mic_db;
-                    t.mic_right_db = mic_db;
                     t.spectrum = spectrum;
                     t.latency_ms = if render_stream.is_some() { 5.3 } else { 3.2 };
                     t.cpu_percent = ((work_us / 10_000.0) * 100.0).clamp(0.1, 99.0);

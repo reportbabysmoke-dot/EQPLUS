@@ -459,8 +459,72 @@ fn open_path(target: String) {
     }
 }
 
+#[cfg(windows)]
+mod single_instance {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use tauri::{AppHandle, Manager};
+
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(attrs: *mut std::ffi::c_void, initial_owner: i32, name: *const u16) -> *mut std::ffi::c_void;
+        fn CreateEventW(attrs: *mut std::ffi::c_void, manual_reset: i32, initial_state: i32, name: *const u16) -> *mut std::ffi::c_void;
+        fn GetLastError() -> u32;
+        fn SetEvent(handle: *mut std::ffi::c_void) -> i32;
+        fn WaitForSingleObject(handle: *mut std::ffi::c_void, millis: u32) -> u32;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    /// Acquires the app-wide mutex. If another instance is already running,
+    /// signals it to show its main window and exits this duplicate process.
+    pub fn acquire_or_exit() -> usize {
+        unsafe {
+            let mutex_name = wide("Local\\EQPlus_SingleInstance_Mutex_v1");
+            let event_name = wide("Local\\EQPlus_ShowMain_Event_v1");
+            let _mutex = CreateMutexW(std::ptr::null_mut(), 1, mutex_name.as_ptr());
+            let already_exists = GetLastError() == ERROR_ALREADY_EXISTS;
+            let event = CreateEventW(std::ptr::null_mut(), 0, 0, event_name.as_ptr());
+            if already_exists {
+                if !event.is_null() {
+                    let _ = SetEvent(event);
+                }
+                std::process::exit(0);
+            }
+            event as usize
+        }
+    }
+
+    pub fn spawn_wakeup_listener(app: AppHandle, event_raw: usize) {
+        if event_raw == 0 {
+            return;
+        }
+        std::thread::spawn(move || {
+            let handle = event_raw as *mut std::ffi::c_void;
+            loop {
+                unsafe {
+                    WaitForSingleObject(handle, INFINITE);
+                }
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+            }
+        });
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    let wakeup_event = single_instance::acquire_or_exit();
+
     let version = env!("CARGO_PKG_VERSION");
     let commit = option_env!("EQPLUS_GIT_COMMIT").unwrap_or("dev");
     debug_log::init_debug_log(version, commit);
@@ -553,6 +617,9 @@ pub fn run() {
                     let _ = win.hide();
                 }
             }
+
+            #[cfg(windows)]
+            single_instance::spawn_wakeup_listener(app.handle().clone(), wakeup_event);
 
             Ok(())
         })

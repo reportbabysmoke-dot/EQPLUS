@@ -135,6 +135,25 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
   }, [open, standalone, onClose])
 
   useEffect(() => {
+    const onZoomEvt = (e: Event) => {
+      const val = (e as CustomEvent<number>).detail
+      if (typeof val === 'number' && Number.isFinite(val)) setZoom(val)
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'eqplus.uiZoom.v1' && e.newValue) {
+        const val = Number(e.newValue)
+        if (Number.isFinite(val)) setZoom(val)
+      }
+    }
+    window.addEventListener('eqplus-zoom-changed', onZoomEvt)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('eqplus-zoom-changed', onZoomEvt)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  useEffect(() => {
     if (open && tab === 'storage') {
       refreshStorage()
     }
@@ -346,9 +365,10 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       <button
                         type="button"
                         onClick={() => updateZoom(1)}
-                        className="rounded border border-line bg-raised px-3 py-1 text-[10pt] text-fg hover:border-accent/50"
+                        title="Нажмите, чтобы сбросить масштаб на 100%"
+                        className="min-w-14 rounded border border-line bg-raised px-3 py-1 text-[10pt] tabular-nums text-fg hover:border-accent/50"
                       >
-                        100%
+                        {Math.round(zoom * 100)}%
                       </button>
                       <button
                         type="button"

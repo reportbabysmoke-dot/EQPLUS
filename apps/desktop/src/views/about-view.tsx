@@ -136,7 +136,7 @@ export function AboutView() {
         <div className="rounded-lg border border-line bg-panel px-5 py-3">
           <div className="flex flex-col gap-1.5">
             {OSS_LIBS.map((lib) => (
-              <div key={lib.name} className="grid grid-cols-[210px_auto] items-center gap-x-4 py-0.5 text-[10pt] leading-tight">
+              <div key={lib.name} className="grid grid-cols-[165px_auto] items-center gap-x-2 py-0.5 text-[10pt] leading-tight">
                 <button
                   type="button"
                   onClick={() => void openPath(lib.url)}
