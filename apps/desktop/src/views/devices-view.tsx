@@ -143,13 +143,13 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="btn-pixel pointer-events-none inline-flex h-8 select-none items-center gap-2 border border-accent bg-accent px-2.5 font-pixel text-[11px] uppercase text-base"
+                  className="btn-pixel pointer-events-none inline-flex h-6 shrink-0 select-none items-center gap-1.5 whitespace-nowrap border border-accent bg-accent px-2 font-pixel text-[10px] uppercase leading-none text-base"
                 >
-                  <Power className="size-3.5" />
+                  <Power className="size-3 shrink-0" />
                   EQ Вкл
-                  <span className="size-2 bg-ok shadow-[0_0_6px] shadow-ok" />
+                  <span className="size-1.5 shrink-0 bg-ok shadow-[0_0_5px] shadow-ok" />
                 </span>
-                <span className="text-[11px] text-muted">→ переключает обработку без удаления драйвера</span>
+                <span className="text-[11px] leading-snug text-muted">→ переключает обработку без удаления драйвера</span>
               </div>
             </div>
 
