@@ -65,6 +65,7 @@ const DEFAULT_PREFERENCES: BackendPreferences = {
   startup: false,
   tray: true,
   limiter: true,
+  earProtection: false,
   perDevice: false,
   sampleRate: 48000,
   bufferSize: 256,
@@ -227,12 +228,13 @@ export function useEqualizer() {
         treble: settings.treble,
         outputGainDb: outputGain,
         limiterEnabled: preferences.limiter,
+        earProtection: Boolean(preferences.earProtection),
         mono,
         balance,
       },
       presetId,
     )
-  }, [enabled, settings, outputGain, mono, balance, preferences.limiter, preferences.perDevice, deviceId, presetId])
+  }, [enabled, settings, outputGain, mono, balance, preferences.limiter, preferences.earProtection, preferences.perDevice, deviceId, presetId])
 
   const setBand = useCallback((index: number, value: number) => {
     setSettings((s) => {

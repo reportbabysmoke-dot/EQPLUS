@@ -177,6 +177,7 @@ fn set_preferences(app_handle: tauri::AppHandle, app: State<'_, AppState>, prefs
         }
         guard.preferences = prefs.clone();
         guard.eq.limiter_enabled = prefs.limiter;
+        guard.eq.ear_protection = prefs.ear_protection;
         app.engine.update_eq(guard.eq.clone());
         let _ = save_persisted_state(&guard);
     }

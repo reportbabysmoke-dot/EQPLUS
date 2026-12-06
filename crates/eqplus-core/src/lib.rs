@@ -21,6 +21,8 @@ pub struct EqSettings {
     pub output_gain_db: f32,
     pub limiter_enabled: bool,
     #[serde(default)]
+    pub ear_protection: bool,
+    #[serde(default)]
     pub mono: bool,
     #[serde(default)]
     pub balance: f32,
@@ -36,6 +38,7 @@ impl Default for EqSettings {
             treble: 0.0,
             output_gain_db: 0.0,
             limiter_enabled: true,
+            ear_protection: false,
             mono: false,
             balance: 0.0,
         }
@@ -56,6 +59,7 @@ impl EqSettings {
             treble: self.treble.clamp(-6.0, 6.0),
             output_gain_db: self.output_gain_db.clamp(-18.0, 18.0),
             limiter_enabled: self.limiter_enabled,
+            ear_protection: self.ear_protection,
             mono: self.mono,
             balance: self.balance.clamp(-100.0, 100.0),
         }
@@ -137,6 +141,8 @@ pub struct AppPreferences {
     pub startup: bool,
     pub tray: bool,
     pub limiter: bool,
+    #[serde(default)]
+    pub ear_protection: bool,
     pub per_device: bool,
     pub sample_rate: u32,
     pub buffer_size: u32,
@@ -148,6 +154,7 @@ impl Default for AppPreferences {
             startup: false,
             tray: true,
             limiter: true,
+            ear_protection: false,
             per_device: false,
             sample_rate: 48000,
             buffer_size: 256,

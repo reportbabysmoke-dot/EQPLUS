@@ -192,15 +192,39 @@ pub fn linear_to_dbfs(linear: f32, floor_db: f32) -> f32 {
     }
 }
 
+#[inline]
+fn ear_protection_gain(peak: f32, env: &mut f32, gain: &mut f32, sample_rate: f32) -> f32 {
+    let sr = sample_rate.max(8000.0);
+    let atk = 1.0 - (-1.0 / (0.004 * sr)).exp();
+    let rel = 1.0 - (-1.0 / (0.240 * sr)).exp();
+    let coeff = if peak > *env { atk } else { rel };
+    *env += coeff * (peak - *env);
+
+    const THRESH: f32 = 0.22; // ~ -13.1 dBFS
+    const INV_RATIO: f32 = 0.125; // 8:1 compression
+    let target_gain = if *env > THRESH {
+        let compressed = THRESH + (*env - THRESH) * INV_RATIO;
+        (compressed / (*env).max(1e-6)).clamp(0.08, 1.0)
+    } else {
+        1.0
+    };
+    let g_coeff = if target_gain < *gain { atk } else { rel };
+    *gain += g_coeff * (target_gain - *gain);
+    *gain
+}
+
 /// Complete real-time zero-allocation EQPLUS stereo DSP processor.
 /// Uses the 10-band EQ stage (quick controls are linked macro-controls in the UI).
 pub struct EqDspProcessor {
     sample_rate: f32,
     enabled: bool,
     limiter_enabled: bool,
+    ear_protection: bool,
     mono: bool,
     balance: f32,
     output_gain_linear: f32,
+    comp_env: f32,
+    comp_gain: f32,
     stages: [StereoBiquad; 10],
 }
 
@@ -210,9 +234,12 @@ impl EqDspProcessor {
             sample_rate: sample_rate.max(8000.0),
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
+            ear_protection: settings.ear_protection,
             mono: settings.mono,
             balance: settings.balance,
             output_gain_linear: 1.0,
+            comp_env: 0.0,
+            comp_gain: 1.0,
             stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 10],
         };
         proc.update_settings(settings);
@@ -229,6 +256,7 @@ impl EqDspProcessor {
         let s = settings.clamped();
         self.enabled = s.enabled;
         self.limiter_enabled = s.limiter_enabled;
+        self.ear_protection = s.ear_protection;
         self.mono = s.mono;
         self.balance = s.balance;
         self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
@@ -267,6 +295,17 @@ impl EqDspProcessor {
             }
             left *= self.output_gain_linear;
             right *= self.output_gain_linear;
+        }
+
+        if self.ear_protection {
+            let g = ear_protection_gain(
+                left.abs().max(right.abs()),
+                &mut self.comp_env,
+                &mut self.comp_gain,
+                self.sample_rate,
+            );
+            left *= g;
+            right *= g;
         }
 
         let clipped = left.abs() > 0.985 || right.abs() > 0.985;
@@ -308,9 +347,12 @@ pub struct MultiChannelEqDsp {
     channels: usize,
     enabled: bool,
     limiter_enabled: bool,
+    ear_protection: bool,
     mono: bool,
     balance: f32,
     output_gain_linear: f32,
+    comp_env: f32,
+    comp_gain: f32,
     coeffs: [BiquadCoeffs; 10],
     // Per-channel, per-stage DF2T state: [channel][stage]
     z1: [[f32; 10]; 8],
@@ -324,9 +366,12 @@ impl MultiChannelEqDsp {
             channels: channels.clamp(1, 8),
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
+            ear_protection: settings.ear_protection,
             mono: settings.mono,
             balance: settings.balance,
             output_gain_linear: 1.0,
+            comp_env: 0.0,
+            comp_gain: 1.0,
             coeffs: [BiquadCoeffs::IDENTITY; 10],
             z1: [[0.0; 10]; 8],
             z2: [[0.0; 10]; 8],
@@ -339,6 +384,7 @@ impl MultiChannelEqDsp {
         let s = settings.clamped();
         self.enabled = s.enabled;
         self.limiter_enabled = s.limiter_enabled;
+        self.ear_protection = s.ear_protection;
         self.mono = s.mono;
         self.balance = s.balance;
         self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
@@ -350,41 +396,44 @@ impl MultiChannelEqDsp {
 
     /// Processes interleaved `f32` audio in place (`frames * stride` samples).
     pub fn process_interleaved(&mut self, samples: &mut [f32], frames: usize, stride: usize) {
-        if !self.enabled || stride == 0 || frames == 0 {
+        if (!self.enabled && !self.ear_protection) || stride == 0 || frames == 0 {
             return;
         }
         let ch_count = stride.min(self.channels).min(8);
-        let gain = self.output_gain_linear;
+        let gain = if self.enabled { self.output_gain_linear } else { 1.0 };
         let limiter = self.limiter_enabled;
-        let mono = self.mono;
-        let bal = self.balance / 100.0;
+        let ear_prot = self.ear_protection;
+        let mono = self.enabled && self.mono;
+        let bal = if self.enabled { self.balance / 100.0 } else { 0.0 };
 
         for f in 0..frames {
             let base = f * stride;
             if base + ch_count > samples.len() {
                 break;
             }
-            for ch in 0..ch_count {
-                let mut x = samples[base + ch];
-                if !x.is_finite() {
-                    x = 0.0;
-                }
-                for st in 0..10 {
-                    let c = self.coeffs[st];
-                    let y = c.b0 * x + self.z1[ch][st];
-                    let mut next_z1 = c.b1 * x - c.a1 * y + self.z2[ch][st];
-                    let mut next_z2 = c.b2 * x - c.a2 * y;
-                    if next_z1.abs() < 1e-25 {
-                        next_z1 = 0.0;
+            if self.enabled {
+                for ch in 0..ch_count {
+                    let mut x = samples[base + ch];
+                    if !x.is_finite() {
+                        x = 0.0;
                     }
-                    if next_z2.abs() < 1e-25 {
-                        next_z2 = 0.0;
+                    for st in 0..10 {
+                        let c = self.coeffs[st];
+                        let y = c.b0 * x + self.z1[ch][st];
+                        let mut next_z1 = c.b1 * x - c.a1 * y + self.z2[ch][st];
+                        let mut next_z2 = c.b2 * x - c.a2 * y;
+                        if next_z1.abs() < 1e-25 {
+                            next_z1 = 0.0;
+                        }
+                        if next_z2.abs() < 1e-25 {
+                            next_z2 = 0.0;
+                        }
+                        self.z1[ch][st] = next_z1;
+                        self.z2[ch][st] = next_z2;
+                        x = y;
                     }
-                    self.z1[ch][st] = next_z1;
-                    self.z2[ch][st] = next_z2;
-                    x = y;
+                    samples[base + ch] = x;
                 }
-                samples[base + ch] = x;
             }
 
             if mono && ch_count >= 2 {
@@ -400,8 +449,26 @@ impl MultiChannelEqDsp {
                 }
             }
 
+            let mut frame_peak = 0.0_f32;
             for ch in 0..ch_count {
                 let x = samples[base + ch] * gain;
+                samples[base + ch] = x;
+                frame_peak = frame_peak.max(x.abs());
+            }
+
+            let comp_g = if ear_prot {
+                ear_protection_gain(
+                    frame_peak,
+                    &mut self.comp_env,
+                    &mut self.comp_gain,
+                    self.sample_rate,
+                )
+            } else {
+                1.0
+            };
+
+            for ch in 0..ch_count {
+                let x = samples[base + ch] * comp_g;
                 samples[base + ch] = if limiter {
                     soft_limit(x)
                 } else {
@@ -521,6 +588,7 @@ mod tests {
             treble: 0.0,
             output_gain_db: 0.0,
             limiter_enabled: true,
+            ear_protection: false,
             mono: false,
             balance: 0.0,
         };
@@ -543,6 +611,7 @@ mod tests {
             treble: 0.0,
             output_gain_db: 18.0, // ~8x linear boost
             limiter_enabled: true,
+            ear_protection: false,
             mono: false,
             balance: 0.0,
         };

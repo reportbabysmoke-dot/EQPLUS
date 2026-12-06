@@ -35,7 +35,7 @@ impl LiveDspConfig {
             magic: LIVE_DSP_MAGIC,
             version,
             enabled: u32::from(s.enabled),
-            limiter_enabled: u32::from(s.limiter_enabled),
+            limiter_enabled: u32::from(s.limiter_enabled) | (u32::from(s.ear_protection) << 1),
             bands: s.bands,
             bass: s.bass,
             clarity: s.clarity,
@@ -54,7 +54,8 @@ impl LiveDspConfig {
             clarity: self.clarity,
             treble: self.treble,
             output_gain_db: self.output_gain_db,
-            limiter_enabled: self.limiter_enabled != 0,
+            limiter_enabled: (self.limiter_enabled & 1) != 0,
+            ear_protection: (self.limiter_enabled & 2) != 0,
             mono: self.mono != 0,
             balance: self.balance,
         }

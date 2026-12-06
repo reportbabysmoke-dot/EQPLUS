@@ -18,6 +18,7 @@ pub extern "C" fn eqplus_dsp_create(sample_rate: f32, channels: u32) -> *mut EqP
         defaults.output_gain_db = 0.0;
         defaults.enabled = true;
         defaults.limiter_enabled = true;
+        defaults.ear_protection = false;
         let dsp = MultiChannelEqDsp::new(sample_rate.max(8000.0), channels.clamp(1, 8) as usize, &defaults);
         Box::into_raw(Box::new(EqPlusApoHandle { dsp }))
     });

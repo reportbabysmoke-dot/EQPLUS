@@ -13,6 +13,7 @@ export type BackendEqSettings = {
   treble: number
   outputGainDb: number
   limiterEnabled: boolean
+  earProtection?: boolean
   mono: boolean
   balance: number
 }
@@ -55,6 +56,7 @@ export type BackendPreferences = {
   startup: boolean
   tray: boolean
   limiter: boolean
+  earProtection?: boolean
   perDevice: boolean
   sampleRate: number
   bufferSize: number

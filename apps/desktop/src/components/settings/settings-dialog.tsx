@@ -54,6 +54,7 @@ const TOGGLES = [
   { key: 'startup', label: 'Запускать вместе с Windows', detail: 'Стартовать свёрнутым и сразу применять последний пресет' },
   { key: 'tray', label: 'Сворачивать в системный трей', detail: 'Продолжать обработку звука при закрытии окна' },
   { key: 'limiter', label: 'Защитный лимитер выхода', detail: 'Предотвращает хрип и клиппинг при разгоне громкости >100%' },
+  { key: 'earProtection', label: 'Защита ушей (автоприглушение)', detail: 'Автоматически приглушает резкие громкие звуки и крики в играх (Roblox, видео, чаты)' },
   { key: 'perDevice', label: 'Запоминать пресет для устройства', detail: 'Автоматически переключать пресет при смене устройства' },
 ] as const
 
@@ -295,7 +296,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           <span className="text-[10pt] font-normal leading-tight text-fg/70">{t.detail}</span>
                         </div>
                         <Switch
-                          checked={prefs[t.key]}
+                          checked={Boolean(prefs[t.key])}
                           onChange={(v) => eq.setPreferences({ ...prefs, [t.key]: v })}
                           label={t.label}
                         />
