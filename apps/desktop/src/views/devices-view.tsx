@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, Bluetooth, Check, Headphones, HelpCircle, Monitor, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Bluetooth, Check, Headphones, Monitor, Power, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
 import { PageHeader } from '../components/shell/page-header'
@@ -64,9 +64,9 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               <button
                 type="button"
                 aria-label="Подробнее о системном модуле"
-                className="flex size-5 items-center justify-center rounded-full border border-accent/45 bg-accent/10 text-accent transition-colors hover:border-accent hover:bg-accent/20"
+                className="inline-flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[11px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
               >
-                <HelpCircle className="size-3.5" aria-hidden="true" />
+                <span aria-hidden="true">?</span>
               </button>
               <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/35 bg-panel p-3 text-left text-xs font-normal leading-relaxed text-fg/90 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.9),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                 <p className="mb-1 font-medium text-accent-soft">Зачем нужен этот модуль?</p>
@@ -136,9 +136,21 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </div>
             </div>
 
-            <div className="mt-4 rounded-md border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-fg/90">
-              <span className="font-semibold text-accent-soft">Совет:</span> если вы хотите просто временно убрать эквализацию и сравнить звук без обработки — нажмите{' '}
-              <strong className="text-fg">«EQ Вкл / Выкл»</strong> в правом верхнем углу раздела «Эквалайзер».
+            <div className="mt-4 flex flex-col gap-2.5 rounded-md border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-fg/90">
+              <div>
+                <span className="font-semibold text-accent-soft">Совет:</span> если вы хотите просто временно убрать эквализацию и сравнить звук без обработки — нажмите эту кнопку в правом верхнем углу раздела «Эквалайзер»:
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="btn-pixel pointer-events-none inline-flex h-8 select-none items-center gap-2 border border-accent bg-accent px-2.5 font-pixel text-[11px] uppercase text-base"
+                >
+                  <Power className="size-3.5" />
+                  EQ Вкл
+                  <span className="size-2 bg-ok shadow-[0_0_6px] shadow-ok" />
+                </span>
+                <span className="text-[11px] text-muted">→ переключает обработку без удаления драйвера</span>
+              </div>
             </div>
 
             <div className="mt-5 flex justify-end gap-2.5">
