@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Check, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
+import { maskDeviceName, useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
 import { SelectField } from '../ui/select-field'
 
 type EqToolbarProps = { eq: Equalizer }
 
 export function EqToolbar({ eq }: EqToolbarProps) {
+  const { settings: streamer, active: streamerActive } = useStreamerSettings()
+  const hideDevices = streamerActive && streamer.hideDeviceNames
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
 
@@ -43,7 +46,10 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           label="Устройство вывода"
           value={eq.device.id}
           onChange={eq.setDeviceId}
-          options={eq.devices.map((d) => ({ value: d.id, label: `${d.name} — ${d.driver}` }))}
+          options={eq.devices.map((d) => ({
+            value: d.id,
+            label: hideDevices ? maskDeviceName(d.name, d.kind, true) : `${d.name} — ${d.driver}`,
+          }))}
           icon={<Headphones className="size-4" aria-hidden="true" />}
           className="w-60"
         />

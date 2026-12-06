@@ -167,6 +167,21 @@ fn set_mic_capture_active(app: State<'_, AppState>, active: bool) {
 }
 
 #[tauri::command]
+fn detect_streaming_software(app: State<'_, AppState>) -> Option<String> {
+    app.engine.detect_streaming_software()
+}
+
+#[tauri::command]
+fn get_mic_mute(app: State<'_, AppState>) -> bool {
+    app.engine.get_mic_mute()
+}
+
+#[tauri::command]
+fn set_mic_mute(app: State<'_, AppState>, muted: bool) -> Result<(), String> {
+    app.engine.set_mic_mute(muted)
+}
+
+#[tauri::command]
 fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
     app.engine.update_mic_settings(mic.clone());
     if let Ok(mut guard) = app.persisted.lock() {
@@ -903,6 +918,9 @@ pub fn run() {
             set_master_volume,
             get_telemetry,
             set_mic_capture_active,
+            detect_streaming_software,
+            get_mic_mute,
+            set_mic_mute,
             set_mic_settings,
             set_preferences,
             toggle_test_sound,

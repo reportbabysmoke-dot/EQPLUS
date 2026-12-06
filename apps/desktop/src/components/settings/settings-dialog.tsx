@@ -8,9 +8,12 @@ import {
   HardDrive,
   Info,
   Keyboard,
+  Mic,
+  MicOff,
   Monitor,
   Palette,
   Play,
+  Radio,
   RotateCcw,
   Sliders,
   Trash2,
@@ -27,17 +30,25 @@ import {
   saveAppearance,
   type AppearanceSettings,
 } from '../../lib/appearance'
+import {
+  DEFAULT_STREAMER_SETTINGS,
+  maskDeviceName,
+  maskUserPath,
+  saveStreamerSettings,
+  useStreamerSettings,
+} from '../../lib/streamer'
 import type { Equalizer } from '../../hooks/use-equalizer'
-import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, toggleTestSound, type StorageInfo } from '../../services/tauri'
+import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, pushMicMute, toggleTestSound, type StorageInfo } from '../../services/tauri'
 import { Switch } from '../ui/switch'
 import { AboutView } from '../../views/about-view'
 
-type SettingsTabId = 'display' | 'theme' | 'audio' | 'keyboard' | 'system' | 'storage' | 'about'
+type SettingsTabId = 'display' | 'theme' | 'audio' | 'streamer' | 'keyboard' | 'system' | 'storage' | 'about'
 
 const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: LucideIcon }[] = [
   { id: 'display', label: 'Экран и ввод', icon: Monitor },
   { id: 'theme', label: 'Темы и цвета', icon: Palette },
   { id: 'audio', label: 'Аудио и защита', icon: Volume2 },
+  { id: 'streamer', label: 'Режим стримера', icon: Radio },
   { id: 'keyboard', label: 'Клавиатура и ввод', icon: Keyboard },
   { id: 'system', label: 'Система и запуск', icon: Sliders },
   { id: 'storage', label: 'Данные и кэш', icon: HardDrive },
@@ -81,6 +92,13 @@ const HOTKEY_GROUPS = [
     ],
   },
   {
+    title: 'Режим стримера',
+    items: [
+      { keys: ['Ctrl', 'Shift', 'S'], action: 'Включить / отключить «Режим стримера»' },
+      { keys: ['Ctrl', 'Shift', 'M'], action: 'Экстренный мут микрофона Windows (Panic Mute)' },
+    ],
+  },
+  {
     title: 'Интерфейс',
     items: [
       { keys: ['Ctrl', 'Колесо'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)' },
@@ -112,6 +130,7 @@ type SettingsDialogProps = {
 export function SettingsDialog({ open, standalone = false, onClose, eq }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTabId>('display')
   const [appearance, setAppearance] = useState<AppearanceSettings>(() => loadAppearance())
+  const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [clearingId, setClearingId] = useState<string | null>(null)
   const [statusNote, setStatusNote] = useState<string | null>(null)
@@ -604,8 +623,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[10pt] leading-tight">
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">Устройство вывода</span>
-                      <span className="truncate font-semibold text-fg" title={eq.device.name}>
-                        {eq.device.name}
+                      <span className="truncate font-semibold text-fg" title={maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}>
+                        {maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5">
@@ -651,6 +670,288 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         Параметры звука Windows
                       </button>
                     </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === 'streamer' && (
+            <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
+              <header className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs font-normal text-muted">Настройки › Режим стримера</span>
+                  <div className="flex items-center gap-2.5">
+                    <h1 className="text-2xl font-semibold tracking-tight text-fg">Режим стримера</h1>
+                    <span
+                      className={cn(
+                        'rounded border px-2 py-0.5 text-[11px] font-semibold uppercase',
+                        streamerActive
+                          ? 'border-accent/60 bg-accent/20 text-accent-soft'
+                          : 'border-line bg-raised text-muted',
+                      )}
+                    >
+                      {streamer.enabled
+                        ? 'Активен'
+                        : streamer.autoDetectObs && streamer.detectedApp
+                          ? `Авто: ${streamer.detectedApp}`
+                          : 'Выключен'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStreamer({
+                        autoDetectObs: true,
+                        muteNotifications: true,
+                        muteDiscord: true,
+                        muteBrowsers: true,
+                        maskPaths: true,
+                        hideAppNames: true,
+                        hideDeviceNames: true,
+                        autoEarProtection: true,
+                        autoMicNoiseGate: true,
+                        showStatusBanner: true,
+                      })
+                    }
+                    className="rounded border border-line bg-raised px-2.5 py-1.5 text-xs text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
+                  >
+                    Включить всё
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStreamer({
+                        autoDetectObs: false,
+                        muteNotifications: false,
+                        muteDiscord: false,
+                        muteBrowsers: false,
+                        maskPaths: false,
+                        hideAppNames: false,
+                        hideDeviceNames: false,
+                        autoEarProtection: false,
+                        autoMicNoiseGate: false,
+                        showStatusBanner: false,
+                      })
+                    }
+                    className="rounded border border-line bg-raised px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-hot/50 hover:text-hot"
+                  >
+                    Отключить всё
+                  </button>
+                </div>
+              </header>
+
+              {/* Главный переключатель и Panic Mute */}
+              <div className="flex flex-col divide-y divide-line rounded-lg border border-accent/40 bg-panel">
+                <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10pt] font-semibold leading-tight text-fg">Включить «Режим стримера»</span>
+                    <span className="text-xs font-normal text-fg/65">
+                      Активирует все выбранные ниже правила приватности, мута уведомлений и защиты эфира (Ctrl + Shift + S)
+                    </span>
+                  </div>
+                  <Switch
+                    checked={streamer.enabled}
+                    onChange={(v) => updateStreamer({ enabled: v })}
+                    label="Включить Режим стримера"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10pt] font-semibold leading-tight text-fg">Экстренный мут микрофона (Panic Mute)</span>
+                    <span className="text-xs font-normal text-fg/65">
+                      Мгновенно отключает системный микрофон Windows для OBS, Discord и игр (Ctrl + Shift + M)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !streamer.micMuted
+                      updateStreamer({ micMuted: next })
+                      void pushMicMute(next)
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold transition-colors',
+                      streamer.micMuted
+                        ? 'border-hot/70 bg-hot/20 text-hot'
+                        : 'border-line bg-raised text-fg hover:border-accent/50',
+                    )}
+                  >
+                    {streamer.micMuted ? (
+                      <>
+                        <MicOff className="size-3.5" aria-hidden="true" />
+                        Микрофон заглушён
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="size-3.5 text-accent" aria-hidden="true" />
+                        Заглушить микрофон
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <section className="flex flex-col gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Автоматизация и индикация</h2>
+                <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-детект стрим-софта</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Автоматически включать Режим стримера при запуске OBS Studio, Streamlabs, Twitch Studio или XSplit
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.autoDetectObs}
+                      onChange={(v) => updateStreamer({ autoDetectObs: v })}
+                      label="Авто-детект стрим-софта"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Показывать индикатор «СТРИМ»</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Отображать статусную плашку режима стримера и кнопку быстрого выключения в сайдбаре
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.showStatusBanner}
+                      onChange={(v) => updateStreamer({ showStatusBanner: v })}
+                      label="Показывать индикатор СТРИМ"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="flex flex-col gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Приватность (Anti-Dox)</h2>
+                <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Маскировать имя пользователя в путях Windows</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Заменяет C:\Users\Имя\... на C:\Users\***\... в разделах «О программе» и «Данные и кэш»
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.maskPaths}
+                      onChange={(v) => updateStreamer({ maskPaths: v })}
+                      label="Маскировать имя пользователя в путях Windows"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Скрывать названия приложений в микшере</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Заменяет названия программ в микшере и трее на общие («Браузер», «Мессенджер», «Приложение»)
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.hideAppNames}
+                      onChange={(v) => updateStreamer({ hideAppNames: v })}
+                      label="Скрывать названия приложений в микшере"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Скрывать модели аудиоустройств</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Показывает нейтральные подписи («Наушники», «Динамики», «Микрофон») вместо названий оборудования
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.hideDeviceNames}
+                      onChange={(v) => updateStreamer({ hideDeviceNames: v })}
+                      label="Скрывать модели аудиоустройств"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="flex flex-col gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Умный мут уведомлений и звука</h2>
+                <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Глушить системные звуки и мессенджеры</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Автоматически мутит Системные звуки, Telegram, AyuGram, WhatsApp, Viber, Teams, Slack (и возвращает обратно при выходе)
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.muteNotifications}
+                      onChange={(v) => updateStreamer({ muteNotifications: v })}
+                      label="Глушить системные звуки и мессенджеры"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Также глушить Discord</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Вынесено отдельно: оставьте выключенным, если сидите в голосовом канале на стриме
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.muteDiscord}
+                      onChange={(v) => updateStreamer({ muteDiscord: v })}
+                      label="Также глушить Discord"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Также глушить браузеры</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Глушит Firefox, Chrome, Edge, Opera и Яндекс, чтобы случайная вкладка не улетела на стрим
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.muteBrowsers}
+                      onChange={(v) => updateStreamer({ muteBrowsers: v })}
+                      label="Также глушить браузеры"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="flex flex-col gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Звук и защита эфира</h2>
+                <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-включать «Защиту ушей» и лимитер</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Сглаживает скримеры, резкие донаты и громкие звуки в играх, чтобы не рвать уши зрителям
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.autoEarProtection}
+                      onChange={(v) => updateStreamer({ autoEarProtection: v })}
+                      label="Авто-включать Защиту ушей и лимитер"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-включать шумоподавление микрофона</span>
+                      <span className="text-xs font-normal text-fg/65">
+                        Включает шумодав микрофона во время стрима, чтобы убрать шум кулера и клавиатуры
+                      </span>
+                    </div>
+                    <Switch
+                      checked={streamer.autoMicNoiseGate}
+                      onChange={(v) => updateStreamer({ autoMicNoiseGate: v })}
+                      label="Авто-включать шумоподавление микрофона"
+                    />
                   </div>
                 </div>
               </section>
@@ -764,6 +1065,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         updateZoom(1)
                         setAppearance(DEFAULT_APPEARANCE)
                         saveAppearance(DEFAULT_APPEARANCE)
+                        saveStreamerSettings(DEFAULT_STREAMER_SETTINGS)
                         setAdvNote('Все настройки приложения возвращены к значениям по умолчанию')
                       }}
                       className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-hot/60 hover:text-hot"
@@ -807,7 +1109,9 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           </span>
                         </div>
                         <span className="text-xs font-normal text-fg/65">{entry.description}</span>
-                        <span className="truncate font-mono text-[11px] font-normal text-fg/50">{entry.path}</span>
+                        <span className="truncate font-mono text-[11px] font-normal text-fg/50">
+                          {maskUserPath(entry.path, streamerActive && streamer.maskPaths)}
+                        </span>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">

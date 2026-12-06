@@ -171,6 +171,110 @@ fn format_spec_label(sr: u32, bits: u16) -> String {
     format!("{} · {}-бит", khz, bits)
 }
 
+/// Проверяет, запущена ли сейчас программа для стриминга (OBS Studio, Streamlabs, Twitch Studio, XSplit и др.).
+/// Возвращает читаемое название обнаруженной программы или None.
+pub fn detect_streaming_software() -> Option<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    const STREAM_APPS: &[(&str, &str)] = &[
+        ("obs64.exe", "OBS Studio"),
+        ("obs32.exe", "OBS Studio"),
+        ("streamlabs obs.exe", "Streamlabs"),
+        ("streamlabs desktop.exe", "Streamlabs"),
+        ("twitchstudio.exe", "Twitch Studio"),
+        ("xsplit.broadcaster.exe", "XSplit"),
+        ("prismlivestudio.exe", "PRISM Live"),
+        ("bandicam.exe", "Bandicam"),
+    ];
+
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return None;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found: Option<String> = None;
+        if Process32FirstW(snap, &mut entry).is_ok() {
+            loop {
+                let end = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..end]).to_lowercase();
+                if let Some((_, label)) = STREAM_APPS.iter().find(|(name, _)| *name == exe) {
+                    found = Some((*label).to_string());
+                    break;
+                }
+                if Process32NextW(snap, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
+}
+
+/// Возвращает состояние системного мута микрофона Windows (eCapture).
+pub fn get_mic_mute(device_id: &str) -> bool {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return false;
+        };
+        let dev = if !device_id.trim().is_empty() {
+            let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
+        } else {
+            enumerator.GetDefaultAudioEndpoint(eCapture, eConsole)
+        };
+        let Ok(device) = dev else {
+            return false;
+        };
+        let Ok(vol) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) else {
+            return false;
+        };
+        vol.GetMute().map(|b| b.as_bool()).unwrap_or(false)
+    }
+}
+
+/// Включает или отключает системный мут микрофона Windows (Panic Mute для стрима).
+pub fn set_mic_mute(device_id: &str, muted: bool) -> Result<(), String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                .map_err(|e| format!("MMDeviceEnumerator: {e}"))?;
+        let device = if !device_id.trim().is_empty() {
+            let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
+                .map_err(|e| format!("GetCaptureDevice: {e}"))?
+        } else {
+            enumerator
+                .GetDefaultAudioEndpoint(eCapture, eConsole)
+                .map_err(|e| format!("GetDefaultCaptureEndpoint: {e}"))?
+        };
+        let vol = device
+            .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .map_err(|e| format!("IAudioEndpointVolume: {e}"))?;
+        vol.SetMute(muted, std::ptr::null())
+            .map_err(|e| format!("SetMute: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Переключает системное устройство воспроизведения Windows по умолчанию (как в EarTrumpet)
 /// через COM-интерфейс IPolicyConfig::SetDefaultEndpoint для eConsole, eMultimedia и eCommunications.
 pub fn set_default_output_device(device_id: &str) -> Result<(), String> {

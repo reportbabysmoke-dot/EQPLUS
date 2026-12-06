@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, Mic, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
+import { useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
-import type { TelemetrySnapshot } from '../../services/tauri'
+import { pushMicMute, type TelemetrySnapshot } from '../../services/tauri'
 
 type ZoomWindow = Window & {
   __EQPLUS_GET_ZOOM__?: () => number
@@ -31,6 +32,7 @@ type SidebarProps = {
 export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enabled, presetName, telemetry }: SidebarProps) {
   const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
   const [showZoomHint, setShowZoomHint] = useState<boolean>(() => loadAppearance().showZoomHint)
+  const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
 
   useEffect(() => {
     const onZoom = (e: Event) => {
@@ -114,6 +116,50 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           Настройки
         </button>
       </nav>
+
+      {streamer.micMuted && (
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            onClick={() => {
+              updateStreamer({ micMuted: false })
+              void pushMicMute(false)
+            }}
+            title="Нажмите или Ctrl + Shift + M, чтобы включить микрофон"
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-hot/60 bg-hot/15 px-2.5 py-2 text-left transition-colors hover:bg-hot/25"
+          >
+            <div className="flex items-center gap-2">
+              <MicOff className="size-3.5 shrink-0 text-hot" aria-hidden="true" />
+              <span className="text-[11px] font-semibold text-hot">Микрофон выкл</span>
+            </div>
+            <span className="text-[10px] text-hot/80">Вкл</span>
+          </button>
+        </div>
+      )}
+
+      {streamerActive && streamer.showStatusBanner && (
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            onClick={() => updateStreamer({ enabled: false, detectedApp: null })}
+            title="Режим стримера активен. Нажмите или Ctrl + Shift + S для отключения"
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/50 bg-accent/15 px-2.5 py-2 text-left transition-colors hover:border-accent/80 hover:bg-accent/20"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Radio className="size-3.5 shrink-0 animate-pulse text-accent" aria-hidden="true" />
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-[11px] font-semibold leading-tight text-fg">Режим стримера</span>
+                <span className="truncate text-[10px] text-accent-soft">
+                  {streamer.enabled ? 'Вкл вручную' : `Авто: ${streamer.detectedApp}`}
+                </span>
+              </div>
+            </div>
+            <span className="shrink-0 rounded bg-accent/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-accent-soft">
+              ON
+            </span>
+          </button>
+        </div>
+      )}
 
       {showZoomHint && zoomPercent !== 100 && (
         <div className="px-3 pb-2">

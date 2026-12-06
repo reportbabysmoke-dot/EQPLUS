@@ -4,6 +4,7 @@ import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
+import { maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import { cn } from '../lib/cn'
 
 const ICONS: Record<DeviceKind, LucideIcon> = {
@@ -15,6 +16,8 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 
 export function DevicesView({ eq }: { eq: Equalizer }) {
   const [confirmUninstall, setConfirmUninstall] = useState(false)
+  const { settings: streamer, active: streamerActive } = useStreamerSettings()
+  const hideDevices = streamerActive && streamer.hideDeviceNames
   const apoActive = eq.apoStatus.attachedToDevice || eq.apoStatus.processingLive
 
   return (
@@ -201,14 +204,18 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </div>
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-fg">{d.name}</span>
+                  <span className="text-sm font-medium text-fg">
+                    {maskDeviceName(d.name, d.kind, hideDevices)}
+                  </span>
                   {d.isDefault && (
                     <span className="border border-ok/40 bg-ok/10 px-1.5 font-pixel text-[10px] uppercase text-ok">
                       По умолчанию
                     </span>
                   )}
                 </div>
-                <span className="truncate text-sm text-muted">{d.driver}</span>
+                <span className="truncate text-sm text-muted">
+                  {hideDevices ? 'Аудиоустройство скрыто (Режим стримера)' : d.driver}
+                </span>
               </div>
               <span className="font-mono text-xs text-muted">{d.format}</span>
               <span

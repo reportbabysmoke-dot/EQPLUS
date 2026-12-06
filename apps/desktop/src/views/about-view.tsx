@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AudioWaveform, ExternalLink, FolderOpen, X } from 'lucide-react'
+import { maskUserPath, useStreamerSettings } from '../lib/streamer'
 import { fetchAboutInfo, openPath, type AboutInfo } from '../services/tauri'
 
 type OssLib = {
@@ -43,6 +44,7 @@ const OSS_LIBS: OssLib[] = [
 ]
 
 export function AboutView() {
+  const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const [info, setInfo] = useState<AboutInfo>({
     version: '0.1.0',
     commit: 'dev',
@@ -107,7 +109,7 @@ export function AboutView() {
                 className="inline-flex items-center gap-1.5 font-mono text-[10pt] text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
               >
                 <FolderOpen className="size-4" aria-hidden="true" />
-                {info.configDir}
+                {maskUserPath(info.configDir, streamerActive && streamer.maskPaths)}
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">

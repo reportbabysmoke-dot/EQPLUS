@@ -20,6 +20,7 @@ import { useMeterSignal } from '../hooks/use-meter-signal'
 import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
 import { VerticalSlider } from '../components/ui/vertical-slider'
+import { maskAppName, useStreamerSettings } from '../lib/streamer'
 import { cn } from '../lib/cn'
 import { fetchMasterVolume, fetchMixerChannels, isTauriRuntime, pushMasterVolume, pushMixerChannel } from '../services/tauri'
 
@@ -91,6 +92,9 @@ function ChannelStrip({
 
   const Icon = channel.icon
   const MuteIcon = channel.muted ? VolumeX : Volume2
+  const { settings: streamer, active: streamerActive } = useStreamerSettings()
+  const hideApps = streamerActive && streamer.hideAppNames
+  const shownName = maskAppName(channel.name, channel.id === 'system' ? 'system' : '', hideApps)
 
   return (
     <div
@@ -123,7 +127,7 @@ function ChannelStrip({
       </div>
 
       <div className="flex size-10 items-center justify-center overflow-hidden rounded-md border border-line bg-raised">
-        {channel.iconDataUrl ? (
+        {!hideApps && channel.iconDataUrl ? (
           <img src={channel.iconDataUrl} alt="" className="size-6 object-contain" draggable={false} />
         ) : channel.id === 'system' ? (
           <svg viewBox="0 0 24 24" className="size-5 fill-accent" aria-hidden="true">
@@ -134,8 +138,8 @@ function ChannelStrip({
         )}
       </div>
 
-      <span className="w-full truncate text-center text-sm text-fg" title={channel.name}>
-        {channel.name}
+      <span className="w-full truncate text-center text-sm text-fg" title={shownName}>
+        {shownName}
       </span>
 
       <div className="flex min-h-0 flex-1 gap-3">

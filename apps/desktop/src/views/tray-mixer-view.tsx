@@ -14,6 +14,7 @@ import {
   Monitor,
   Music,
   Power,
+  Radio,
   Speaker,
   Volume2,
   VolumeX,
@@ -21,6 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
   fetchMasterVolume,
   fetchMixerChannels,
@@ -114,6 +116,9 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
 }
 
 export function TrayMixerView() {
+  const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
+  const hideApps = streamerActive && streamer.hideAppNames
+  const hideDevices = streamerActive && streamer.hideDeviceNames
   const [visible, setVisible] = useState(false)
   const [masterVol, setMasterVol] = useState(100)
   const [masterMuted, setMasterMuted] = useState(false)
@@ -278,6 +283,32 @@ export function TrayMixerView() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => updateStreamer({ enabled: !streamerActive })}
+              aria-label={streamerActive ? 'Выключить режим стримера' : 'Включить режим стримера'}
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded border transition-colors',
+                streamerActive
+                  ? 'border-accent/80 bg-accent/25 text-accent-soft'
+                  : 'border-line bg-raised text-muted hover:border-accent/50 hover:text-fg',
+              )}
+            >
+              <Radio className={cn('size-3.5', streamerActive && 'animate-pulse text-accent')} aria-hidden="true" />
+            </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute top-full left-1/2 z-50 mt-1.5 flex -translate-x-1/2 translate-y-1 items-center gap-1.5 whitespace-nowrap border border-accent/70 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
+            >
+              <span
+                className={cn('size-1.5 shrink-0', streamerActive ? 'bg-accent shadow-[0_0_4px] shadow-accent' : 'bg-muted')}
+                aria-hidden="true"
+              />
+              {streamerActive ? 'Выкл. режим стримера' : 'Режим стримера'}
+            </div>
+          </div>
+
           {eqState && (
             <div className="group relative">
               <button
@@ -380,7 +411,9 @@ export function TrayMixerView() {
                 ) : (
                   <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                 )}
-                <span className="truncate">{activeDevice?.name ?? 'Динамики'}</span>
+                <span className="truncate">
+                  {maskDeviceName(activeDevice?.name ?? 'Динамики', activeDevice?.kind, hideDevices)}
+                </span>
               </span>
               <ChevronDown
                 className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', deviceMenuOpen && 'rotate-180 text-accent')}
@@ -410,7 +443,7 @@ export function TrayMixerView() {
                         ) : (
                           <Speaker className={cn('size-3.5 shrink-0', isCurrent ? 'text-accent' : 'text-muted')} aria-hidden="true" />
                         )}
-                        <span className="truncate">{d.name}</span>
+                        <span className="truncate">{maskDeviceName(d.name, d.kind, hideDevices)}</span>
                       </span>
                       {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
                     </button>
@@ -422,7 +455,9 @@ export function TrayMixerView() {
         ) : (
           <div className="flex items-center gap-2 text-xs font-semibold text-fg/90">
             <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-            <span className="truncate">{activeDevice?.name ?? 'Динамики'}</span>
+            <span className="truncate">
+              {maskDeviceName(activeDevice?.name ?? 'Динамики', activeDevice?.kind, hideDevices)}
+            </span>
           </div>
         )}
 
@@ -481,13 +516,16 @@ export function TrayMixerView() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    {ch.iconDataUrl ? (
+                    {!hideApps && ch.iconDataUrl ? (
                       <img src={ch.iconDataUrl} alt="" className="size-4 shrink-0 rounded-sm object-contain" />
                     ) : (
                       <FallbackIcon className="size-4 shrink-0 text-muted" aria-hidden="true" />
                     )}
-                    <span className="truncate text-xs font-semibold text-fg" title={ch.name}>
-                      {ch.name}
+                    <span
+                      className="truncate text-xs font-semibold text-fg"
+                      title={maskAppName(ch.name, ch.iconHint, hideApps)}
+                    >
+                      {maskAppName(ch.name, ch.iconHint, hideApps)}
                     </span>
                   </div>
                   <span

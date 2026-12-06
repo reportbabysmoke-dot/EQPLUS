@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useEqualizer } from './hooks/use-equalizer'
-import { isTauriRuntime, openSettingsWindow } from './services/tauri'
+import { shouldAutoMuteChannel, useStreamerSettings } from './lib/streamer'
+import {
+  detectStreamingSoftware,
+  fetchMicMute,
+  fetchMixerChannels,
+  isTauriRuntime,
+  openSettingsWindow,
+  pushMicMute,
+  pushMixerChannel,
+} from './services/tauri'
 import { SettingsDialog } from './components/settings/settings-dialog'
 import { Sidebar, type ViewId } from './components/shell/sidebar'
 import { TitleBar } from './components/shell/title-bar'
@@ -27,6 +36,15 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
   const [view, setView] = useState<ViewId>('equalizer')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const eq = useEqualizer()
+  const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
+
+  // Храним, что именно мы сами замутили/включили при входе в Режим стримера, чтобы аккуратно вернуть обратно
+  const autoMutedChannelsRef = useRef<Map<string, number>>(new Map())
+  const prevAudioGuardRef = useRef<{ limiter: boolean; earProtection: boolean } | null>(null)
+  const prevMicNoiseRef = useRef<boolean | null>(null)
+  const wasStreamerActiveRef = useRef(false)
+  const eqRef = useRef(eq)
+  eqRef.current = eq
 
   const handleOpenSettings = () => {
     if (isTauriRuntime()) {
@@ -36,6 +54,135 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
     }
   }
 
+  // Синхронизация системного мута микрофона при старте главного окна
+  useEffect(() => {
+    if (isSettingsWindow || !isTauriRuntime()) return
+    void fetchMicMute().then((muted) => {
+      updateStreamer({ micMuted: muted })
+    })
+  }, [isSettingsWindow, updateStreamer])
+
+  // Авто-детект OBS / Streamlabs / Twitch Studio / XSplit (раз в 4 сек, только в главном окне)
+  useEffect(() => {
+    if (isSettingsWindow || !isTauriRuntime()) return
+    if (!streamer.autoDetectObs) {
+      if (streamer.detectedApp !== null) {
+        updateStreamer({ detectedApp: null })
+      }
+      return
+    }
+    let cancelled = false
+    const check = () => {
+      void detectStreamingSoftware().then((found) => {
+        if (cancelled) return
+        if (found !== streamer.detectedApp) {
+          updateStreamer({ detectedApp: found })
+        }
+      })
+    }
+    check()
+    const timer = window.setInterval(check, 4000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [isSettingsWindow, streamer.autoDetectObs, streamer.detectedApp, updateStreamer])
+
+  // Автоматическое применение/откат правил Режима стримера (мут уведомлений, защита ушей, шумодав микрофона)
+  useEffect(() => {
+    if (isSettingsWindow) return
+    const curEq = eqRef.current
+
+    if (streamerActive) {
+      wasStreamerActiveRef.current = true
+
+      // 1. Авто-мут выбранных категорий в микшере
+      if (isTauriRuntime() && (streamer.muteNotifications || streamer.muteDiscord || streamer.muteBrowsers)) {
+        void fetchMixerChannels().then((list) => {
+          if (!list) return
+          for (const ch of list) {
+            const wantMute = shouldAutoMuteChannel(ch.id, ch.name, streamer)
+            if (wantMute && !ch.muted) {
+              autoMutedChannelsRef.current.set(ch.id, ch.volume)
+              void pushMixerChannel(ch.id, ch.volume, true)
+            } else if (!wantMute && autoMutedChannelsRef.current.has(ch.id)) {
+              const prevVol = autoMutedChannelsRef.current.get(ch.id) ?? ch.volume
+              autoMutedChannelsRef.current.delete(ch.id)
+              void pushMixerChannel(ch.id, prevVol, false)
+            }
+          }
+        })
+      } else if (isTauriRuntime() && autoMutedChannelsRef.current.size > 0) {
+        for (const [id, vol] of autoMutedChannelsRef.current.entries()) {
+          void pushMixerChannel(id, vol, false)
+        }
+        autoMutedChannelsRef.current.clear()
+      }
+
+      // 2. Авто-включение защиты ушей и лимитера
+      if (streamer.autoEarProtection) {
+        const prefs = curEq.preferences
+        if (!prevAudioGuardRef.current) {
+          prevAudioGuardRef.current = {
+            limiter: Boolean(prefs.limiter),
+            earProtection: Boolean(prefs.earProtection),
+          }
+        }
+        if (!prefs.limiter || !prefs.earProtection) {
+          curEq.setPreferences({ ...prefs, limiter: true, earProtection: true })
+        }
+      }
+
+      // 3. Авто-включение шумоподавления микрофона
+      if (streamer.autoMicNoiseGate) {
+        if (prevMicNoiseRef.current === null) {
+          prevMicNoiseRef.current = Boolean(curEq.mic.noiseSuppression)
+        }
+        if (!curEq.mic.noiseSuppression) {
+          curEq.setMic({ ...curEq.mic, noiseSuppression: true })
+        }
+      }
+    } else if (wasStreamerActiveRef.current) {
+      wasStreamerActiveRef.current = false
+
+      // Возвращаем звук приложениям, которые мы сами замутили
+      if (isTauriRuntime() && autoMutedChannelsRef.current.size > 0) {
+        for (const [id, vol] of autoMutedChannelsRef.current.entries()) {
+          void pushMixerChannel(id, vol, false)
+        }
+        autoMutedChannelsRef.current.clear()
+      }
+
+      // Возвращаем прошлые настройки защиты ушей/лимитера
+      if (prevAudioGuardRef.current) {
+        const prev = prevAudioGuardRef.current
+        prevAudioGuardRef.current = null
+        curEq.setPreferences({
+          ...curEq.preferences,
+          limiter: prev.limiter,
+          earProtection: prev.earProtection,
+        })
+      }
+
+      // Возвращаем прошлое состояние шумоподавления микрофона
+      if (prevMicNoiseRef.current !== null) {
+        const prevNoise = prevMicNoiseRef.current
+        prevMicNoiseRef.current = null
+        if (curEq.mic.noiseSuppression !== prevNoise) {
+          curEq.setMic({ ...curEq.mic, noiseSuppression: prevNoise })
+        }
+      }
+    }
+  }, [
+    isSettingsWindow,
+    streamerActive,
+    streamer.muteNotifications,
+    streamer.muteDiscord,
+    streamer.muteBrowsers,
+    streamer.autoEarProtection,
+    streamer.autoMicNoiseGate,
+  ])
+
   useEffect(() => {
     if (isSettingsWindow) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -44,6 +191,20 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
 
       const key = e.key.toLowerCase()
+      if (e.shiftKey && (key === 's' || key === 'ы')) {
+        e.preventDefault()
+        updateStreamer({ enabled: !streamer.enabled })
+        return
+      }
+      if (e.shiftKey && (key === 'm' || key === 'ь')) {
+        e.preventDefault()
+        const nextMuted = !streamer.micMuted
+        updateStreamer({ micMuted: nextMuted })
+        void pushMicMute(nextMuted)
+        return
+      }
+      if (e.shiftKey) return
+
       if (key === '1') {
         e.preventDefault()
         setView('equalizer')
@@ -75,7 +236,7 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isSettingsWindow, eq])
+  }, [isSettingsWindow, eq, streamer.enabled, streamer.micMuted, updateStreamer])
 
   if (isSettingsWindow) {
     return <SettingsDialog open standalone onClose={() => {}} eq={eq} />

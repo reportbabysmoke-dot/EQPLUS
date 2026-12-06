@@ -78,6 +78,50 @@ impl AudioEngine {
         self.mic_capture_active.store(active, Ordering::Relaxed);
     }
 
+    pub fn detect_streaming_software(&self) -> Option<String> {
+        #[cfg(windows)]
+        {
+            windows_backend::detect_streaming_software()
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
+    pub fn get_mic_mute(&self) -> bool {
+        #[cfg(windows)]
+        {
+            let dev_id = self
+                .mic_settings
+                .lock()
+                .map(|g| g.device_id.clone())
+                .unwrap_or_default();
+            windows_backend::get_mic_mute(&dev_id)
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub fn set_mic_mute(&self, muted: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let dev_id = self
+                .mic_settings
+                .lock()
+                .map(|g| g.device_id.clone())
+                .unwrap_or_default();
+            windows_backend::set_mic_mute(&dev_id, muted)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = muted;
+            Ok(())
+        }
+    }
+
     pub fn update_eq(&self, next: EqSettings) -> EqSettings {
         let clamped = next.clamped();
         if let Ok(mut guard) = self.settings.lock() {

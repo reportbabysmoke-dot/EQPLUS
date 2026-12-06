@@ -257,3 +257,18 @@ export async function setMicCaptureActive(active: boolean): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('set_mic_capture_active', { active })
 }
+
+export async function detectStreamingSoftware(): Promise<string | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<string | null>('detect_streaming_software')
+}
+
+export async function fetchMicMute(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  return invoke<boolean>('get_mic_mute')
+}
+
+export async function pushMicMute(muted: boolean): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_mic_mute', { muted })
+}
