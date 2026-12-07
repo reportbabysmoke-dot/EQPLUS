@@ -224,6 +224,8 @@ export function MixerView({ eq }: { eq: Equalizer }) {
   const [soloId, setSoloId] = useState<string | null>(null)
   const logicalVolRef = useRef<Record<string, number>>({})
   const preSoloMuteRef = useRef<Record<string, boolean>>({})
+  const pendingEditRef = useRef<Record<string, { volume: number; muted: boolean; at: number }>>({})
+  const prevScaleRef = useRef<number>(1)
   const baseGainRef = useRef<number | null>(null)
   const lastEditAtRef = useRef<number>(0)
 
@@ -236,10 +238,13 @@ export function MixerView({ eq }: { eq: Equalizer }) {
     }
   }
 
-  const syncBoostAndVolumes = (nextChannels: Channel[]) => {
-    lastEditAtRef.current = Date.now()
+  const syncBoostAndVolumes = (nextChannels: Channel[], changedIds?: string[]) => {
+    const now = Date.now()
+    lastEditAtRef.current = now
     const maxBoost = nextChannels.reduce((acc, c) => (c.muted ? acc : Math.max(acc, c.volume)), 100)
     const scale = maxBoost > 100 ? 100 / maxBoost : 1
+    const scaleChanged = Math.abs(scale - prevScaleRef.current) > 0.0001
+    prevScaleRef.current = scale
 
     if (maxBoost > 100) {
       if (baseGainRef.current === null) {
@@ -259,8 +264,15 @@ export function MixerView({ eq }: { eq: Equalizer }) {
       logicalVolRef.current[c.id] = c.volume
     }
 
+    // Если масштаб буста не менялся — отправляем в WASAPI ТОЛЬКО изменённые каналы (мгновенный отклик без лагов)
+    const targets =
+      !scaleChanged && changedIds && changedIds.length > 0
+        ? nextChannels.filter((c) => changedIds.includes(c.id))
+        : nextChannels
+
     if (isTauriRuntime()) {
-      for (const c of nextChannels) {
+      for (const c of targets) {
+        pendingEditRef.current[c.id] = { volume: c.volume, muted: c.muted, at: now }
         const wasapiVol = Math.max(0, Math.min(100, Math.round(c.volume * scale)))
         void pushMixerChannel(c.id, wasapiVol, c.muted)
       }
@@ -271,22 +283,27 @@ export function MixerView({ eq }: { eq: Equalizer }) {
     if (!isTauriRuntime()) return
     try {
       const [live, master] = await Promise.all([fetchMixerChannels(), fetchMasterVolume()])
-      if (master && Date.now() - lastMasterEditRef.current > 800) {
+      const now = Date.now()
+      if (master && now - lastMasterEditRef.current > 800) {
         setMasterVol(master.volume)
         setMasterMuted(master.muted)
       }
       setChannels((prev) => {
         const hasBoost = Object.values(logicalVolRef.current).some((v) => v > 100)
-        const recentlyEdited = Date.now() - lastEditAtRef.current < 1800
+        const recentlyEdited = now - lastEditAtRef.current < 1500
         return live.map((c) => {
           const existing = prev.find((p) => p.id === c.id)
+          const pending = pendingEditRef.current[c.id]
+          const channelPending = pending !== undefined && now - pending.at < 1400
           const savedVol = logicalVolRef.current[c.id]
-          const volume =
-            hasBoost || recentlyEdited
+          const volume = channelPending
+            ? pending.volume
+            : hasBoost || recentlyEdited
               ? (savedVol ?? existing?.volume ?? 100)
               : savedVol !== undefined && savedVol !== c.volume && Math.abs(savedVol - c.volume) > 5
                 ? c.volume
                 : (savedVol ?? c.volume)
+          const muted = channelPending ? pending.muted : c.muted
           logicalVolRef.current[c.id] = volume
           return {
             id: c.id,
@@ -294,7 +311,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             icon: ICON_MAP[c.iconHint] ?? existing?.icon ?? Gamepad2,
             iconDataUrl: c.iconDataUrl,
             volume,
-            muted: c.muted,
+            muted,
             activity: -20,
             livePeakLeft: c.peakLeftDb,
             livePeakRight: c.peakRightDb,
@@ -319,7 +336,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
     logicalVolRef.current[next.id] = next.volume
     const updated = channels.map((c) => (c.id === next.id ? next : c))
     setChannels(updated)
-    syncBoostAndVolumes(updated)
+    syncBoostAndVolumes(updated, [next.id])
   }
 
   const toggleBoost = (id: string) => {
@@ -330,7 +347,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
       return { ...c, volume: nextVol, muted: false }
     })
     setChannels(updated)
-    syncBoostAndVolumes(updated)
+    syncBoostAndVolumes(updated, [id])
   }
 
   const toggleSolo = (id: string) => {
@@ -361,10 +378,11 @@ export function MixerView({ eq }: { eq: Equalizer }) {
 
   const toggleNotifyMute = () => {
     const nextMuted = !allNotifyMuted
+    const notifyIds = channels.filter(isNotificationApp).map((c) => c.id)
     const updated = channels.map((c) => (isNotificationApp(c) ? { ...c, muted: nextMuted } : c))
     setSoloId(null)
     setChannels(updated)
-    syncBoostAndVolumes(updated)
+    syncBoostAndVolumes(updated, notifyIds)
   }
 
   const resetAll = () => {

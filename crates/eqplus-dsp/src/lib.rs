@@ -282,19 +282,21 @@ impl EqDspProcessor {
             for stage in &mut self.stages {
                 (left, right) = stage.process_stereo(left, right);
             }
-            if self.mono {
-                let mid = 0.5 * (left + right);
-                left = mid;
-                right = mid;
-            }
-            let bal = self.balance / 100.0;
-            if bal < 0.0 {
-                right *= 1.0 + bal;
-            } else if bal > 0.0 {
-                left *= 1.0 - bal;
-            }
             left *= self.output_gain_linear;
             right *= self.output_gain_linear;
+        }
+
+        // Моно и стерео-баланс Л/П работают всегда, даже если полосы EQ временно в обходе
+        if self.mono {
+            let mid = 0.5 * (left + right);
+            left = mid;
+            right = mid;
+        }
+        let bal = self.balance / 100.0;
+        if bal < 0.0 {
+            right *= 1.0 + bal;
+        } else if bal > 0.0 {
+            left *= 1.0 - bal;
         }
 
         if self.ear_protection {

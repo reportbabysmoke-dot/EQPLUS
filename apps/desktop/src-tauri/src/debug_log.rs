@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_LOG_BYTES: u64 = 1024 * 1024;
+const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 fn lock() -> &'static Mutex<()> {

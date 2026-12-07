@@ -22,10 +22,10 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eMultimedia, AudioSessionStateExpired, IAudioCaptureClient, IAudioClient,
-    IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
-    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE,
+    IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IChannelAudioVolume,
+    IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+    DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
@@ -859,6 +859,34 @@ pub fn set_master_volume(_device_id: Option<&str>, volume: u8, muted: bool) -> R
     }
 }
 
+unsafe fn apply_session_channel_balance(dev: &IMMDevice, rel_left: f32, rel_right: f32) -> usize {
+    let mut updated = 0usize;
+    let Ok(manager) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+        return 0;
+    };
+    let Ok(session_enum) = manager.GetSessionEnumerator() else {
+        return 0;
+    };
+    let count = session_enum.GetCount().unwrap_or(0);
+    for i in 0..count {
+        let Ok(ctrl) = session_enum.GetSession(i) else {
+            continue;
+        };
+        if ctrl.GetState().ok() == Some(AudioSessionStateExpired) {
+            continue;
+        }
+        if let Ok(ch_vol) = ctrl.cast::<IChannelAudioVolume>() {
+            let n = ch_vol.GetChannelCount().unwrap_or(0);
+            if n >= 2 {
+                let _ = ch_vol.SetChannelVolume(0, rel_left.clamp(0.0, 1.0), std::ptr::null());
+                let _ = ch_vol.SetChannelVolume(1, rel_right.clamp(0.0, 1.0), std::ptr::null());
+                updated += 1;
+            }
+        }
+    }
+    updated
+}
+
 pub fn set_master_balance(_device_id: Option<&str>, balance: f32) -> Result<(), String> {
     let _com = ComGuard::init();
     unsafe {
@@ -866,28 +894,113 @@ pub fn set_master_balance(_device_id: Option<&str>, balance: f32) -> Result<(), 
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let dev = default_render_device(&enumerator)
             .ok_or_else(|| "Нет устройства вывода по умолчанию".to_string())?;
-        let ep_vol: IAudioEndpointVolume = dev
-            .Activate(CLSCTX_ALL, None)
-            .map_err(|e| e.to_string())?;
-        let ch_count = ep_vol.GetChannelCount().unwrap_or(0);
-        if ch_count < 2 {
+
+        let b = (balance / 100.0).clamp(-1.0, 1.0);
+        let rel_left = if b > 0.0 { 1.0 - b } else { 1.0 };
+        let rel_right = if b < 0.0 { 1.0 + b } else { 1.0 };
+
+        // Если eqplus_apo.dll активно обрабатывает звук, баланс Л/П применяется в DSP APO,
+        // поэтому выравниваем аппаратные каналы, чтобы не было двойного ослабления.
+        let apo_live = matches!(read_apo_heartbeat(), Some((_, true)));
+        if apo_live {
+            if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                if ep_vol.GetChannelCount().unwrap_or(0) >= 2 {
+                    let master = ep_vol
+                        .GetMasterVolumeLevelScalar()
+                        .unwrap_or(1.0)
+                        .clamp(0.0, 1.0);
+                    let _ = ep_vol.SetChannelVolumeLevelScalar(0, master, std::ptr::null());
+                    let _ = ep_vol.SetChannelVolumeLevelScalar(1, master, std::ptr::null());
+                }
+            }
+            let _ = apply_session_channel_balance(&dev, 1.0, 1.0);
             return Ok(());
         }
-        let master = ep_vol
-            .GetMasterVolumeLevelScalar()
-            .unwrap_or(1.0)
-            .clamp(0.0, 1.0);
-        let b = (balance / 100.0).clamp(-1.0, 1.0);
-        let left = if b > 0.0 { master * (1.0 - b) } else { master };
-        let right = if b < 0.0 { master * (1.0 + b) } else { master };
-        ep_vol
-            .SetChannelVolumeLevelScalar(0, left.clamp(0.0, 1.0), std::ptr::null())
-            .map_err(|e| e.to_string())?;
-        ep_vol
-            .SetChannelVolumeLevelScalar(1, right.clamp(0.0, 1.0), std::ptr::null())
-            .map_err(|e| e.to_string())?;
+
+        // Без активного APO: пробуем аппаратный баланс устройства (IAudioEndpointVolume),
+        // а если у звуковухи (например, внешней USB) < 2 аппаратных каналов — применяем через IChannelAudioVolume сессий!
+        let mut applied_hw = false;
+        if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+            let ch_count = ep_vol.GetChannelCount().unwrap_or(0);
+            if ch_count >= 2 {
+                let master = ep_vol
+                    .GetMasterVolumeLevelScalar()
+                    .unwrap_or(1.0)
+                    .clamp(0.0, 1.0);
+                let l_ok = ep_vol
+                    .SetChannelVolumeLevelScalar(0, (master * rel_left).clamp(0.0, 1.0), std::ptr::null())
+                    .is_ok();
+                let r_ok = ep_vol
+                    .SetChannelVolumeLevelScalar(1, (master * rel_right).clamp(0.0, 1.0), std::ptr::null())
+                    .is_ok();
+                applied_hw = l_ok && r_ok;
+            }
+        }
+
+        if !applied_hw {
+            let _ = apply_session_channel_balance(&dev, rel_left, rel_right);
+        }
         Ok(())
     }
+}
+
+unsafe fn apply_mixer_channel_on_device(
+    device: &IMMDevice,
+    target_is_system: bool,
+    target_app: Option<&str>,
+    target_pid: Option<u32>,
+    vol_f32: f32,
+    muted: bool,
+) -> usize {
+    let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+        return 0;
+    };
+    let Ok(session_enum) = manager.GetSessionEnumerator() else {
+        return 0;
+    };
+    let count = session_enum.GetCount().unwrap_or(0);
+    let mut matched_count = 0usize;
+
+    for i in 0..count {
+        let Ok(ctrl) = session_enum.GetSession(i) else {
+            continue;
+        };
+        if ctrl.GetState().ok() == Some(AudioSessionStateExpired) {
+            continue;
+        }
+        let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+            continue;
+        };
+        let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
+        let pid = if is_system {
+            0
+        } else {
+            ctrl2.GetProcessId().unwrap_or(0)
+        };
+
+        let matched = if target_is_system {
+            is_system
+        } else if is_system {
+            false
+        } else if let Some(app_name) = target_app {
+            let proc_name = process_name_for_pid(pid)
+                .or_else(|| session_fallback_name(&ctrl2))
+                .unwrap_or_else(|| format!("Приложение #{pid}"))
+                .to_lowercase();
+            proc_name == app_name
+        } else {
+            target_pid == Some(pid)
+        };
+
+        if matched {
+            if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
+                let _ = vol.SetMasterVolume(vol_f32, std::ptr::null());
+                let _ = vol.SetMute(muted, std::ptr::null());
+                matched_count += 1;
+            }
+        }
+    }
+    matched_count
 }
 
 pub fn set_mixer_channel(
@@ -900,65 +1013,44 @@ pub fn set_mixer_channel(
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let collection = enumerator
-            .EnumAudioEndpoints(windows::Win32::Media::Audio::eRender, DEVICE_STATE_ACTIVE)
-            .map_err(|e| e.to_string())?;
-        let dev_count = collection.GetCount().unwrap_or(0);
 
         let target_is_system = channel_id == "system";
         let target_app = channel_id.strip_prefix("app:");
         let target_pid: Option<u32> = channel_id
             .strip_prefix("pid:")
             .and_then(|s| s.parse::<u32>().ok());
-
         let vol_f32 = (volume.min(100) as f32) / 100.0;
 
+        // Сначала мгновенно применяем к активному устройству по умолчанию (без перебора всех остальных выходов)
+        if let Some(default_dev) = default_render_device(&enumerator) {
+            if apply_mixer_channel_on_device(
+                &default_dev,
+                target_is_system,
+                target_app,
+                target_pid,
+                vol_f32,
+                muted,
+            ) > 0
+            {
+                return Ok(());
+            }
+        }
+
+        // Если на основном устройстве сессия не найдена (например, программа выводит на второй монитор/наушники) — проверяем остальные
+        let collection = enumerator
+            .EnumAudioEndpoints(windows::Win32::Media::Audio::eRender, DEVICE_STATE_ACTIVE)
+            .map_err(|e| e.to_string())?;
+        let dev_count = collection.GetCount().unwrap_or(0);
         for d in 0..dev_count {
-            let Ok(device) = collection.Item(d) else {
-                continue;
-            };
-            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-                continue;
-            };
-            let Ok(session_enum) = manager.GetSessionEnumerator() else {
-                continue;
-            };
-            let count = session_enum.GetCount().unwrap_or(0);
-
-            for i in 0..count {
-                let Ok(ctrl) = session_enum.GetSession(i) else {
-                    continue;
-                };
-                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
-                    continue;
-                };
-                let is_system = ctrl2.IsSystemSoundsSession() == S_OK;
-                let pid = if is_system {
-                    0
-                } else {
-                    ctrl2.GetProcessId().unwrap_or(0)
-                };
-
-                let matched = if target_is_system {
-                    is_system
-                } else if is_system {
-                    false
-                } else if let Some(app_name) = target_app {
-                    let proc_name = process_name_for_pid(pid)
-                        .or_else(|| session_fallback_name(&ctrl2))
-                        .unwrap_or_else(|| format!("Приложение #{pid}"))
-                        .to_lowercase();
-                    proc_name == app_name
-                } else {
-                    target_pid == Some(pid)
-                };
-
-                if matched {
-                    if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
-                        let _ = vol.SetMasterVolume(vol_f32, std::ptr::null());
-                        let _ = vol.SetMute(muted, std::ptr::null());
-                    }
-                }
+            if let Ok(device) = collection.Item(d) {
+                let _ = apply_mixer_channel_on_device(
+                    &device,
+                    target_is_system,
+                    target_app,
+                    target_pid,
+                    vol_f32,
+                    muted,
+                );
             }
         }
         Ok(())

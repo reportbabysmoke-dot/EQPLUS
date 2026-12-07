@@ -93,15 +93,37 @@ fn set_eq_settings(
     preset_id: String,
 ) -> EqSettings {
     let applied = app.engine.update_eq(settings);
-    let _ = app.engine.set_master_balance(applied.balance);
+    if let Err(err) = app.engine.set_master_balance(applied.balance) {
+        debug_log::log_line("WARN", "balance", &format!("set_master_balance({}) failed: {err}", applied.balance));
+    }
     if let Ok(mut guard) = app.persisted.lock() {
+        let prev = guard.eq.clone();
+        let prev_preset = guard.preset_id.clone();
         guard.eq = applied.clone();
         guard.preset_id = preset_id.clone();
         if guard.preferences.per_device && !guard.selected_device_id.is_empty() {
             let dev_id = guard.selected_device_id.clone();
-            guard.device_presets.insert(dev_id, preset_id);
+            guard.device_presets.insert(dev_id, preset_id.clone());
         }
-        let _ = save_persisted_state(&guard);
+        if let Err(err) = save_persisted_state(&guard) {
+            debug_log::log_line("ERROR", "config", &format!("save_persisted_state failed: {err}"));
+        }
+        if prev.enabled != applied.enabled
+            || prev.mono != applied.mono
+            || (prev.balance - applied.balance).abs() >= 1.0
+            || (prev.output_gain_db - applied.output_gain_db).abs() >= 0.5
+            || (prev.bass - applied.bass).abs() >= 0.5
+            || prev_preset != preset_id
+        {
+            debug_log::log_line(
+                "INFO",
+                "eq",
+                &format!(
+                    "eq updated | preset={} enabled={} gain={:+.1}dB bass={:+.1} mono={} balance={:+.0}%",
+                    preset_id, applied.enabled, applied.output_gain_db, applied.bass, applied.mono, applied.balance
+                ),
+            );
+        }
     }
     let _ = app_handle.emit("eq-settings-updated", &applied);
     applied
@@ -109,6 +131,7 @@ fn set_eq_settings(
 
 #[tauri::command]
 fn set_output_device(app_handle: tauri::AppHandle, app: State<'_, AppState>, device_id: String) {
+    debug_log::log_line("INFO", "device", &format!("manual switch output device -> {device_id}"));
     app.engine.set_output_device(device_id.clone());
     if let Ok(mut guard) = app.persisted.lock() {
         guard.selected_device_id = device_id.clone();
@@ -153,8 +176,14 @@ fn set_master_volume(
     muted: bool,
 ) -> Result<(), String> {
     let res = app.engine.set_master_volume(volume, muted);
-    if res.is_ok() {
-        sync_tray_volume_icon(&app_handle, volume, muted);
+    match &res {
+        Ok(()) => {
+            sync_tray_volume_icon(&app_handle, volume, muted);
+            debug_log::log_line("INFO", "mixer", &format!("master volume={volume}% muted={muted}"));
+        }
+        Err(err) => {
+            debug_log::log_line("ERROR", "mixer", &format!("set_master_volume({volume}%, muted={muted}) failed: {err}"));
+        }
     }
     res
 }
@@ -166,7 +195,22 @@ fn set_mixer_channel(
     volume: u8,
     muted: bool,
 ) -> Result<(), String> {
-    app.engine.set_mixer_channel(&channel_id, volume, muted)
+    let t0 = std::time::Instant::now();
+    let res = app.engine.set_mixer_channel(&channel_id, volume, muted);
+    let ms = t0.elapsed().as_millis();
+    match &res {
+        Ok(()) => debug_log::log_line(
+            "INFO",
+            "mixer",
+            &format!("channel={channel_id} volume={volume}% muted={muted} ({ms}ms)"),
+        ),
+        Err(err) => debug_log::log_line(
+            "ERROR",
+            "mixer",
+            &format!("channel={channel_id} volume={volume}% muted={muted} failed ({ms}ms): {err}"),
+        ),
+    }
+    res
 }
 
 #[tauri::command]
@@ -191,11 +235,24 @@ fn get_mic_mute(app: State<'_, AppState>) -> bool {
 
 #[tauri::command]
 fn set_mic_mute(app: State<'_, AppState>, muted: bool) -> Result<(), String> {
-    app.engine.set_mic_mute(muted)
+    let res = app.engine.set_mic_mute(muted);
+    match &res {
+        Ok(()) => debug_log::log_line("INFO", "mic", &format!("mic OS mute -> {muted}")),
+        Err(err) => debug_log::log_line("ERROR", "mic", &format!("set_mic_mute({muted}) failed: {err}")),
+    }
+    res
 }
 
 #[tauri::command]
 fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
+    debug_log::log_line(
+        "INFO",
+        "mic",
+        &format!(
+            "mic settings | dev={:?} gain={:+.1}dB gate={:.0}dB ns={} ec={} listen={}",
+            mic.device_id, mic.input_gain_db, mic.gate_threshold_db, mic.noise_suppression, mic.echo_cancellation, mic.listen_to_device
+        ),
+    );
     app.engine.update_mic_settings(mic.clone());
     if let Ok(mut guard) = app.persisted.lock() {
         guard.mic = mic;
@@ -205,6 +262,14 @@ fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
 
 #[tauri::command]
 fn set_preferences(app_handle: tauri::AppHandle, app: State<'_, AppState>, prefs: AppPreferences) {
+    debug_log::log_line(
+        "INFO",
+        "prefs",
+        &format!(
+            "preferences updated | startup={} tray={} tray_mixer={} auto_switch={} limiter={} ear_prot={} per_device={}",
+            prefs.startup, prefs.tray, prefs.tray_mixer, prefs.auto_switch_device, prefs.limiter, prefs.ear_protection, prefs.per_device
+        ),
+    );
     if let Ok(mut guard) = app.persisted.lock() {
         if guard.preferences.startup != prefs.startup {
             set_windows_autostart(prefs.startup);
@@ -1021,16 +1086,57 @@ pub fn run() {
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
-            let apo = app.state::<AppState>().engine.native_apo_status();
+            let st_ref = app.state::<AppState>();
+            let exe_str = std::env::current_exe()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| "unknown".to_string());
+            debug_log::log_line(
+                "INFO",
+                "env",
+                &format!(
+                    "exe={} | config_dir={} | apo_dir={}",
+                    exe_str,
+                    app_data_root().map(|p| p.display().to_string()).unwrap_or_default(),
+                    shared_data_dir().display()
+                ),
+            );
+            let out_devs = st_ref.engine.list_output_devices();
+            debug_log::log_line("INFO", "devices", &format!("detected {} output device(s):", out_devs.len()));
+            for d in &out_devs {
+                debug_log::log_line(
+                    "INFO",
+                    "devices",
+                    &format!(
+                        "  [OUT{}] {} | driver={} | kind={:?} | fmt={} | id={}",
+                        if d.is_default { " DEFAULT" } else { "" },
+                        d.name, d.driver, d.kind, d.format, d.id
+                    ),
+                );
+            }
+            let in_devs = st_ref.engine.list_input_devices();
+            debug_log::log_line("INFO", "devices", &format!("detected {} input device(s):", in_devs.len()));
+            for d in &in_devs {
+                debug_log::log_line(
+                    "INFO",
+                    "devices",
+                    &format!(
+                        "  [IN{}] {} | fmt={} | id={}",
+                        if d.is_default { " DEFAULT" } else { "" },
+                        d.name, d.format, d.id
+                    ),
+                );
+            }
+            let apo = st_ref.engine.native_apo_status();
             debug_log::log_line(
                 "INFO",
                 "audio",
                 &format!(
-                    "engine started | dll_bundled={} dll_installed={} attached={} mode={} processing_live={} guid={}",
-                    apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.attached_mode, apo.processing_live, apo.device_guid
+                    "engine started | dll_bundled={} dll_installed={} attached={} mode={} processing_live={} sr={} ch={} guid={}",
+                    apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.attached_mode, apo.processing_live, apo.active_sample_rate, apo.active_channels, apo.device_guid
                 ),
             );
-            let (init_vol, init_muted) = app.state::<AppState>().engine.get_master_volume();
+            let (init_vol, init_muted) = st_ref.engine.get_master_volume();
+            debug_log::log_line("INFO", "audio", &format!("initial master volume={init_vol}% muted={init_muted}"));
             let init_bucket = volume_bucket(init_vol, init_muted);
             LAST_TRAY_BUCKET.store(init_bucket, std::sync::atomic::Ordering::Relaxed);
 
@@ -1135,6 +1241,16 @@ pub fn run() {
                         }
                     } else if !current_default_id.is_empty() && current_default_id != last_default_id {
                         // 2. Если устройство отключили (вытащили наушники) или переключили в самой Windows — синхронизируем EQPlus
+                        let dev_name = devices
+                            .iter()
+                            .find(|d| d.id == current_default_id)
+                            .map(|d| d.name.as_str())
+                            .unwrap_or("unknown");
+                        debug_log::log_line(
+                            "INFO",
+                            "device",
+                            &format!("windows default output changed -> {dev_name} ({current_default_id})"),
+                        );
                         last_default_id = current_default_id.clone();
                         if let Ok(mut guard) = st.persisted.lock() {
                             if guard.selected_device_id != current_default_id {
