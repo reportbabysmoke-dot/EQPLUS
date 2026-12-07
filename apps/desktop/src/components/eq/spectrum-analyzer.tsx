@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { APPEARANCE_EVENT, APPEARANCE_KEY } from '../../lib/appearance'
 import { buildFilters, responseDb, type EqSettings } from '../../lib/eq'
 import { isTauriRuntime } from '../../services/tauri'
 import { Panel } from '../ui/panel'
@@ -22,6 +23,15 @@ const COLORS = {
   peak: '#ecebf5',
   line: '#252536',
 }
+
+function readSpectrumThemeColors() {
+  const styles = getComputedStyle(document.documentElement)
+  const low = styles.getPropertyValue('--color-accent').trim() || COLORS.low
+  const peak = styles.getPropertyValue('--color-fg').trim() || COLORS.peak
+  const line = styles.getPropertyValue('--color-line').trim() || COLORS.line
+  const mid = low.toLowerCase() === COLORS.mid.toLowerCase() ? '#38bdf8' : COLORS.mid
+  return { ...COLORS, low, mid, peak, line }
+}
 const LABELS = ['50', '200', '1k', '5k', '15k']
 
 export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, className }: SpectrumAnalyzerProps) {
@@ -39,6 +49,19 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
     const levels = new Float32Array(BARS).fill(FLOOR)
     const peaks = new Float32Array(BARS).fill(FLOOR)
     const isDesktop = isTauriRuntime()
+    let themeColors = readSpectrumThemeColors()
+    const refreshColors = () => {
+      // Обновляем цвета после применения CSS-переменных к :root
+      requestAnimationFrame(() => {
+        themeColors = readSpectrumThemeColors()
+      })
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === APPEARANCE_KEY) refreshColors()
+    }
+    window.addEventListener(APPEARANCE_EVENT, refreshColors)
+    window.addEventListener('storage', onStorage)
+
     let frame = 0
     let last = 0
     let t = 0
@@ -64,7 +87,7 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
       if (w <= 0 || h <= 0) return
       ctx.clearRect(0, 0, w, h)
 
-      ctx.strokeStyle = COLORS.line
+      ctx.strokeStyle = themeColors.line
       ctx.lineWidth = 1
       for (let db = -12; db > FLOOR; db -= 12) {
         const y = Math.round((db / FLOOR) * h) + 0.5
@@ -103,14 +126,20 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
         for (let s = 0; s < litSegments; s++) {
           const ratio = s / LED_SEGMENTS
           ctx.fillStyle =
-            ratio > 0.88 ? COLORS.clip : ratio > 0.72 ? COLORS.hot : ratio > 0.48 ? COLORS.mid : COLORS.low
+            ratio > 0.88
+              ? themeColors.clip
+              : ratio > 0.72
+                ? themeColors.hot
+                : ratio > 0.48
+                  ? themeColors.mid
+                  : themeColors.low
           const y = h - (s + 1) * segStep + 0.5
           ctx.fillRect(x, y, barW, segH)
         }
 
         const peakNorm = Math.max(0, Math.min(1, 1 - peaks[i] / FLOOR))
         if (peakNorm > 0.03) {
-          ctx.fillStyle = COLORS.peak
+          ctx.fillStyle = themeColors.peak
           ctx.fillRect(x, Math.max(1, h - peakNorm * h - 2), barW, 2)
         }
       }
@@ -119,6 +148,8 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
+      window.removeEventListener(APPEARANCE_EVENT, refreshColors)
+      window.removeEventListener('storage', onStorage)
     }
   }, [])
 
