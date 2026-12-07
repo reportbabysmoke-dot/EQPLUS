@@ -87,7 +87,34 @@ pub fn init_debug_log(version: &str, commit: &str) {
 
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        log_line("PANIC", "runtime", &format!("{info}"));
+        let msg = format!("{info}");
+        log_line("PANIC", "runtime", &msg);
+        #[cfg(windows)]
+        {
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            #[link(name = "user32")]
+            extern "system" {
+                fn MessageBoxW(
+                    hwnd: *mut std::ffi::c_void,
+                    text: *const u16,
+                    caption: *const u16,
+                    utype: u32,
+                ) -> i32;
+            }
+            let body = format!(
+                "Критическая ошибка EQPlus (panic):\n\n{msg}\n\nЖурнал отладки:\n{}",
+                debug_log_path().display()
+            );
+            let text_w: Vec<u16> = OsStr::new(&body).encode_wide().chain(std::iter::once(0)).collect();
+            let title_w: Vec<u16> = OsStr::new("Ошибка запуска EQPlus")
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                MessageBoxW(std::ptr::null_mut(), text_w.as_ptr(), title_w.as_ptr(), 0x10);
+            }
+        }
         prev_hook(info);
     }));
 }

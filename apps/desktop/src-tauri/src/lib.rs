@@ -830,6 +830,86 @@ mod single_instance {
 }
 
 #[cfg(windows)]
+fn is_webview2_installed() -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let keys = [
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    ];
+    for key in keys {
+        if let Ok(out) = Command::new("reg")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["query", key, "/v", "pv"])
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if text.lines().any(|l| {
+                    let t = l.trim();
+                    t.starts_with("pv") && !t.ends_with("0.0.0.0") && t.contains('.')
+                }) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn prompt_install_webview2() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::process::CommandExt;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: u32,
+        ) -> i32;
+    }
+
+    const MB_YESNO: u32 = 0x04;
+    const MB_ICONWARNING: u32 = 0x30;
+    const IDYES: i32 = 6;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let msg = "На этом компьютере не установлен компонент Microsoft Edge WebView2 Runtime, который нужен для запуска интерфейса EQPlus.\n\n\
+               Открыть официальную загрузку WebView2 Runtime от Microsoft сейчас? (После установки запустите EQPlus снова.)";
+    let text_w: Vec<u16> = OsStr::new(msg).encode_wide().chain(std::iter::once(0)).collect();
+    let title_w: Vec<u16> = OsStr::new("Требуется WebView2 Runtime — EQPlus")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let choice = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text_w.as_ptr(),
+            title_w.as_ptr(),
+            MB_YESNO | MB_ICONWARNING,
+        )
+    };
+    if choice == IDYES {
+        let _ = std::process::Command::new("cmd")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "/C",
+                "start",
+                "",
+                "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+            ])
+            .spawn();
+    }
+}
+
+#[cfg(windows)]
 fn show_startup_error_box(err_text: &str) {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -887,6 +967,21 @@ pub fn run() {
     let version = env!("CARGO_PKG_VERSION");
     let commit = option_env!("EQPLUS_GIT_COMMIT").unwrap_or("dev");
     debug_log::init_debug_log(version, commit);
+
+    #[cfg(windows)]
+    if !is_webview2_installed() {
+        debug_log::log_line(
+            "ERROR",
+            "startup",
+            "Microsoft Edge WebView2 Runtime is not installed on this machine",
+        );
+        prompt_install_webview2();
+        return;
+    }
+
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let _ = std::fs::create_dir_all(std::path::PathBuf::from(local).join("com.eqplus.desktop"));
+    }
 
     let persisted = load_persisted_state();
     if persisted.preferences.startup {
@@ -1052,11 +1147,16 @@ pub fn run() {
                 let _ = build_tray_mixer_window(&prewarm_handle);
             });
 
-            if start_minimized {
-                if let Some(win) = app.get_webview_window("main") {
+            if let Some(win) = app.get_webview_window("main") {
+                if start_minimized {
                     let _ = win.hide();
+                } else {
+                    let _ = win.show();
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
                 }
             }
+            debug_log::log_line("INFO", "startup", "tauri setup completed successfully");
 
             #[cfg(windows)]
             single_instance::spawn_wakeup_listener(app.handle().clone(), wakeup_event);
