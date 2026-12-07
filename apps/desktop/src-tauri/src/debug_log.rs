@@ -1,4 +1,4 @@
-use eqplus_core::config_path;
+use eqplus_core::{app_temp_dir, logs_dir};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -13,9 +13,7 @@ fn lock() -> &'static Mutex<()> {
 }
 
 pub fn debug_log_path() -> PathBuf {
-    let dir = config_path()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Admin\AppData\Roaming\EQPLUS"));
+    let dir = logs_dir().unwrap_or_else(|| app_temp_dir().join("logs"));
     dir.join("eqplus-debug.log")
 }
 

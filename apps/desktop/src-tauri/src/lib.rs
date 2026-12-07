@@ -4,8 +4,9 @@ use eqplus_audio::apo_installer::NativeApoStatus;
 use eqplus_audio::AudioEngine;
 use eqplus_core::ipc::shared_data_dir;
 use eqplus_core::{
-    config_path, load_persisted_state, save_persisted_state, AppPreferences, AudioDeviceInfo,
-    EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, TelemetrySnapshot,
+    app_data_root, app_temp_dir, ensure_app_directories, load_persisted_state, logs_dir,
+    presets_dir, save_persisted_state, settings_dir, AppPreferences, AudioDeviceInfo, EqSettings,
+    InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, TelemetrySnapshot,
 };
 use serde::Serialize;
 use std::sync::Mutex;
@@ -249,9 +250,9 @@ fn uninstall_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
 
 #[tauri::command]
 fn get_about_info() -> AboutInfo {
-    let config_dir = config_path()
-        .and_then(|p| p.parent().map(|d| d.display().to_string()))
-        .unwrap_or_else(|| "C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS".to_string());
+    let config_dir = app_data_root()
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| app_temp_dir().display().to_string());
     let apo_data_dir = shared_data_dir().display().to_string();
     let debug_log_path = debug_log::debug_log_path().display().to_string();
 
@@ -315,20 +316,19 @@ fn webview_cache_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
         .unwrap_or_else(|_| {
             std::env::var_os("LOCALAPPDATA")
                 .map(|p| std::path::PathBuf::from(p).join("com.eqplus.desktop"))
-                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users\Admin\AppData\Local\com.eqplus.desktop"))
+                .unwrap_or_else(app_temp_dir)
         })
 }
 
 fn temp_dir_path() -> std::path::PathBuf {
-    std::env::temp_dir().join("EQPlus")
+    app_temp_dir()
 }
 
 #[tauri::command]
 fn get_storage_info(app: tauri::AppHandle) -> StorageInfo {
-    let config_dir = config_path()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Users\Admin\AppData\Roaming\EQPLUS"));
-    let log_file = debug_log::debug_log_path();
+    let settings_path = settings_dir().unwrap_or_else(|| app_temp_dir().join("settings"));
+    let presets_path = presets_dir().unwrap_or_else(|| app_temp_dir().join("presets"));
+    let log_dir = logs_dir().unwrap_or_else(|| app_temp_dir().join("logs"));
     let apo_dir = shared_data_dir();
     let cache_dir = webview_cache_dir(&app);
     let temp_dir = temp_dir_path();
@@ -336,22 +336,29 @@ fn get_storage_info(app: tauri::AppHandle) -> StorageInfo {
     let raw = [
         (
             "config",
-            "Настройки и пресеты",
-            "Сохранённые профили эквалайзера, параметры приложения и привязка к устройствам",
-            config_dir,
+            "Настройки и конфигурация",
+            "Параметры эквалайзера, устройства, микрофон и привязка профилей (state.json)",
+            settings_path,
+            false,
+        ),
+        (
+            "presets",
+            "Пользовательские пресеты",
+            "Сохранённые пользовательские профили и резервные копии эквалайзера",
+            presets_path,
             false,
         ),
         (
             "logs",
             "Журнал отладки",
-            "Лог запуска, работы аудиодвижка, APO и ошибок приложения",
-            log_file,
+            "Логи запуска, работы аудиодвижка, APO и ошибок приложения",
+            log_dir,
             true,
         ),
         (
             "apo",
             "Данные системного модуля APO",
-            "Бинарная конфигурация DSP для системного драйвера Windows APO",
+            "Бинарная конфигурация DSP и бэкапы для системного драйвера Windows APO",
             apo_dir,
             false,
         ),
@@ -365,7 +372,7 @@ fn get_storage_info(app: tauri::AppHandle) -> StorageInfo {
         (
             "temp",
             "Временные файлы",
-            "Временные рабочие файлы приложения",
+            "Временные рабочие файлы приложения и установки драйвера",
             temp_dir,
             true,
         ),
@@ -827,11 +834,16 @@ pub fn run() {
     #[cfg(windows)]
     let wakeup_event = single_instance::acquire_or_exit();
 
+    let _ = ensure_app_directories();
+
     let version = env!("CARGO_PKG_VERSION");
     let commit = option_env!("EQPLUS_GIT_COMMIT").unwrap_or("dev");
     debug_log::init_debug_log(version, commit);
 
     let persisted = load_persisted_state();
+    if persisted.preferences.startup {
+        set_windows_autostart(true);
+    }
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     debug_log::log_line(
         "INFO",

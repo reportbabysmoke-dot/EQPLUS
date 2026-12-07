@@ -83,8 +83,30 @@ pnpm install
 # Запуск всех Rust-тестов
 cargo test --workspace
 
-# Сборка релизного бинарника (target\release\eqplus-desktop.exe)
+# Сборка установщика Windows 10/11 (target\release\bundle\nsis\EQPlus_0.1.0_x64-setup.exe)
+pnpm --filter @eqplus/desktop tauri build --bundles nsis
+
+# Сборка только бинарника (target\release\eqplus by rbs.exe)
 pnpm --filter @eqplus/desktop tauri build --no-bundle
+```
+
+### 📂 Структура папок после установки (Windows 10/11)
+
+```text
+C:\Program Files\EQPlus\            # Установленное приложение
+├── eqplus by rbs.exe               # Исполняемый файл EQPlus
+├── drivers\eqplus_apo.dll          # Системный драйвер Windows COM APO (x64)
+├── LICENSE                         # Лицензия MIT
+└── uninstall.exe                   # Деинсталлятор Windows
+
+%APPDATA%\EQPlus\                   # Пользовательские данные (Roaming)
+├── settings\state.json             # Настройки, эквалайзер, устройства, микрофон
+├── presets\                        # Пользовательские пресеты
+├── logs\eqplus-debug.log           # Журнал работы и диагностики
+└── backups\                        # Резервные копии настроек
+
+%LOCALAPPDATA%\EQPlus\temp\         # Временные рабочие файлы
+C:\ProgramData\EQPLUS\              # Общие IPC-данные и бэкапы для Windows Audio APO
 ```
 
 ---

@@ -50,9 +50,9 @@ export function AboutView() {
     commit: 'dev',
     osInfo: 'Windows (x64 Core Audio / WASAPI)',
     arch: 'x86_64',
-    configDir: 'C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS',
+    configDir: '%APPDATA%\\EQPlus',
     apoDataDir: 'C:\\ProgramData\\EQPLUS',
-    debugLogPath: 'C:\\Users\\Admin\\AppData\\Roaming\\EQPLUS\\eqplus-debug.log',
+    debugLogPath: '%APPDATA%\\EQPlus\\logs\\eqplus-debug.log',
   })
   const [selectedLib, setSelectedLib] = useState<OssLib | null>(null)
 

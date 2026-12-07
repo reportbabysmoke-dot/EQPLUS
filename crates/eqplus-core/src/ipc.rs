@@ -9,7 +9,7 @@ pub const EQPLUS_APO_CLSID: &str = "{E9A15C10-4D2B-4E8A-9F71-52B8E0742026}";
 
 static CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
 
-/// Фиксированная C-совместимая бинарная структура, записываемая `eqplus-desktop.exe`
+/// Фиксированная C-совместимая бинарная структура, записываемая `eqplus by rbs.exe`
 /// и считываемая в реальном времени модулем `eqplus_apo.dll` внутри Windows `audiodg.exe`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -113,7 +113,9 @@ impl ApoHeartbeat {
 pub fn shared_data_dir() -> PathBuf {
     #[cfg(windows)]
     {
-        PathBuf::from(r"C:\ProgramData\EQPLUS")
+        std::env::var_os("ProgramData")
+            .map(|p| PathBuf::from(p).join("EQPLUS"))
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData\EQPLUS"))
     }
     #[cfg(not(windows))]
     {

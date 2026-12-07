@@ -26,11 +26,26 @@ pub fn extract_device_guid(device_id: &str) -> String {
     }
 }
 
-/// Находит `eqplus_apo.dll` рядом с исполняемым файлом, в ресурсах Tauri или в папке сборки dev.
+fn program_files_dir() -> PathBuf {
+    std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+}
+
+/// Основной путь установки системного драйвера APO (`%ProgramFiles%\EQPlus\drivers\eqplus_apo.dll`).
+pub fn installed_apo_dll_path() -> PathBuf {
+    program_files_dir()
+        .join("EQPlus")
+        .join("drivers")
+        .join("eqplus_apo.dll")
+}
+
+/// Находит `eqplus_apo.dll` рядом с исполняемым файлом, в папке `drivers`, в ресурсах Tauri или в папке сборки dev.
 pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let candidates = [
+                dir.join("drivers").join("eqplus_apo.dll"),
                 dir.join("eqplus_apo.dll"),
                 dir.join("resources").join("eqplus_apo.dll"),
                 dir.join("..").join("resources").join("eqplus_apo.dll"),
@@ -43,9 +58,13 @@ pub fn locate_bundled_apo_dll() -> Option<PathBuf> {
             }
         }
     }
-    let fallback = PathBuf::from(r"C:\Program Files\EQPLUS\eqplus_apo.dll");
-    if fallback.is_file() {
-        return Some(fallback);
+    for fallback in [
+        installed_apo_dll_path(),
+        program_files_dir().join("EQPlus").join("eqplus_apo.dll"),
+    ] {
+        if fallback.is_file() {
+            return Some(fallback);
+        }
     }
     None
 }
@@ -140,7 +159,11 @@ pub fn is_apo_attached_to_guid(_device_guid: &str) -> bool {
 pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
     let device_guid = extract_device_guid(device_id);
     let dll_bundled = locate_bundled_apo_dll().is_some();
-    let dll_installed = PathBuf::from(r"C:\Program Files\EQPLUS\eqplus_apo.dll").is_file();
+    let dll_installed = installed_apo_dll_path().is_file()
+        || program_files_dir()
+            .join("EQPlus")
+            .join("eqplus_apo.dll")
+            .is_file();
     let attached_to_device = is_apo_attached_to_guid(&device_guid);
     let (processing_live, active_sample_rate, active_channels) = match read_apo_heartbeat() {
         Some((hb, fresh)) => (fresh, hb.sample_rate, hb.channels),
@@ -175,8 +198,10 @@ pub fn install_native_apo(device_id: &str, current_settings: &EqSettings) -> Res
 
     let _ = write_live_dsp_config(current_settings);
 
-    let script_path = std::env::temp_dir().join("eqplus_install_apo.ps1");
-    let log_path = std::env::temp_dir().join("eqplus_install_apo.log");
+    let temp_dir = eqplus_core::app_temp_dir();
+    let _ = fs::create_dir_all(&temp_dir);
+    let script_path = temp_dir.join("eqplus_install_apo.ps1");
+    let log_path = temp_dir.join("eqplus_install_apo.log");
 
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
@@ -187,19 +212,25 @@ try {{
   $clsid = '{clsid}'
   $guid  = '{guid}'
   $srcDll = '{src_dll}'
-  $dstDir = 'C:\Program Files\EQPLUS'
+  $pf = if ($env:ProgramFiles) {{ $env:ProgramFiles }} else {{ 'C:\Program Files' }}
+  $pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
+  $dstDir = Join-Path $pf 'EQPlus\drivers'
   $dstDll = Join-Path $dstDir 'eqplus_apo.dll'
-  $dataDir = 'C:\ProgramData\EQPLUS'
+  $dataDir = Join-Path $pd 'EQPLUS'
+  $backupDir = Join-Path $dataDir 'backups'
 
   New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
   New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 
   # Stop Audiosrv and audiodg so eqplus_apo.dll can be cleanly updated & DisableProtectedAudioDG reloads
   Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
   Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 700
 
-  Copy-Item -Force -Path $srcDll -Destination $dstDll
+  if ([System.IO.Path]::GetFullPath($srcDll) -ine [System.IO.Path]::GetFullPath($dstDll)) {{
+    Copy-Item -Force -Path $srcDll -Destination $dstDll
+  }}
 
   & icacls $dstDll /grant "*S-1-1-0:(RX)" /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)" | Out-Null
   & icacls $dataDir /grant "*S-1-1-0:(OI)(CI)M" /grant "*S-1-5-32-545:(OI)(CI)M" /grant "*S-1-5-19:(OI)(CI)F" /grant "NT SERVICE\AudioSrv:(OI)(CI)F" /grant "*S-1-15-2-1:(OI)(CI)M" /T | Out-Null
@@ -301,7 +332,7 @@ public static class EqPlusRegOwner {{
   }}
   [EqPlusRegOwner]::GrantAdminWrite($fxSubPath)
 
-  $backupFile = Join-Path $dataDir "fx_backup_$guid.json"
+  $backupFile = Join-Path $backupDir "fx_backup_$guid.json"
   if (!(Test-Path $backupFile)) {{
     Get-ItemProperty -Path $fxFullPath | ConvertTo-Json -Depth 3 | Set-Content -Path $backupFile -Encoding UTF8
   }}
@@ -411,10 +442,13 @@ pub fn uninstall_native_apo() -> Result<String, String> {
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let script_path = std::env::temp_dir().join("eqplus_uninstall_apo.ps1");
+    let temp_dir = eqplus_core::app_temp_dir();
+    let _ = fs::create_dir_all(&temp_dir);
+    let script_path = temp_dir.join("eqplus_uninstall_apo.ps1");
     let script = format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 $clsid = '{clsid}'
+$pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
 $fxNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15')
 
 Stop-Service -Name Audiosrv -Force
@@ -440,7 +474,7 @@ Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\R
 
 Remove-Item -Path "HKLM:\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$clsid" -Recurse -Force
 Remove-Item -Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid" -Recurse -Force
-Remove-Item -Path 'C:\ProgramData\EQPLUS\apo_status.bin' -Force
+Remove-Item -Path (Join-Path $pd 'EQPLUS\apo_status.bin') -Force
 
 Start-Service -Name Audiosrv
 Start-Sleep -Milliseconds 1000

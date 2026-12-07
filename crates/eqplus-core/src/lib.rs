@@ -235,11 +235,90 @@ impl Default for PersistedState {
     }
 }
 
+/// Корневая папка пользовательских данных (`%APPDATA%\EQPlus`).
+pub fn app_data_root() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("EQPlus"))
+}
+
+/// Папка настроек приложения (`%APPDATA%\EQPlus\settings`).
+pub fn settings_dir() -> Option<PathBuf> {
+    app_data_root().map(|d| d.join("settings"))
+}
+
+/// Папка пользовательских пресетов (`%APPDATA%\EQPlus\presets`).
+pub fn presets_dir() -> Option<PathBuf> {
+    app_data_root().map(|d| d.join("presets"))
+}
+
+/// Папка журналов работы и отладки (`%APPDATA%\EQPlus\logs`).
+pub fn logs_dir() -> Option<PathBuf> {
+    app_data_root().map(|d| d.join("logs"))
+}
+
+/// Папка резервных копий настроек (`%APPDATA%\EQPlus\backups`).
+pub fn backups_dir() -> Option<PathBuf> {
+    app_data_root().map(|d| d.join("backups"))
+}
+
+/// Корневая папка локальных данных (`%LOCALAPPDATA%\EQPlus`).
+pub fn local_data_root() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("EQPlus"))
+}
+
+/// Папка временных рабочих файлов (`%LOCALAPPDATA%\EQPlus\temp`).
+pub fn app_temp_dir() -> PathBuf {
+    local_data_root()
+        .map(|d| d.join("temp"))
+        .unwrap_or_else(|| std::env::temp_dir().join("EQPlus"))
+}
+
+/// Путь к основному файлу состояния (`%APPDATA%\EQPlus\settings\state.json`).
 pub fn config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("EQPLUS").join("state.json"))
+    settings_dir().map(|d| d.join("state.json"))
+}
+
+fn migrate_file_if_needed(legacy: &std::path::Path, target: &std::path::Path) {
+    if !legacy.is_file() || target.exists() {
+        return;
+    }
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if std::fs::rename(legacy, target).is_err() && std::fs::copy(legacy, target).is_ok() {
+        let _ = std::fs::remove_file(legacy);
+    }
+}
+
+/// Создаёт стандартную структуру папок EQPlus (`settings`, `presets`, `logs`, `backups`, `temp`)
+/// и автоматически переносит файлы из старой плоской структуры без потери данных.
+pub fn ensure_app_directories() -> Result<(), std::io::Error> {
+    if let Some(root) = app_data_root() {
+        let settings = root.join("settings");
+        let presets = root.join("presets");
+        let logs = root.join("logs");
+        let backups = root.join("backups");
+
+        std::fs::create_dir_all(&settings)?;
+        std::fs::create_dir_all(&presets)?;
+        std::fs::create_dir_all(&logs)?;
+        std::fs::create_dir_all(&backups)?;
+
+        // Автоматическая миграция файлов из старого корневого расположения
+        migrate_file_if_needed(&root.join("state.json"), &settings.join("state.json"));
+        migrate_file_if_needed(&root.join("eqplus-debug.log"), &logs.join("eqplus-debug.log"));
+        migrate_file_if_needed(
+            &root.join("eqplus-debug.log.old"),
+            &logs.join("eqplus-debug.log.old"),
+        );
+    }
+
+    let _ = std::fs::create_dir_all(app_temp_dir());
+    let _ = std::fs::create_dir_all(ipc::shared_data_dir().join("backups"));
+    Ok(())
 }
 
 pub fn load_persisted_state() -> PersistedState {
+    let _ = ensure_app_directories();
     let Some(path) = config_path() else {
         return PersistedState::default();
     };
@@ -259,4 +338,37 @@ pub fn save_persisted_state(state: &PersistedState) -> Result<(), std::io::Error
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
     std::fs::write(path, json)
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn config_path_uses_settings_subdir() {
+        if let Some(cfg) = config_path() {
+            assert_eq!(cfg.file_name().and_then(|n| n.to_str()), Some("state.json"));
+            assert_eq!(
+                cfg.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()),
+                Some("settings")
+            );
+        }
+    }
+
+    #[test]
+    fn migrate_file_moves_legacy_into_subdir() {
+        let base = std::env::temp_dir().join(format!("eqplus_mig_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let legacy = base.join("state.json");
+        let target = base.join("settings").join("state.json");
+        std::fs::write(&legacy, r#"{"presetId":"studio"}"#).unwrap();
+
+        migrate_file_if_needed(&legacy, &target);
+
+        assert!(!legacy.exists());
+        assert!(target.is_file());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), r#"{"presetId":"studio"}"#);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
