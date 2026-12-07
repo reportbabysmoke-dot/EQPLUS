@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, Download, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { listen } from '@tauri-apps/api/event'
 import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
 import { useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
-import { pushMicMute, type TelemetrySnapshot } from '../../services/tauri'
+import {
+  installUpdate,
+  isTauriRuntime,
+  pushMicMute,
+  type TelemetrySnapshot,
+  type UpdateInfo,
+  type UpdateProgress,
+} from '../../services/tauri'
 
 type ZoomWindow = Window & {
   __EQPLUS_GET_ZOOM__?: () => number
@@ -33,6 +41,10 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
   const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
   const [showZoomHint, setShowZoomHint] = useState<boolean>(() => loadAppearance().showZoomHint)
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
+  const [pendingUpdate, setPendingUpdate] = useState<UpdateInfo | null>(null)
+  const [updating, setUpdating] = useState(false)
+  const [updatePct, setUpdatePct] = useState(0)
+  const [updateErr, setUpdateErr] = useState<string | null>(null)
 
   useEffect(() => {
     const onZoom = (e: Event) => {
@@ -50,6 +62,43 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
       window.removeEventListener(APPEARANCE_EVENT, onAppearance)
     }
   }, [])
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return
+    let unlistenAvail: (() => void) | undefined
+    let unlistenProg: (() => void) | undefined
+    void listen<UpdateInfo>('update-available', (ev) => {
+      setPendingUpdate(ev.payload)
+      setUpdateErr(null)
+    }).then((fn) => {
+      unlistenAvail = fn
+    })
+    void listen<UpdateProgress>('update-download-progress', (ev) => {
+      const { downloaded, total } = ev.payload
+      if (total && total > 0) {
+        setUpdatePct(Math.min(100, Math.round((downloaded / total) * 100)))
+      }
+    }).then((fn) => {
+      unlistenProg = fn
+    })
+    return () => {
+      unlistenAvail?.()
+      unlistenProg?.()
+    }
+  }, [])
+
+  const handleInstallSidebarUpdate = async () => {
+    if (updating || !pendingUpdate) return
+    setUpdating(true)
+    setUpdatePct(0)
+    setUpdateErr(null)
+    try {
+      await installUpdate()
+    } catch (err) {
+      setUpdating(false)
+      setUpdateErr(typeof err === 'string' ? err : 'Не удалось обновить')
+    }
+  }
 
   const zoomPercent = Math.round(zoom * 100)
 
@@ -184,6 +233,35 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                 0
               </kbd>
             </div>
+          </button>
+        </div>
+      )}
+
+      {pendingUpdate && (
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            disabled={updating}
+            onClick={() => void handleInstallSidebarUpdate()}
+            title={pendingUpdate.body || `Нажмите, чтобы скачать и установить EQPlus by RBS v${pendingUpdate.version}`}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/60 bg-accent/15 px-2.5 py-2 text-left transition-colors hover:border-accent hover:bg-accent/25 disabled:opacity-70"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Download className={cn('size-3.5 shrink-0 text-accent', updating && 'animate-bounce')} aria-hidden="true" />
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-[11px] font-semibold leading-tight text-fg">
+                  {updating ? `Обновление ${updatePct}%` : `Обновление v${pendingUpdate.version}`}
+                </span>
+                <span className={cn('truncate text-[10px]', updateErr ? 'text-hot' : 'text-accent-soft')}>
+                  {updateErr ?? (updating ? 'Скачивание и установка...' : 'Нажмите для установки')}
+                </span>
+              </div>
+            </div>
+            {!updating && (
+              <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold uppercase text-base">
+                NEW
+              </span>
+            )}
           </button>
         </div>
       )}
