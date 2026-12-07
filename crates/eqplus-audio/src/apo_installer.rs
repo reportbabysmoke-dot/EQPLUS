@@ -496,10 +496,10 @@ public static class EqPlusRegOwner {{
     Start-Service -Name Audiosrv
     Start-Sleep -Milliseconds 900
 
-    # Wake up Windows Audio Engine on this exact endpoint with a 250ms silent stream
+    # Wake up Windows Audio Engine on this exact endpoint with a 250ms silent stream (Wait for GUI exe!)
     if ($exePath -and (Test-Path $exePath)) {{
-      & $exePath --probe-audio $devId | Out-Null
-      Start-Sleep -Milliseconds 250
+      Start-Process -FilePath $exePath -ArgumentList '--probe-audio', $devId -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 350
     }}
 
     if (Test-Path $hbPath) {{
