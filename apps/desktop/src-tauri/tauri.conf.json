@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "EQPlus",
+  "productName": "EQPlus by RBS",
   "mainBinaryName": "eqplus by rbs",
   "version": "0.1.0",
   "identifier": "com.eqplus.desktop",
@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "publisher": "rbs (reportbabysmoke)",
     "homepage": "https://github.com/reportbabysmoke-dot/EQPLUS",
     "copyright": "Copyright (c) 2026 rbs (reportbabysmoke)",
@@ -65,6 +66,17 @@
         "sidebarImage": "windows/sidebar.bmp",
         "headerImage": "windows/header.bmp",
         "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ1Q0I5NzI4M0I1MDMwOEYKUldTUE1GQTdLSmZMUldjVUNvTEdPOHdzMHRHZzFFTFpGZzU3RWlDbWlOMjJiMHF2Y1BoeHJ5K1EK",
+      "endpoints": [
+        "https://github.com/reportbabysmoke-dot/EQPLUS/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

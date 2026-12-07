@@ -194,6 +194,27 @@ export async function fetchAboutInfo(): Promise<AboutInfo | null> {
   return invoke<AboutInfo>('get_about_info')
 }
 
+export type UpdateInfo = {
+  version: string
+  date?: string | null
+  body?: string | null
+}
+
+export type UpdateProgress = {
+  downloaded: number
+  total?: number | null
+}
+
+export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<UpdateInfo | null>('check_for_update')
+}
+
+export async function installUpdate(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('install_update')
+}
+
 export async function openPath(target: string): Promise<void> {
   if (!isTauriRuntime()) {
     if (target.startsWith('http')) window.open(target, '_blank', 'noopener,noreferrer')

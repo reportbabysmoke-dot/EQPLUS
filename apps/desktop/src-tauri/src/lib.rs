@@ -12,6 +12,7 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_updater::UpdaterExt;
 
 struct AppState {
     engine: AudioEngine,
@@ -821,6 +822,83 @@ fn toggle_tray_mixer_window(app: &tauri::AppHandle, click_pos: Option<(f64, f64)
     });
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    date: Option<String>,
+    body: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgress {
+    downloaded: usize,
+    total: Option<u64>,
+}
+
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let updater = app.updater().map_err(|e| {
+        debug_log::log_line("ERROR", "updater", &format!("updater init failed: {e}"));
+        e.to_string()
+    })?;
+    let update = updater.check().await.map_err(|e| {
+        debug_log::log_line("WARN", "updater", &format!("update check failed: {e}"));
+        e.to_string()
+    })?;
+    if let Some(u) = update {
+        let info = UpdateInfo {
+            version: u.version.clone(),
+            date: u.date.map(|d| d.to_string()),
+            body: u.body.clone(),
+        };
+        debug_log::log_line(
+            "INFO",
+            "updater",
+            &format!("update available: {} -> {}", u.current_version, u.version),
+        );
+        Ok(Some(info))
+    } else {
+        debug_log::log_line("INFO", "updater", "no updates available (already latest)");
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        return Err("Обновление не найдено (установлена последняя версия).".to_string());
+    };
+    debug_log::log_line(
+        "INFO",
+        "updater",
+        &format!("downloading update {}...", update.version),
+    );
+    let mut downloaded: usize = 0;
+    let progress_app = app.clone();
+    update
+        .download_and_install(
+            move |chunk_len, total| {
+                downloaded = downloaded.saturating_add(chunk_len);
+                let _ = progress_app.emit(
+                    "update-download-progress",
+                    UpdateProgress { downloaded, total },
+                );
+            },
+            || {
+                debug_log::log_line("INFO", "updater", "update downloaded, launching installer...");
+            },
+        )
+        .await
+        .map_err(|e| {
+            debug_log::log_line("ERROR", "updater", &format!("download_and_install failed: {e}"));
+            e.to_string()
+        })?;
+    app.restart();
+}
+
 #[tauri::command]
 fn open_path(target: String) {
     #[cfg(windows)]
@@ -1079,6 +1157,7 @@ pub fn run() {
     );
 
     let run_result = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
@@ -1272,6 +1351,15 @@ pub fn run() {
                 let _ = build_tray_mixer_window(&prewarm_handle);
             });
 
+            // Тихая проверка обновлений на GitHub Releases через 4 секунды после старта
+            let update_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                if let Ok(Some(info)) = tauri::async_runtime::block_on(check_for_update(update_handle.clone())) {
+                    let _ = update_handle.emit("update-available", info);
+                }
+            });
+
             if let Some(win) = app.get_webview_window("main") {
                 if start_minimized {
                     let _ = win.hide();
@@ -1372,6 +1460,8 @@ pub fn run() {
             install_eqplus_apo,
             uninstall_eqplus_apo,
             get_about_info,
+            check_for_update,
+            install_update,
             get_storage_info,
             clear_app_cache,
             open_settings_window,

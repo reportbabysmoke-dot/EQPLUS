@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform } from 'lucide-react'
+import { AudioWaveform, Download } from 'lucide-react'
 import { getVersion } from '@tauri-apps/api/app'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { openSettingsWindow, type UpdateInfo } from '../../services/tauri'
 
 function isTauri() {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -9,12 +11,22 @@ function isTauri() {
 
 export function TitleBar() {
   const [version, setVersion] = useState('0.1.0')
+  const [pendingUpdate, setPendingUpdate] = useState<UpdateInfo | null>(null)
 
   useEffect(() => {
     if (!isTauri()) return
     void getVersion()
       .then((v) => setVersion(v))
       .catch(() => {})
+    let unlisten: (() => void) | undefined
+    void listen<UpdateInfo>('update-available', (ev) => {
+      setPendingUpdate(ev.payload)
+    }).then((fn) => {
+      unlisten = fn
+    })
+    return () => {
+      unlisten?.()
+    }
   }, [])
 
   const handleMinimize = () => {
@@ -38,6 +50,17 @@ export function TitleBar() {
         <AudioWaveform className="size-3.5 text-accent" aria-hidden="true" />
         <span className="font-pixel text-fg">EQPlus</span>
         <span className="font-pixel">{version}</span>
+        {pendingUpdate && (
+          <button
+            type="button"
+            onClick={() => void openSettingsWindow()}
+            title="Доступно обновление — откройте «О программе» для установки"
+            className="ml-2 inline-flex items-center gap-1 rounded border border-accent/60 bg-accent/15 px-2 py-0.5 font-pixel text-[10px] uppercase text-accent-soft transition-colors hover:bg-accent hover:text-base"
+          >
+            <Download className="size-3" aria-hidden="true" />
+            Обновление v{pendingUpdate.version}
+          </button>
+        )}
       </div>
       <div className="flex h-full">
         <button

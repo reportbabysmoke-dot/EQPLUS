@@ -8,6 +8,24 @@
   nsExec::ExecToLog 'taskkill /F /IM "eqplus-desktop.exe"'
   Pop $0
 
+  ; Clean up legacy pre-rename installation ("EQPlus" -> "EQPlus by RBS") without touching user data or APO
+  ${If} $INSTDIR != "$PROGRAMFILES64\EQPlus"
+    IfFileExists "$PROGRAMFILES64\EQPlus\eqplus by rbs.exe" 0 skip_legacy_eqplus_cleanup
+      Delete "$PROGRAMFILES64\EQPlus\eqplus by rbs.exe"
+      Delete "$PROGRAMFILES64\EQPlus\eqplus-desktop.exe"
+      Delete "$PROGRAMFILES64\EQPlus\uninstall.exe"
+      Delete "$PROGRAMFILES64\EQPlus\LICENSE"
+      DeleteRegKey HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\EQPlus"
+      DeleteRegKey HKLM "SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\EQPlus"
+      SetShellVarContext all
+      Delete "$DESKTOP\EQPlus.lnk"
+      Delete "$SMPROGRAMS\EQPlus\EQPlus.lnk"
+      RMDir "$SMPROGRAMS\EQPlus"
+      SetShellVarContext current
+      Delete "$DESKTOP\EQPlus.lnk"
+    skip_legacy_eqplus_cleanup:
+  ${EndIf}
+
   ; If upgrading over an existing APO installation, stop Audiosrv briefly so eqplus_apo.dll can be updated
   IfFileExists "$INSTDIR\drivers\eqplus_apo.dll" 0 check_legacy_apo
     nsExec::ExecToLog 'net stop Audiosrv /y'

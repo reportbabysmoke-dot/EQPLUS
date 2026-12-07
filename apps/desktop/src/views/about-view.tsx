@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, ExternalLink, FolderOpen, X } from 'lucide-react'
+import { AudioWaveform, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw, X } from 'lucide-react'
+import { listen } from '@tauri-apps/api/event'
 import { maskUserPath, useStreamerSettings } from '../lib/streamer'
-import { fetchAboutInfo, openPath, type AboutInfo } from '../services/tauri'
+import {
+  checkForUpdate,
+  fetchAboutInfo,
+  installUpdate,
+  isTauriRuntime,
+  openPath,
+  type AboutInfo,
+  type UpdateInfo,
+  type UpdateProgress,
+} from '../services/tauri'
 
 type OssLib = {
   name: string
@@ -55,12 +65,64 @@ export function AboutView() {
     debugLogPath: '%APPDATA%\\EQPlus\\logs\\eqplus-debug.log',
   })
   const [selectedLib, setSelectedLib] = useState<OssLib | null>(null)
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'error'>('idle')
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
+  const [downloadPct, setDownloadPct] = useState<number>(0)
 
   useEffect(() => {
     void fetchAboutInfo().then((data) => {
       if (data) setInfo(data)
     })
   }, [])
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return
+    let unlistenProgress: (() => void) | undefined
+    void listen<UpdateProgress>('update-download-progress', (ev) => {
+      const { downloaded, total } = ev.payload
+      if (total && total > 0) {
+        setDownloadPct(Math.min(100, Math.round((downloaded / total) * 100)))
+      }
+    }).then((fn) => {
+      unlistenProgress = fn
+    })
+    return () => {
+      unlistenProgress?.()
+    }
+  }, [])
+
+  const handleCheckUpdate = async () => {
+    if (updateState === 'checking' || updateState === 'downloading') return
+    setUpdateState('checking')
+    setUpdateError(null)
+    try {
+      const res = await checkForUpdate()
+      if (res) {
+        setAvailableUpdate(res)
+        setUpdateState('available')
+      } else {
+        setAvailableUpdate(null)
+        setUpdateState('latest')
+      }
+    } catch (err) {
+      setUpdateState('error')
+      setUpdateError(typeof err === 'string' ? err : 'Не удалось проверить обновления (проверьте интернет).')
+    }
+  }
+
+  const handleInstallUpdate = async () => {
+    if (updateState === 'downloading') return
+    setUpdateState('downloading')
+    setDownloadPct(0)
+    setUpdateError(null)
+    try {
+      await installUpdate()
+    } catch (err) {
+      setUpdateState('error')
+      setUpdateError(typeof err === 'string' ? err : 'Не удалось скачать или установить обновление.')
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4 p-5 text-[10pt] font-semibold">
@@ -154,6 +216,57 @@ export function AboutView() {
               показать лицензию
               <ExternalLink className="size-3.5" aria-hidden="true" />
             </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-2.5">
+            <div className="flex items-center gap-2 text-[10pt]">
+              {updateState === 'idle' && (
+                <span className="text-fg/70">Автообновления: через GitHub Releases (установлена v{info.version})</span>
+              )}
+              {updateState === 'checking' && (
+                <span className="text-accent-soft">Проверка обновлений на GitHub...</span>
+              )}
+              {updateState === 'latest' && (
+                <span className="inline-flex items-center gap-1.5 text-ok">
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                  Установлена последняя версия (v{info.version})
+                </span>
+              )}
+              {updateState === 'available' && availableUpdate && (
+                <span className="font-semibold text-accent-soft">
+                  Доступна новая версия v{availableUpdate.version}!
+                </span>
+              )}
+              {updateState === 'downloading' && (
+                <span className="text-accent-soft">
+                  Скачивание обновления... {downloadPct > 0 ? `${downloadPct}%` : ''}
+                </span>
+              )}
+              {updateState === 'error' && (
+                <span className="text-hot">{updateError}</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {updateState === 'available' && availableUpdate ? (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallUpdate()}
+                  className="btn-pixel inline-flex h-8 items-center gap-1.5 border border-accent bg-accent px-3 font-pixel text-[11px] uppercase text-base hover:bg-accent-soft"
+                >
+                  <Download className="size-3.5" aria-hidden="true" />
+                  Обновить до v{availableUpdate.version}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={updateState === 'checking' || updateState === 'downloading'}
+                  onClick={() => void handleCheckUpdate()}
+                  className="btn-pixel inline-flex h-8 items-center gap-1.5 border border-line bg-raised px-3 font-pixel text-[11px] uppercase text-fg hover:border-accent/60 disabled:opacity-50"
+                >
+                  <RefreshCw className={`size-3.5 text-accent ${updateState === 'checking' ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  {updateState === 'downloading' ? `Загрузка ${downloadPct}%` : 'Проверить обновления'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
