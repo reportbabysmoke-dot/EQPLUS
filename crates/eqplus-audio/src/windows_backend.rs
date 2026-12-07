@@ -1935,3 +1935,74 @@ fn run_wasapi_session(
         }
     }
 }
+
+/// Открывает короткий (250 мс) полностью беззвучный WASAPI Shared-поток на выбранном устройстве,
+/// чтобы Windows `audiodg.exe` мгновенно загрузил `eqplus_apo.dll` и записал heartbeat (`apo_status.bin`).
+pub fn probe_silent_stream(device_id: &str) {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return;
+        };
+
+        let device = if !device_id.is_empty() {
+            let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .ok()
+                .or_else(|| default_render_device(&enumerator))
+        } else {
+            default_render_device(&enumerator)
+        };
+
+        let Some(device) = device else {
+            return;
+        };
+
+        let Ok(client) = device.Activate::<IAudioClient>(CLSCTX_ALL, None) else {
+            return;
+        };
+        let Ok(fmt_ptr) = client.GetMixFormat() else {
+            return;
+        };
+
+        // 100 мс буфер в Shared-режиме (100ns единицы = 1_000_000)
+        if client
+            .Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, fmt_ptr, None)
+            .is_err()
+        {
+            CoTaskMemFree(Some(fmt_ptr as *const _));
+            return;
+        }
+        CoTaskMemFree(Some(fmt_ptr as *const _));
+
+        let Ok(buffer_frames) = client.GetBufferSize() else {
+            return;
+        };
+        let Ok(render) = client.GetService::<IAudioRenderClient>() else {
+            return;
+        };
+
+        // Заполняем буфер чистой цифровой тишиной (AUDCLNT_BUFFERFLAGS_SILENT)
+        if let Ok(_buf) = render.GetBuffer(buffer_frames) {
+            let _ = render.ReleaseBuffer(buffer_frames, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32);
+        }
+
+        if client.Start().is_ok() {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(35));
+                if let Ok(padding) = client.GetCurrentPadding() {
+                    let avail = buffer_frames.saturating_sub(padding);
+                    if avail > 0 {
+                        if let Ok(_buf) = render.GetBuffer(avail) {
+                            let _ = render.ReleaseBuffer(avail, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32);
+                        }
+                    }
+                }
+            }
+            let _ = client.Stop();
+        }
+    }
+}

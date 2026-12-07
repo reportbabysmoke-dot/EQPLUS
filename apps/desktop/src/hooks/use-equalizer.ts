@@ -25,6 +25,7 @@ import {
   pushPreferences,
   toggleTestSound,
   uninstallEqplusApo,
+  type ApoInstallMode,
   type BackendEqSettings,
   type BackendInputDevice,
   type BackendMicSettings,
@@ -103,6 +104,7 @@ const DEFAULT_APO_STATUS: NativeApoStatus = {
   dllBundled: false,
   dllInstalled: false,
   attachedToDevice: false,
+  attachedMode: '',
   processingLive: false,
   activeSampleRate: 0,
   activeChannels: 0,
@@ -439,12 +441,12 @@ export function useEqualizer() {
     if (status) setApoStatus(status)
   }, [])
 
-  const installApo = useCallback(async () => {
+  const installApo = useCallback(async (mode: ApoInstallMode = 'auto') => {
     if (!isTauriRuntime() || apoBusy) return
     setApoBusy(true)
     setApoMessage(null)
     try {
-      const msg = await installEqplusApo()
+      const msg = await installEqplusApo(mode)
       setApoMessage(msg)
       await refreshApoStatus()
     } catch (err) {

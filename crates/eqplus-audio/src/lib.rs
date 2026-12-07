@@ -33,6 +33,13 @@ pub fn backend_name() -> &'static str {
     }
 }
 
+pub fn probe_silent_stream(device_id: &str) {
+    #[cfg(windows)]
+    windows_backend::probe_silent_stream(device_id);
+    #[cfg(not(windows))]
+    let _ = device_id;
+}
+
 /// Потокобезопасный дескриптор живого аудиодвижка EQPLUS, разделяемый с командами Tauri.
 pub struct AudioEngine {
     settings: Arc<Mutex<EqSettings>>,
@@ -138,14 +145,18 @@ impl AudioEngine {
             .lock()
             .map(|s| s.clone())
             .unwrap_or_default();
-        if !dev.is_empty() {
+        let devices = platform::list_output_devices();
+        if !dev.is_empty() && devices.iter().any(|d| d.id == dev) {
             return dev;
         }
-        platform::list_output_devices()
+        if let Some(default_dev) = devices.iter().find(|d| d.is_default) {
+            return default_dev.id.clone();
+        }
+        devices
             .into_iter()
             .next()
             .map(|d| d.id)
-            .unwrap_or_default()
+            .unwrap_or(dev)
     }
 
     pub fn native_apo_status(&self) -> apo_installer::NativeApoStatus {
@@ -153,14 +164,14 @@ impl AudioEngine {
         apo_installer::get_native_apo_status(&dev)
     }
 
-    pub fn install_native_apo(&self) -> Result<String, String> {
+    pub fn install_native_apo(&self, mode: &str) -> Result<String, String> {
         let dev = self.effective_device_id();
         let settings = self
             .settings
             .lock()
             .map(|s| s.clone())
             .unwrap_or_default();
-        apo_installer::install_native_apo(&dev, &settings)
+        apo_installer::install_native_apo(&dev, &settings, mode)
     }
 
     pub fn uninstall_native_apo(&self) -> Result<String, String> {

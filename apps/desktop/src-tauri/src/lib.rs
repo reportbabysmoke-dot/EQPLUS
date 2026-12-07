@@ -229,11 +229,12 @@ fn get_apo_status(app: State<'_, AppState>) -> NativeApoStatus {
 }
 
 #[tauri::command]
-fn install_eqplus_apo(app: State<'_, AppState>) -> Result<String, String> {
-    let res = app.engine.install_native_apo();
+fn install_eqplus_apo(app: State<'_, AppState>, mode: Option<String>) -> Result<String, String> {
+    let mode_str = mode.as_deref().unwrap_or("auto");
+    let res = app.engine.install_native_apo(mode_str);
     match &res {
-        Ok(msg) => debug_log::log_line("INFO", "apo", &format!("install_native_apo ok: {msg}")),
-        Err(err) => debug_log::log_line("ERROR", "apo", &format!("install_native_apo failed: {err}")),
+        Ok(msg) => debug_log::log_line("INFO", "apo", &format!("install_native_apo ({mode_str}) ok: {msg}")),
+        Err(err) => debug_log::log_line("ERROR", "apo", &format!("install_native_apo ({mode_str}) failed: {err}")),
     }
     res
 }
@@ -959,6 +960,14 @@ fn show_startup_error_box(err_text: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Вспомогательный тихий WASAPI-пробник для автопроверки режимов APO (вызывается из установщика APO)
+    let raw_args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = raw_args.iter().position(|a| a == "--probe-audio") {
+        let dev_id = raw_args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
+        eqplus_audio::probe_silent_stream(dev_id);
+        return;
+    }
+
     #[cfg(windows)]
     let wakeup_event = single_instance::acquire_or_exit();
 
@@ -1017,8 +1026,8 @@ pub fn run() {
                 "INFO",
                 "audio",
                 &format!(
-                    "engine started | dll_bundled={} dll_installed={} attached={} processing_live={}",
-                    apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.processing_live
+                    "engine started | dll_bundled={} dll_installed={} attached={} mode={} processing_live={} guid={}",
+                    apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.attached_mode, apo.processing_live, apo.device_guid
                 ),
             );
             let (init_vol, init_muted) = app.state::<AppState>().engine.get_master_volume();

@@ -2,10 +2,18 @@ import { useState } from 'react'
 import { AlertTriangle, Bluetooth, Check, Headphones, Monitor, Power, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
+import type { ApoInstallMode } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
 import { maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import { cn } from '../lib/cn'
+
+const APO_MODES: { id: ApoInstallMode; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Авто', hint: 'Автоматический подбор и проверка рабочего режима (рекомендуется)' },
+  { id: 'efx', label: 'EFX', hint: 'Endpoint Effect — лучше всего для внешних USB-звуковух (MiniFuse, Focusrite, DAC)' },
+  { id: 'gfx', label: 'GFX', hint: 'Классический Post-Mix — запасной режим для студийных USB-интерфейсов без MFX/EFX' },
+  { id: 'mfx', label: 'MFX', hint: 'Mode Effect — для встроенных карт Realtek, игровых гарнитур и Windows-драйверов' },
+]
 
 const ICONS: Record<DeviceKind, LucideIcon> = {
   speakers: Speaker,
@@ -16,9 +24,11 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 
 export function DevicesView({ eq }: { eq: Equalizer }) {
   const [confirmUninstall, setConfirmUninstall] = useState(false)
+  const [apoMode, setApoMode] = useState<ApoInstallMode>('auto')
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideDevices = streamerActive && streamer.hideDeviceNames
   const apoActive = eq.apoStatus.attachedToDevice || eq.apoStatus.processingLive
+  const modeSuffix = eq.apoStatus.attachedMode ? ` (${eq.apoStatus.attachedMode})` : ''
 
   return (
     <div className="flex flex-col gap-4 p-5">
@@ -53,9 +63,9 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             )}
           >
             {eq.apoStatus.processingLive
-              ? 'Активно обрабатывает звук'
+              ? `Активно обрабатывает звук${modeSuffix}`
               : eq.apoStatus.attachedToDevice
-                ? 'Подключён к устройству'
+                ? `Подключён к устройству${modeSuffix}`
                 : 'Не активирован'}
           </span>
         }
@@ -84,20 +94,45 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
           </p>
           <span className="font-light text-[13px] leading-relaxed text-fg/65">
             {apoActive
-              ? `Установлен на устройстве «${eq.device.name}». Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
-              : `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS встроится в звуковой тракт «${eq.device.name}» за 2 секунды без перезагрузки ПК.`}
+              ? `Установлен на устройстве «${eq.device.name}»${modeSuffix}. Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
+              : `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS сам подберёт и проверит рабочий режим для «${eq.device.name}» за несколько секунд.`}
           </span>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">Режим APO:</span>
+            <div className="inline-flex border border-line bg-base p-0.5">
+              {APO_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={eq.apoBusy}
+                  title={m.hint}
+                  onClick={() => setApoMode(m.id)}
+                  className={cn(
+                    'px-2 py-0.5 font-pixel text-[10px] uppercase transition-colors disabled:opacity-50',
+                    apoMode === m.id
+                      ? 'bg-accent text-base'
+                      : 'text-muted hover:text-fg',
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-muted">
+              {APO_MODES.find((m) => m.id === apoMode)?.hint}
+            </span>
+          </div>
           {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             disabled={eq.apoBusy}
-            onClick={() => void eq.installApo()}
+            onClick={() => void eq.installApo(apoMode)}
             className="btn-pixel flex h-9 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
-            {eq.apoBusy ? 'Подождите...' : apoActive ? 'Переустановить' : 'Активировать'}
+            {eq.apoBusy ? 'Проверка...' : apoActive ? 'Переустановить' : 'Активировать'}
           </button>
           {apoActive && (
             <button

@@ -151,10 +151,13 @@ export async function toggleTestSound(): Promise<boolean> {
   return invoke<boolean>('toggle_test_sound')
 }
 
+export type ApoInstallMode = 'auto' | 'efx' | 'gfx' | 'mfx'
+
 export type NativeApoStatus = {
   dllBundled: boolean
   dllInstalled: boolean
   attachedToDevice: boolean
+  attachedMode: string
   processingLive: boolean
   activeSampleRate: number
   activeChannels: number
@@ -166,9 +169,9 @@ export async function fetchApoStatus(): Promise<NativeApoStatus | null> {
   return invoke<NativeApoStatus>('get_apo_status')
 }
 
-export async function installEqplusApo(): Promise<string> {
+export async function installEqplusApo(mode: ApoInstallMode = 'auto'): Promise<string> {
   if (!isTauriRuntime()) return 'Доступно только в Windows-приложении EQPLUS.'
-  return invoke<string>('install_eqplus_apo')
+  return invoke<string>('install_eqplus_apo', { mode })
 }
 
 export async function uninstallEqplusApo(): Promise<string> {
