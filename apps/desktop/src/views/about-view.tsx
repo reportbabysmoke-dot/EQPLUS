@@ -201,7 +201,7 @@ export function AboutView() {
                   className="size-16 rounded-2xl object-cover transition-transform duration-150 group-hover:scale-105"
                 />
               ) : (
-                <div className="flex size-16 items-center justify-center rounded-2xl border border-[#a99bff]/35 bg-[#a99bff]/10 text-[#a99bff] shadow-[0_0_22px_-6px_rgba(169,155,255,0.55)] transition-transform duration-150 group-hover:scale-105 group-hover:border-[#a99bff]/65">
+                <div className="flex size-16 items-center justify-center rounded-2xl border border-[#a99bff]/35 bg-[#a99bff]/10 text-[#a99bff] transition-transform duration-150 group-hover:scale-105 group-hover:border-[#a99bff]/65">
                   <AudioWaveform className="size-9" aria-hidden="true" />
                 </div>
               )}

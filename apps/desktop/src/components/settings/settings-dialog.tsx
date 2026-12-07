@@ -639,7 +639,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">Режим обработки</span>
-                      <span className="truncate font-semibold text-accent-soft">{eq.telemetry.engineMode}</span>
+                      <span className="truncate font-semibold text-accent">{eq.telemetry.engineMode}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">Формат Windows</span>
@@ -1048,8 +1048,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                               >
                                 <span aria-hidden="true">?</span>
                               </button>
-                              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-accent/45 bg-[#12121a] p-3 text-left text-xs font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                                <p className="mb-1.5 font-bold text-accent">Совет: не стоит отключать</p>
+                              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                                <p className="mb-1.5 text-[13px] font-bold text-accent">Совет: не стоит отключать</p>
                                 <p className="text-fg/80">
                                   Если отключить эту опцию, крестик «×» полностью закроет программу: пропадёт{' '}
                                   <span className="font-semibold text-white">мини-микшер в трее</span>, остановятся{' '}
