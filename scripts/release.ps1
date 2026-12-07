@@ -122,10 +122,22 @@ Copy-Item -Force $setupExe $uploadExe
 Copy-Item -Force $setupSig $uploadSig
 
 try {
-    gh release create $tag $uploadExe $uploadSig $latestJsonPath `
-        --repo reportbabysmoke-dot/EQPLUS `
-        --title "EQPlus by RBS $tag" `
-        --notes $releaseNotes
+    $published = $false
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        gh release create $tag $uploadExe $uploadSig $latestJsonPath `
+            --repo reportbabysmoke-dot/EQPLUS `
+            --title "EQPlus by RBS $tag" `
+            --notes $releaseNotes
+        if ($LASTEXITCODE -eq 0) {
+            $published = $true
+            break
+        }
+        Write-Host "Повторная попытка публикации релиза ($attempt/4)..." -ForegroundColor Yellow
+        Start-Sleep -Seconds 2
+    }
+    if (-not $published) {
+        throw "Не удалось опубликовать релиз $tag на GitHub после 4 попыток."
+    }
 } finally {
     Remove-Item $uploadExe, $uploadSig, $latestJsonPath -Force -ErrorAction SilentlyContinue
 }
