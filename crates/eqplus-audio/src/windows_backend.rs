@@ -31,7 +31,7 @@ use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED, STGM_READ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -45,7 +45,9 @@ struct ComGuard;
 impl ComGuard {
     fn init() -> Self {
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            // Используем STA (COINIT_APARTMENTTHREADED), чтобы никогда не конфликтовать
+            // с OleInitialize в Tauri/Tao (иначе на чистом ПК возникает RPC_E_CHANGED_MODE).
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
         Self
     }
@@ -224,7 +226,7 @@ pub fn detect_streaming_software() -> Option<String> {
 /// Возвращает состояние системного мута микрофона Windows (eCapture).
 pub fn get_mic_mute(device_id: &str) -> bool {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {
@@ -251,7 +253,7 @@ pub fn get_mic_mute(device_id: &str) -> bool {
 /// Включает или отключает системный мут микрофона Windows (Panic Mute для стрима).
 pub fn set_mic_mute(device_id: &str, muted: bool) -> Result<(), String> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                 .map_err(|e| format!("MMDeviceEnumerator: {e}"))?;
@@ -309,7 +311,7 @@ pub fn set_default_output_device(device_id: &str) -> Result<(), String> {
     let wide_id: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
 
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
         // Создаём CPolicyConfigClient как IUnknown и запрашиваем IID_IPolicyConfig
         let unk: windows::core::IUnknown =

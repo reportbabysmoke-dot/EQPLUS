@@ -1003,15 +1003,6 @@ pub fn run() {
         persisted.selected_device_id.clone(),
         persisted.mic.clone(),
     );
-    let apo = engine.native_apo_status();
-    debug_log::log_line(
-        "INFO",
-        "audio",
-        &format!(
-            "engine started | dll_bundled={} dll_installed={} attached={} processing_live={}",
-            apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.processing_live
-        ),
-    );
 
     let run_result = tauri::Builder::default()
         .manage(AppState {
@@ -1021,6 +1012,15 @@ pub fn run() {
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
+            let apo = app.state::<AppState>().engine.native_apo_status();
+            debug_log::log_line(
+                "INFO",
+                "audio",
+                &format!(
+                    "engine started | dll_bundled={} dll_installed={} attached={} processing_live={}",
+                    apo.dll_bundled, apo.dll_installed, apo.attached_to_device, apo.processing_live
+                ),
+            );
             let (init_vol, init_muted) = app.state::<AppState>().engine.get_master_volume();
             let init_bucket = volume_bucket(init_vol, init_muted);
             LAST_TRAY_BUCKET.store(init_bucket, std::sync::atomic::Ordering::Relaxed);
