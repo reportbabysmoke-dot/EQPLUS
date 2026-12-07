@@ -56,6 +56,7 @@ export type BackendPreferences = {
   startup: boolean
   tray: boolean
   trayMixer?: boolean
+  autoSwitchDevice?: boolean
   limiter: boolean
   earProtection?: boolean
   perDevice: boolean

@@ -56,6 +56,7 @@ const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: LucideIcon }[] = 
 ]
 
 const AUDIO_TOGGLES = [
+  { key: 'autoSwitchDevice', label: 'Автопереключение на подключённые наушники', detail: 'Сразу переводить звук Windows на новые наушники или Bluetooth при подключении' },
   { key: 'limiter', label: 'Защитный лимитер выхода', detail: 'Предотвращает хрип и клиппинг при разгоне громкости >100%' },
   { key: 'earProtection', label: 'Защита ушей (автоприглушение)', detail: 'Автоматически приглушает резкие громкие звуки и крики в играх (Roblox, видео, чаты)' },
   { key: 'perDevice', label: 'Запоминать пресет для устройства', detail: 'Автоматически переключать пресет при смене устройства вывода' },
@@ -1113,6 +1114,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           startup: false,
                           tray: true,
                           trayMixer: true,
+                          autoSwitchDevice: true,
                           limiter: true,
                           earProtection: false,
                           perDevice: true,

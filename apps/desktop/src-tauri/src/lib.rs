@@ -904,12 +904,85 @@ pub fn run() {
             let _ = tray.set_show_menu_on_left_click(false);
             let _ = tray.set_show_menu_on_right_click(false);
 
-            // Лёгкое отслеживание громкости Windows: обновляем волны на иконке трея только при смене уровня
+            // Лёгкое отслеживание громкости Windows и подключения/отключения наушников:
+            // обновляем волны на иконке трея при смене уровня и автоматически переключаем звук на новые наушники
             let tray_watch_handle = app.handle().clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_millis(350));
-                let (v, m) = tray_watch_handle.state::<AppState>().engine.get_master_volume();
-                sync_tray_volume_icon(&tray_watch_handle, v, m);
+            std::thread::spawn(move || {
+                use std::collections::HashSet;
+
+                let initial_devices = tray_watch_handle.state::<AppState>().engine.list_output_devices();
+                let mut known_ids: HashSet<String> =
+                    initial_devices.iter().map(|d| d.id.clone()).collect();
+                let mut last_default_id: String = initial_devices
+                    .iter()
+                    .find(|d| d.is_default)
+                    .map(|d| d.id.clone())
+                    .unwrap_or_default();
+                let mut tick: u32 = 0;
+
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    let st = tray_watch_handle.state::<AppState>();
+                    let (v, m) = st.engine.get_master_volume();
+                    sync_tray_volume_icon(&tray_watch_handle, v, m);
+
+                    tick = tick.wrapping_add(1);
+                    if tick % 2 != 0 {
+                        continue; // проверяем устройства примерно раз в 700 мс
+                    }
+
+                    let devices = st.engine.list_output_devices();
+                    if devices.is_empty() {
+                        continue;
+                    }
+
+                    let auto_switch = st
+                        .persisted
+                        .lock()
+                        .map(|g| g.preferences.auto_switch_device)
+                        .unwrap_or(true);
+
+                    // 1. Проверяем, не подключилось ли новое устройство (например, наушники или Bluetooth)
+                    let newly_added = devices
+                        .iter()
+                        .find(|d| !known_ids.contains(&d.id));
+
+                    let current_default_id = devices
+                        .iter()
+                        .find(|d| d.is_default)
+                        .map(|d| d.id.clone())
+                        .unwrap_or_default();
+
+                    if let Some(new_dev) = newly_added {
+                        if auto_switch {
+                            let new_id = new_dev.id.clone();
+                            debug_log::log_line(
+                                "INFO",
+                                "audio",
+                                &format!("auto-switching to newly connected device: {} ({})", new_dev.name, new_id),
+                            );
+                            st.engine.set_output_device(new_id.clone());
+                            if let Ok(mut guard) = st.persisted.lock() {
+                                guard.selected_device_id = new_id.clone();
+                                let _ = save_persisted_state(&guard);
+                            }
+                            last_default_id = new_id.clone();
+                            let _ = tray_watch_handle.emit("output-device-updated", &new_id);
+                        }
+                    } else if !current_default_id.is_empty() && current_default_id != last_default_id {
+                        // 2. Если устройство отключили (вытащили наушники) или переключили в самой Windows — синхронизируем EQPlus
+                        last_default_id = current_default_id.clone();
+                        if let Ok(mut guard) = st.persisted.lock() {
+                            if guard.selected_device_id != current_default_id {
+                                guard.selected_device_id = current_default_id.clone();
+                                let _ = save_persisted_state(&guard);
+                            }
+                        }
+                        let _ = tray_watch_handle.emit("output-device-updated", &current_default_id);
+                    }
+
+                    known_ids = devices.into_iter().map(|d| d.id).collect();
+                }
             });
 
             // Предзагружаем скрытое окно мини-микшера в фоне через 500мс — открывается мгновенно с первого клика

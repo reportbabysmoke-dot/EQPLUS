@@ -66,6 +66,7 @@ const DEFAULT_PREFERENCES: BackendPreferences = {
   startup: false,
   tray: true,
   trayMixer: true,
+  autoSwitchDevice: true,
   limiter: true,
   earProtection: false,
   perDevice: false,

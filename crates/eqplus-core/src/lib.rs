@@ -146,6 +146,8 @@ pub struct AppPreferences {
     pub tray: bool,
     #[serde(default = "default_true")]
     pub tray_mixer: bool,
+    #[serde(default = "default_true")]
+    pub auto_switch_device: bool,
     pub limiter: bool,
     #[serde(default)]
     pub ear_protection: bool,
@@ -160,6 +162,7 @@ impl Default for AppPreferences {
             startup: false,
             tray: true,
             tray_mixer: true,
+            auto_switch_device: true,
             limiter: true,
             ear_protection: false,
             per_device: false,
