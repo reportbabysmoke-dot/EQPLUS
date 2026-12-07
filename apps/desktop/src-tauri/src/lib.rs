@@ -1322,11 +1322,16 @@ pub fn run() {
                         continue;
                     }
 
-                    let auto_switch = st
+                    let (auto_switch, cur_balance) = st
                         .persisted
                         .lock()
-                        .map(|g| g.preferences.auto_switch_device)
-                        .unwrap_or(true);
+                        .map(|g| (g.preferences.auto_switch_device, g.eq.balance))
+                        .unwrap_or((true, 0.0));
+
+                    // Поддерживаем программный стерео-баланс для новых открытых аудиосессий (браузер/игры/ГС)
+                    if cur_balance.abs() >= 1.0 {
+                        let _ = st.engine.set_master_balance(cur_balance);
+                    }
 
                     // 1. Проверяем, не подключилось ли новое устройство (например, наушники или Bluetooth)
                     let newly_added = devices

@@ -398,15 +398,18 @@ impl MultiChannelEqDsp {
 
     /// Обрабатывает чередующийся `f32`-буфер на месте (`frames * stride` сэмплов).
     pub fn process_interleaved(&mut self, samples: &mut [f32], frames: usize, stride: usize) {
-        if (!self.enabled && !self.ear_protection) || stride == 0 || frames == 0 {
+        if (!self.enabled && !self.ear_protection && !self.mono && self.balance.abs() < 0.5)
+            || stride == 0
+            || frames == 0
+        {
             return;
         }
         let ch_count = stride.min(self.channels).min(8);
         let gain = if self.enabled { self.output_gain_linear } else { 1.0 };
         let limiter = self.limiter_enabled;
         let ear_prot = self.ear_protection;
-        let mono = self.enabled && self.mono;
-        let bal = if self.enabled { self.balance / 100.0 } else { 0.0 };
+        let mono = self.mono;
+        let bal = self.balance / 100.0;
 
         for f in 0..frames {
             let base = f * stride;

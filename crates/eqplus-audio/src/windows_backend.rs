@@ -900,45 +900,41 @@ pub fn set_master_balance(_device_id: Option<&str>, balance: f32) -> Result<(), 
         let rel_right = if b < 0.0 { 1.0 + b } else { 1.0 };
 
         // Если eqplus_apo.dll активно обрабатывает звук, баланс Л/П применяется в DSP APO,
-        // поэтому выравниваем аппаратные каналы, чтобы не было двойного ослабления.
+        // поэтому выравниваем каналы Windows и сессий, чтобы не было двойного ослабления.
         let apo_live = matches!(read_apo_heartbeat(), Some((_, true)));
+        if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+            if ep_vol.GetChannelCount().unwrap_or(0) >= 2 {
+                let master = ep_vol
+                    .GetMasterVolumeLevelScalar()
+                    .unwrap_or(1.0)
+                    .clamp(0.0, 1.0);
+                let _ = ep_vol.SetChannelVolumeLevelScalar(0, master, std::ptr::null());
+                let _ = ep_vol.SetChannelVolumeLevelScalar(1, master, std::ptr::null());
+            }
+        }
+
         if apo_live {
+            let _ = apply_session_channel_balance(&dev, 1.0, 1.0);
+            return Ok(());
+        }
+
+        // Без активного APO всегда применяем программный баланс через IChannelAudioVolume
+        // в микшере Windows (до драйвера звуковухи) — это работает на 100% устройств,
+        // включая внешние USB-звуковухи (Arturia MiniFuse 1, Focusrite и др.), которые
+        // игнорируют аппаратный SetChannelVolumeLevelScalar, хотя возвращают S_OK.
+        let updated = apply_session_channel_balance(&dev, rel_left, rel_right);
+        if updated == 0 {
+            // Если активных стерео-сессий сейчас нет — дополнительно пробуем аппаратный баланс
             if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                 if ep_vol.GetChannelCount().unwrap_or(0) >= 2 {
                     let master = ep_vol
                         .GetMasterVolumeLevelScalar()
                         .unwrap_or(1.0)
                         .clamp(0.0, 1.0);
-                    let _ = ep_vol.SetChannelVolumeLevelScalar(0, master, std::ptr::null());
-                    let _ = ep_vol.SetChannelVolumeLevelScalar(1, master, std::ptr::null());
+                    let _ = ep_vol.SetChannelVolumeLevelScalar(0, (master * rel_left).clamp(0.0, 1.0), std::ptr::null());
+                    let _ = ep_vol.SetChannelVolumeLevelScalar(1, (master * rel_right).clamp(0.0, 1.0), std::ptr::null());
                 }
             }
-            let _ = apply_session_channel_balance(&dev, 1.0, 1.0);
-            return Ok(());
-        }
-
-        // Без активного APO: пробуем аппаратный баланс устройства (IAudioEndpointVolume),
-        // а если у звуковухи (например, внешней USB) < 2 аппаратных каналов — применяем через IChannelAudioVolume сессий!
-        let mut applied_hw = false;
-        if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
-            let ch_count = ep_vol.GetChannelCount().unwrap_or(0);
-            if ch_count >= 2 {
-                let master = ep_vol
-                    .GetMasterVolumeLevelScalar()
-                    .unwrap_or(1.0)
-                    .clamp(0.0, 1.0);
-                let l_ok = ep_vol
-                    .SetChannelVolumeLevelScalar(0, (master * rel_left).clamp(0.0, 1.0), std::ptr::null())
-                    .is_ok();
-                let r_ok = ep_vol
-                    .SetChannelVolumeLevelScalar(1, (master * rel_right).clamp(0.0, 1.0), std::ptr::null())
-                    .is_ok();
-                applied_hw = l_ok && r_ok;
-            }
-        }
-
-        if !applied_hw {
-            let _ = apply_session_channel_balance(&dev, rel_left, rel_right);
         }
         Ok(())
     }
