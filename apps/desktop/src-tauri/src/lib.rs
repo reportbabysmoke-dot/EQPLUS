@@ -829,6 +829,54 @@ mod single_instance {
     }
 }
 
+#[cfg(windows)]
+fn show_startup_error_box(err_text: &str) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: u32,
+        ) -> i32;
+    }
+
+    let lower = err_text.to_lowercase();
+    let msg = if lower.contains("webview") || lower.contains("edge") {
+        format!(
+            "Не удалось запустить EQPlus: в системе отсутствует Microsoft Edge WebView2 Runtime.\n\n\
+            Скачайте и установите WebView2 Runtime (Evergreen Bootstrapper) с сайта Microsoft:\n\
+            https://developer.microsoft.com/microsoft-edge/webview2/\n\n\
+            Техническая ошибка: {err_text}"
+        )
+    } else {
+        format!(
+            "Не удалось запустить EQPlus.\n\n\
+            Ошибка: {err_text}\n\n\
+            Подробности записаны в журнал:\n{}",
+            debug_log::debug_log_path().display()
+        )
+    };
+
+    let text_w: Vec<u16> = OsStr::new(&msg).encode_wide().chain(std::iter::once(0)).collect();
+    let title_w: Vec<u16> = OsStr::new("Ошибка запуска EQPlus")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        // MB_OK (0x0) | MB_ICONERROR (0x10)
+        MessageBoxW(std::ptr::null_mut(), text_w.as_ptr(), title_w.as_ptr(), 0x10);
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error_box(err_text: &str) {
+    eprintln!("EQPlus startup error: {err_text}");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
@@ -870,7 +918,7 @@ pub fn run() {
         ),
     );
 
-    tauri::Builder::default()
+    let run_result = tauri::Builder::default()
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
@@ -1106,6 +1154,11 @@ pub fn run() {
             quit_app,
             open_path,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(tauri::generate_context!());
+
+    if let Err(err) = run_result {
+        let err_str = err.to_string();
+        debug_log::log_line("ERROR", "startup", &format!("tauri run failed: {err_str}"));
+        show_startup_error_box(&err_str);
+    }
 }
