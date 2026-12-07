@@ -73,7 +73,7 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
 
   return (
     <div
-      className="relative flex h-5 flex-1 items-center"
+      className="group/slider relative flex h-5 flex-1 items-center"
       onWheel={(e) => {
         e.preventDefault()
         onWheelStep(e.deltaY < 0 ? 1 : -1)
@@ -94,12 +94,14 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
         </div>
       </div>
 
-      {/* Ползунок */}
+      {/* Ползунок в стиле Windows 11 (внешнее кольцо + акцентная точка) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
+        className="pointer-events-none absolute top-1/2 flex size-[18px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-raised shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
         style={{ left: `${volPercent}%` }}
-      />
+      >
+        <span className="size-2.5 rounded-full bg-accent transition-transform duration-100 group-hover/slider:scale-110" />
+      </div>
 
       {/* Нативный range поверх для плавного перетаскивания и клавиатуры */}
       <input
