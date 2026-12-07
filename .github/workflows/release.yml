@@ -5,6 +5,16 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Как поднять версию (patch / minor / major / или вручную X.Y.Z)'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: write
@@ -15,6 +25,37 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bump version automatically (on manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          $conf = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $cur = [string]$conf.version
+          $cur -match '^(\d+)\.(\d+)\.(\d+)$' | Out-Null
+          $maj = [int]$Matches[1]; $min = [int]$Matches[2]; $pat = [int]$Matches[3]
+          $bump = "${{ inputs.bump }}"
+          $next = switch ($bump) {
+            "minor" { "$maj.$($min + 1).0" }
+            "major" { "$($maj + 1).0.0" }
+            default { "$maj.$min.$($pat + 1)" }
+          }
+          foreach ($f in @("apps/desktop/src-tauri/tauri.conf.json", "apps/desktop/package.json", "package.json")) {
+            $t = [System.IO.File]::ReadAllText($f, $utf8)
+            [System.IO.File]::WriteAllText($f, ($t -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$next`""), $utf8)
+          }
+          foreach ($f in @("apps/desktop/src-tauri/Cargo.toml", "Cargo.toml")) {
+            $t = [System.IO.File]::ReadAllText($f, $utf8)
+            [System.IO.File]::WriteAllText($f, [regex]::Replace($t, '^version\s*=\s*"[^"]+"', "version = `"$next`"", 'Multiline'), $utf8)
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml Cargo.toml apps/desktop/package.json package.json
+          git commit -m "Релиз v$next"
+          git push
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
