@@ -837,38 +837,75 @@ struct UpdateProgress {
     total: Option<u64>,
 }
 
-#[tauri::command]
-async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
-    let updater = app.updater().map_err(|e| {
-        debug_log::log_line("ERROR", "updater", &format!("updater init failed: {e}"));
-        e.to_string()
-    })?;
-    let update = updater.check().await.map_err(|e| {
-        debug_log::log_line("WARN", "updater", &format!("update check failed: {e}"));
-        e.to_string()
-    })?;
-    if let Some(u) = update {
-        let info = UpdateInfo {
-            version: u.version.clone(),
-            date: u.date.map(|d| d.to_string()),
-            body: u.body.clone(),
-        };
-        debug_log::log_line(
-            "INFO",
-            "updater",
-            &format!("update available: {} -> {}", u.current_version, u.version),
-        );
-        Ok(Some(info))
+fn format_updater_error(err: &str) -> String {
+    let lower = err.to_lowercase();
+    if lower.contains("sending request") || lower.contains("timed out") || lower.contains("connect") || lower.contains("dns") {
+        "Не удалось связаться с GitHub Releases (проверьте интернет или VPN).".to_string()
+    } else if lower.contains("decoding response") || lower.contains("json") {
+        "Сервер обновлений вернул некорректный формат данных.".to_string()
+    } else if lower.contains("signature") {
+        "Проверка цифровой подписи обновления не пройдена.".to_string()
     } else {
-        debug_log::log_line("INFO", "updater", "no updates available (already latest)");
-        Ok(None)
+        format!("Ошибка обновления: {err}")
     }
 }
 
 #[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| {
+            debug_log::log_line("ERROR", "updater", &format!("updater init failed: {e}"));
+            format_updater_error(&e.to_string())
+        })?;
+
+    let mut last_err = String::new();
+    for attempt in 1..=2 {
+        match updater.check().await {
+            Ok(Some(u)) => {
+                let info = UpdateInfo {
+                    version: u.version.clone(),
+                    date: u.date.map(|d| d.to_string()),
+                    body: u.body.clone(),
+                };
+                debug_log::log_line(
+                    "INFO",
+                    "updater",
+                    &format!("update available: {} -> {}", u.current_version, u.version),
+                );
+                return Ok(Some(info));
+            }
+            Ok(None) => {
+                debug_log::log_line("INFO", "updater", "no updates available (already latest)");
+                return Ok(None);
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                debug_log::log_line(
+                    "WARN",
+                    "updater",
+                    &format!("update check attempt {attempt} failed: {last_err}"),
+                );
+            }
+        }
+    }
+    Err(format_updater_error(&last_err))
+}
+
+#[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format_updater_error(&e.to_string()))?;
+    let Some(update) = updater
+        .check()
+        .await
+        .map_err(|e| format_updater_error(&e.to_string()))?
+    else {
         return Err("Обновление не найдено (установлена последняя версия).".to_string());
     };
     debug_log::log_line(
@@ -894,7 +931,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| {
             debug_log::log_line("ERROR", "updater", &format!("download_and_install failed: {e}"));
-            e.to_string()
+            format_updater_error(&e.to_string())
         })?;
     app.restart();
 }
