@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Bluetooth, Check, Headphones, Monitor, Power, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
+import { useT } from '../lib/i18n'
 import type { ApoInstallMode } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
@@ -23,6 +24,7 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 }
 
 export function DevicesView({ eq }: { eq: Equalizer }) {
+  const t = useT()
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [apoMode, setApoMode] = useState<ApoInstallMode>('auto')
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
@@ -33,8 +35,8 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
   return (
     <div className="flex flex-col gap-4 p-5">
       <PageHeader
-        title="Устройства"
-        description={`Активный режим: ${eq.telemetry.engineMode} — выберите устройство вывода звука`}
+        title={t('Устройства', 'Devices')}
+        description={`${t('Активный режим:', 'Active mode:')} ${eq.telemetry.engineMode} — ${t('выберите устройство вывода звука', 'select your audio output device')}`}
         actions={
           <button
             type="button"
@@ -45,13 +47,13 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
           >
             <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
-            Обновить список
+            {t('Обновить список', 'Refresh')}
           </button>
         }
       />
 
       <Panel
-        title="Системный драйвер EQPLUS APO"
+        title={t('Системный драйвер EQPLUS APO', 'EQPLUS APO System Driver')}
         bodyClassName="flex items-center justify-between gap-4 px-4 py-3.5"
         actions={
           <span
@@ -63,10 +65,10 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             )}
           >
             {eq.apoStatus.processingLive
-              ? `Активно обрабатывает звук${modeSuffix}`
+              ? `${t('Активно обрабатывает звук', 'Processing audio live')}${modeSuffix}`
               : eq.apoStatus.attachedToDevice
-                ? `Подключён к устройству${modeSuffix}`
-                : 'Не активирован'}
+                ? `${t('Подключён к устройству', 'Attached to device')}${modeSuffix}`
+                : t('Не активирован', 'Not activated')}
           </span>
         }
       >
@@ -132,7 +134,11 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             className="btn-pixel flex h-9 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
-            {eq.apoBusy ? 'Проверка...' : apoActive ? 'Переустановить' : 'Активировать'}
+            {eq.apoBusy
+              ? t('Проверка...', 'Checking...')
+              : apoActive
+                ? t('Переустановить', 'Reinstall')
+                : t('Активировать', 'Activate')}
           </button>
           {apoActive && (
             <button
@@ -142,7 +148,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot hover:bg-hot/25 disabled:opacity-50"
             >
               <ShieldOff className="size-4" aria-hidden="true" />
-              Отключить
+              {t('Отключить', 'Uninstall')}
             </button>
           )}
         </div>

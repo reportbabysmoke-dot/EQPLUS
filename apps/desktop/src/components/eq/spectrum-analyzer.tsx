@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { APPEARANCE_EVENT, APPEARANCE_KEY } from '../../lib/appearance'
 import { buildFilters, responseDb, type EqSettings } from '../../lib/eq'
+import { useT } from '../../lib/i18n'
 import { isTauriRuntime } from '../../services/tauri'
 import { Panel } from '../ui/panel'
 
@@ -35,6 +36,7 @@ function readSpectrumThemeColors() {
 const LABELS = ['50', '200', '1k', '5k', '15k']
 
 export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, className }: SpectrumAnalyzerProps) {
+  const t = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const filters = useMemo(() => buildFilters(settings), [settings])
   const params = useRef({ filters, enabled, gain, liveSpectrum })
@@ -155,10 +157,10 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
 
   return (
     <Panel
-      title="Спектр"
+      title={t('Спектр', 'Spectrum')}
       className={className}
       bodyClassName="flex flex-col gap-1.5 px-4 pb-3 pt-3"
-      actions={<span className="font-mono text-xs text-muted">{enabled ? 'После EQ' : 'До EQ'}</span>}
+      actions={<span className="font-mono text-xs text-muted">{enabled ? t('После EQ', 'Post EQ') : t('До EQ', 'Pre EQ')}</span>}
     >
       <canvas
         ref={canvasRef}

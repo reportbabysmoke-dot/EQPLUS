@@ -1,5 +1,6 @@
 import { ShieldCheck, X, Zap } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
+import { useT } from '../lib/i18n'
 import { BandSliders } from '../components/eq/band-sliders'
 import { EqToolbar } from '../components/eq/eq-toolbar'
 import { OutputPanel } from '../components/eq/output-panel'
@@ -9,6 +10,7 @@ import { SpectrumAnalyzer } from '../components/eq/spectrum-analyzer'
 import { Panel } from '../components/ui/panel'
 
 export function EqualizerView({ eq }: { eq: Equalizer }) {
+  const t = useT()
   const needsApoActivation = eq.backendReady && !eq.apoStatus.attachedToDevice && !eq.telemetry.apoActive
 
   return (
@@ -54,9 +56,9 @@ export function EqualizerView({ eq }: { eq: Equalizer }) {
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_19rem] gap-4">
         <div className="flex min-h-0 flex-col gap-4">
           <Panel
-            title="АЧХ (Кривая частот)"
+            title={t('АЧХ (Кривая частот)', 'Frequency Response')}
             bodyClassName="px-4 pb-2 pt-4"
-            actions={<span className="text-sm text-muted">Тяните точки для изменения кривой</span>}
+            actions={<span className="text-sm text-muted">{t('Тяните точки для изменения кривой', 'Drag points to shape the curve')}</span>}
           >
             <ResponseGraph settings={eq.settings} enabled={eq.enabled} onBandChange={eq.setBand} className="h-60" />
           </Panel>

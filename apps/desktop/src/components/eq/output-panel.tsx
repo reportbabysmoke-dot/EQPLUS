@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react'
 import { useMeterSignal } from '../../hooks/use-meter-signal'
 import { formatDb } from '../../lib/eq'
+import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { isTauriRuntime, type TelemetrySnapshot } from '../../services/tauri'
 import { LevelMeter } from '../ui/level-meter'
@@ -20,6 +21,7 @@ const GAIN_MIN = -18
 const GAIN_MAX = 18
 
 export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, className }: OutputPanelProps) {
+  const t = useT()
   const sim = useMeterSignal(gain, enabled ? boost : 0)
   const useLive = isTauriRuntime() && Boolean(telemetry)
 
@@ -33,7 +35,7 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
 
   return (
     <Panel
-      title="Выход"
+      title={t('Выход', 'Output')}
       className={className}
       bodyClassName="flex min-h-0 gap-4 px-5 py-4"
       actions={
@@ -52,7 +54,7 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
             )}
           >
             <AlertTriangle className="size-3" aria-hidden="true" />
-            Клип
+            {t('Клип', 'Clip')}
           </span>
         </div>
       }
@@ -64,7 +66,7 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
             gain > 6 ? 'text-warn' : 'text-accent-soft',
           )}
         >
-          {formatDb(gain)} дБ
+          {formatDb(gain)} {t('дБ', 'dB')}
         </span>
         <VerticalSlider
           value={gain}

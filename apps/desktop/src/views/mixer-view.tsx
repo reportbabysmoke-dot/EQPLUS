@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
 import {
   BellOff,
   Gamepad2,
@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
+import { useT } from '../lib/i18n'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -215,7 +216,148 @@ function ChannelStrip({
   )
 }
 
+const PAN_SWEEP = 135
+
+function panPolar(c: number, r: number, deg: number) {
+  const rad = (deg * Math.PI) / 180
+  return { x: c + r * Math.sin(rad), y: c - r * Math.cos(rad) }
+}
+
+function panArc(c: number, r: number, from: number, to: number) {
+  const [a, b] = from <= to ? [from, to] : [to, from]
+  if (b - a < 0.01) return ''
+  const s = panPolar(c, r, a)
+  const e = panPolar(c, r, b)
+  return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`
+}
+
+/** Компактная крутилка канала (Л / П) в стиле Arturia MiniFuse: дуга заполняется влево или вправо. */
+function ChannelPanKnob({
+  side,
+  value,
+  onChange,
+  onReset,
+  title,
+}: {
+  side: 'L' | 'R'
+  value: number // 0..100 (100 = полный канал)
+  onChange: (next: number) => void
+  onReset: () => void
+  title: string
+}) {
+  const drag = useRef<{ x: number; y: number; start: number } | null>(null)
+  const size = 38
+  const c = size / 2
+  const r = c - 4
+  const clamped = Math.max(0, Math.min(100, value))
+  const norm = clamped / 100
+  // Для левого канала дуга идёт от 0° влево (-135°), для правого — вправо (+135°)
+  const angle = side === 'L' ? -norm * PAN_SWEEP : norm * PAN_SWEEP
+  const tipOuter = panPolar(c, size * 0.27, angle)
+  const tipInner = panPolar(c, size * 0.11, angle)
+
+  const commit = (next: number) => {
+    const snapped = Math.max(0, Math.min(100, Math.round(next / 2) * 2))
+    if (snapped !== clamped) onChange(snapped)
+  }
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    e.currentTarget.focus()
+    drag.current = { x: e.clientX, y: e.clientY, start: clamped }
+  }
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return
+    const dx = side === 'L' ? drag.current.x - e.clientX : e.clientX - drag.current.x
+    const dy = drag.current.y - e.clientY
+    commit(drag.current.start + ((dx + dy) / 110) * 100)
+  }
+
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    commit(clamped + (e.deltaY < 0 ? 4 : -4))
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      commit(clamped + 4)
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+      e.preventDefault()
+      commit(clamped - 4)
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-1.5" title={title}>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={clamped}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+        onWheel={onWheel}
+        onKeyDown={onKeyDown}
+        onDoubleClick={onReset}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          onReset()
+        }}
+        className="group relative cursor-ns-resize select-none outline-none"
+        style={{ width: size, height: size }}
+      >
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          <path
+            d={panArc(c, r, -PAN_SWEEP, PAN_SWEEP)}
+            fill="none"
+            stroke="var(--color-line)"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+          {norm > 0.01 && (
+            <path
+              d={panArc(c, r, 0, angle)}
+              fill="none"
+              stroke="var(--color-accent)"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              className="drop-shadow-[0_0_6px_var(--color-accent)]"
+            />
+          )}
+          <circle
+            cx={c}
+            cy={c}
+            r={size * 0.31}
+            fill="var(--color-raised)"
+            stroke="var(--color-line)"
+            strokeWidth="1.2"
+            className="transition-colors group-hover:stroke-accent/60 group-focus-visible:stroke-accent"
+          />
+          <line
+            x1={tipInner.x}
+            y1={tipInner.y}
+            x2={tipOuter.x}
+            y2={tipOuter.y}
+            stroke="#f5f5fa"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+      <span className="w-7 text-[11px] font-medium tabular-nums text-muted">{clamped}%</span>
+    </div>
+  )
+}
+
 export function MixerView({ eq }: { eq: Equalizer }) {
+  const t = useT()
   const [channels, setChannels] = useState<Channel[]>(() => (isTauriRuntime() ? [] : FALLBACK_CHANNELS))
   const [masterVol, setMasterVol] = useState(100)
   const [masterMuted, setMasterMuted] = useState(false)
@@ -406,8 +548,8 @@ export function MixerView({ eq }: { eq: Equalizer }) {
   return (
     <div className="flex h-full min-h-[620px] flex-col gap-4 p-5">
       <PageHeader
-        title="Микшер"
-        description="Громкость приложений (0–200% с бустом тихих ГС), Соло и быстрый мут уведомлений"
+        title={t('Микшер', 'Mixer')}
+        description={t('Громкость приложений (0–200% с бустом тихих ГС), Соло и быстрый мут уведомлений', 'App volume (0–200% with voice boost), Solo and instant notification mute')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {channels.length > 0 && (
@@ -418,7 +560,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Поиск..."
+                    placeholder={t('Поиск...', 'Search...')}
                     className="h-9 w-36 rounded-sm border border-line bg-raised pl-8 pr-2.5 text-xs text-fg outline-none placeholder:text-muted focus:border-accent/60"
                   />
                 </div>
@@ -426,7 +568,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
                   type="button"
                   onClick={toggleNotifyMute}
                   disabled={notifyChannels.length === 0}
-                  title="Одним кликом заглушить Telegram / AyuGram / Discord / Системные звуки"
+                  title={t('Одним кликом заглушить Telegram / AyuGram / Discord / Системные звуки', 'Mute Telegram / AyuGram / Discord / System Sounds in one click')}
                   className={cn(
                     'flex h-9 items-center gap-1.5 rounded-sm border px-3 text-xs uppercase transition-colors disabled:opacity-40',
                     allNotifyMuted
@@ -435,16 +577,16 @@ export function MixerView({ eq }: { eq: Equalizer }) {
                   )}
                 >
                   <BellOff className="size-3.5" aria-hidden="true" />
-                  {allNotifyMuted ? 'Уведы выкл' : 'Без увед.'}
+                  {allNotifyMuted ? t('Уведы выкл', 'Notif muted') : t('Без увед.', 'Mute notif.')}
                 </button>
                 <button
                   type="button"
                   onClick={resetAll}
-                  title="Вернуть 100% громкости и снять мут/буст со всех программ"
+                  title={t('Вернуть 100% громкости и снять мут/буст со всех программ', 'Reset all apps to 100% and unmute')}
                   className="flex h-9 items-center gap-1.5 rounded-sm border border-line bg-raised px-3 text-xs uppercase text-fg transition-colors hover:border-accent/50"
                 >
                   <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
-                  Сброс 100%
+                  {t('Сброс 100%', 'Reset 100%')}
                 </button>
               </>
             )}
@@ -570,7 +712,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             type="button"
             aria-pressed={eq.mono}
             onClick={() => eq.setMono(!eq.mono)}
-            title="Моно объединяет левый и правый каналы в оба наушника"
+            title={t('Моно объединяет левый и правый каналы в оба наушника', 'Mono mixes left and right channels into both ears')}
             className={cn(
               'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs uppercase transition-colors',
               eq.mono
@@ -579,45 +721,46 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             )}
           >
             <Headphones className="size-3.5 text-accent" aria-hidden="true" />
-            {eq.mono ? 'Моно (2 уха)' : 'Стерео'}
+            {eq.mono ? t('Моно (2 уха)', 'Mono (both)') : t('Стерео', 'Stereo')}
           </button>
 
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs text-muted">Баланс</span>
-            <span className="text-xs text-muted">Л</span>
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              step={2}
-              value={eq.balance}
-              onChange={(e) => eq.setBalance(Number(e.target.value))}
-              onDoubleClick={() => eq.setBalance(0)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                eq.setBalance(0)
-              }}
-              aria-label="Баланс левого и правого каналов"
-              className="h-1.5 w-44 cursor-pointer accent-accent"
-            />
-            <span className="text-xs text-muted">П</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted">{t('Баланс', 'Balance')}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-muted">{t('Л', 'L')}</span>
+              <ChannelPanKnob
+                side="L"
+                value={eq.balance > 0 ? Math.max(0, Math.round(100 - eq.balance)) : 100}
+                onChange={(leftPct) => eq.setBalance(100 - leftPct)}
+                onReset={() => eq.setBalance(0)}
+                title={t('Левый канал (ПКМ / 2×клик — сброс)', 'Left channel (Right-click / 2×click — reset)')}
+              />
+              <ChannelPanKnob
+                side="R"
+                value={eq.balance < 0 ? Math.max(0, Math.round(100 + eq.balance)) : 100}
+                onChange={(rightPct) => eq.setBalance(-(100 - rightPct))}
+                onReset={() => eq.setBalance(0)}
+                title={t('Правый канал (ПКМ / 2×клик — сброс)', 'Right channel (Right-click / 2×click — reset)')}
+              />
+              <span className="text-[11px] font-semibold text-muted">{t('П', 'R')}</span>
+            </div>
             <button
               type="button"
               onClick={() => eq.setBalance(0)}
-              title="Нажмите, чтобы вернуть баланс в центр"
+              title={t('Нажмите, чтобы вернуть баланс в центр', 'Click to reset balance to center')}
               className="min-w-16 rounded border border-line bg-raised px-2 py-0.5 text-center text-xs tabular-nums text-accent-soft hover:border-accent/50"
             >
               {Math.abs(eq.balance) < 1
-                ? 'Центр'
+                ? t('Центр', 'Center')
                 : eq.balance < 0
-                  ? `Л ${Math.round(Math.abs(eq.balance))}%`
-                  : `П ${Math.round(eq.balance)}%`}
+                  ? `${t('Л', 'L')} ${Math.round(Math.abs(eq.balance))}%`
+                  : `${t('П', 'R')} ${Math.round(eq.balance)}%`}
             </button>
           </div>
         </div>
 
         <span className="text-xs font-normal leading-tight text-fg/60">
-          ПКМ / 2×клик по балансу — сброс в центр
+          {t('ПКМ / 2×клик по крутилке — сброс в центр', 'Right-click / 2×click knob — reset to center')}
         </span>
       </div>
     </div>

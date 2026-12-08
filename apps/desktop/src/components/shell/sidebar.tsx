@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AudioWaveform, Download, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
+import { useT } from '../../lib/i18n'
 import { useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
 import {
@@ -20,11 +21,11 @@ type ZoomWindow = Window & {
 
 export type ViewId = 'equalizer' | 'mixer' | 'devices' | 'microphone'
 
-export const NAV_ITEMS: { id: ViewId; label: string; icon: LucideIcon }[] = [
-  { id: 'equalizer', label: 'Эквалайзер', icon: SlidersHorizontal },
-  { id: 'mixer', label: 'Микшер', icon: SlidersVertical },
-  { id: 'devices', label: 'Устройства', icon: Speaker },
-  { id: 'microphone', label: 'Микрофон', icon: Mic },
+export const NAV_ITEMS: { id: ViewId; label: string; labelEn: string; icon: LucideIcon }[] = [
+  { id: 'equalizer', label: 'Эквалайзер', labelEn: 'Equalizer', icon: SlidersHorizontal },
+  { id: 'mixer', label: 'Микшер', labelEn: 'Mixer', icon: SlidersVertical },
+  { id: 'devices', label: 'Устройства', labelEn: 'Devices', icon: Speaker },
+  { id: 'microphone', label: 'Микрофон', labelEn: 'Microphone', icon: Mic },
 ]
 
 type SidebarProps = {
@@ -38,6 +39,7 @@ type SidebarProps = {
 }
 
 export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enabled, presetName, telemetry }: SidebarProps) {
+  const t = useT()
   const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
   const [showZoomHint, setShowZoomHint] = useState<boolean>(() => loadAppearance().showZoomHint)
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
@@ -111,8 +113,8 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
         </span>
       </div>
 
-      <nav aria-label="Навигация" className="flex flex-1 flex-col gap-1 px-3">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+      <nav aria-label={t('Навигация', 'Navigation')} className="flex flex-1 flex-col gap-1 px-3">
+        {NAV_ITEMS.map(({ id, label, labelEn, icon: Icon }) => {
           const current = !settingsOpen && id === active
           return (
             <button
@@ -134,7 +136,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                 />
               )}
               <Icon className={cn('size-4', current && 'text-accent')} aria-hidden="true" />
-              <span>{label}</span>
+              <span>{t(label, labelEn)}</span>
               {id === 'microphone' && (
                 <span className="ml-auto rounded border border-hot/60 bg-hot/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none text-hot">
                   BETA
@@ -162,7 +164,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
             />
           )}
           <Settings className={cn('size-4', settingsOpen && 'text-accent')} aria-hidden="true" />
-          Настройки
+          {t('Настройки', 'Settings')}
         </button>
       </nav>
 
@@ -250,10 +252,10 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               <Download className={cn('size-3.5 shrink-0 text-accent', updating && 'animate-bounce')} aria-hidden="true" />
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-[11px] font-semibold leading-tight text-fg">
-                  {updating ? `Обновление ${updatePct}%` : `Обновление v${pendingUpdate.version}`}
+                  {updating ? `${t('Обновление', 'Updating')} ${updatePct}%` : `${t('Обновление', 'Update')} v${pendingUpdate.version}`}
                 </span>
                 <span className={cn('truncate text-[10px]', updateErr ? 'text-hot' : 'text-accent-soft')}>
-                  {updateErr ?? (updating ? 'Скачивание и установка...' : 'Нажмите для установки')}
+                  {updateErr ?? (updating ? t('Скачивание и установка...', 'Downloading & installing...') : t('Нажмите для установки', 'Click to install'))}
                 </span>
               </div>
             </div>
@@ -280,7 +282,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                 aria-hidden="true"
               />
               <span className="text-xs font-semibold text-fg">
-                {enabled ? 'EQPlus APO' : 'Отключён'}
+                {enabled ? 'EQPlus APO' : t('Отключён', 'Bypassed')}
               </span>
             </div>
             <span className="max-w-[84px] truncate rounded bg-raised px-1.5 py-0.5 text-[11px] font-medium text-accent-soft">
@@ -289,8 +291,8 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           </div>
 
           <div className="flex items-center justify-between text-[11px] tabular-nums text-muted">
-            <span>{telemetry.latencyMs.toFixed(1)} мс</span>
-            <span>ЦП {telemetry.cpuPercent.toFixed(1)}%</span>
+            <span>{telemetry.latencyMs.toFixed(1)} {t('мс', 'ms')}</span>
+            <span>{t('ЦП', 'CPU')} {telemetry.cpuPercent.toFixed(1)}%</span>
           </div>
         </div>
       </div>

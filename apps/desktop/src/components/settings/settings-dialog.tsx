@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { useLang, useT } from '../../lib/i18n'
 import {
   ACCENT_COLORS,
   APPEARANCE_EVENT,
@@ -44,28 +45,70 @@ import { AboutView } from '../../views/about-view'
 
 type SettingsTabId = 'display' | 'theme' | 'audio' | 'streamer' | 'keyboard' | 'system' | 'storage' | 'about'
 
-const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: LucideIcon }[] = [
-  { id: 'display', label: 'Экран и ввод', icon: Monitor },
-  { id: 'theme', label: 'Темы и цвета', icon: Palette },
-  { id: 'audio', label: 'Аудио и защита', icon: Volume2 },
-  { id: 'streamer', label: 'Режим стримера', icon: Radio },
-  { id: 'keyboard', label: 'Клавиатура и ввод', icon: Keyboard },
-  { id: 'system', label: 'Система и запуск', icon: Sliders },
-  { id: 'storage', label: 'Данные и кэш', icon: HardDrive },
-  { id: 'about', label: 'О программе', icon: Info },
+const SETTINGS_TABS: { id: SettingsTabId; label: string; labelEn: string; icon: LucideIcon }[] = [
+  { id: 'display', label: 'Экран и ввод', labelEn: 'Display & Input', icon: Monitor },
+  { id: 'theme', label: 'Темы и цвета', labelEn: 'Themes & Colors', icon: Palette },
+  { id: 'audio', label: 'Аудио и защита', labelEn: 'Audio & Protection', icon: Volume2 },
+  { id: 'streamer', label: 'Режим стримера', labelEn: 'Streamer Mode', icon: Radio },
+  { id: 'keyboard', label: 'Клавиатура и ввод', labelEn: 'Shortcuts', icon: Keyboard },
+  { id: 'system', label: 'Система и запуск', labelEn: 'System & Startup', icon: Sliders },
+  { id: 'storage', label: 'Данные и кэш', labelEn: 'Data & Cache', icon: HardDrive },
+  { id: 'about', label: 'О программе', labelEn: 'About', icon: Info },
 ]
 
 const AUDIO_TOGGLES = [
-  { key: 'autoSwitchDevice', label: 'Автопереключение на подключённые наушники', detail: 'Сразу переводить звук Windows на новые наушники или Bluetooth при подключении' },
-  { key: 'limiter', label: 'Защитный лимитер выхода', detail: 'Предотвращает хрип и клиппинг при разгоне громкости >100%' },
-  { key: 'earProtection', label: 'Защита ушей (автоприглушение)', detail: 'Автоматически приглушает резкие громкие звуки и крики в играх (Roblox, видео, чаты)' },
-  { key: 'perDevice', label: 'Запоминать пресет для устройства', detail: 'Автоматически переключать пресет при смене устройства вывода' },
+  {
+    key: 'autoSwitchDevice',
+    label: 'Автопереключение на подключённые наушники',
+    labelEn: 'Auto-switch to newly connected headphones',
+    detail: 'Сразу переводить звук Windows на новые наушники или Bluetooth при подключении',
+    detailEn: 'Automatically switch Windows audio output to newly plugged-in headphones or Bluetooth',
+  },
+  {
+    key: 'limiter',
+    label: 'Защитный лимитер выхода',
+    labelEn: 'Protective output limiter',
+    detail: 'Предотвращает хрип и клиппинг при разгоне громкости >100%',
+    detailEn: 'Prevents distortion and clipping when boosting volume above 100%',
+  },
+  {
+    key: 'earProtection',
+    label: 'Защита ушей (автоприглушение)',
+    labelEn: 'Ear protection (auto-ducking)',
+    detail: 'Автоматически приглушает резкие громкие звуки и крики в играх (Roblox, видео, чаты)',
+    detailEn: 'Automatically compresses sudden loud spikes and screams in games, videos and chats',
+  },
+  {
+    key: 'perDevice',
+    label: 'Запоминать пресет для устройства',
+    labelEn: 'Remember preset per device',
+    detail: 'Автоматически переключать пресет при смене устройства вывода',
+    detailEn: 'Automatically switch EQ preset when changing the audio output device',
+  },
 ] as const
 
 const SYSTEM_TOGGLES = [
-  { key: 'startup', label: 'Запускать вместе с Windows', detail: 'Стартовать свёрнутым и сразу применять последний пресет' },
-  { key: 'tray', label: 'Сворачивать в системный трей', detail: 'Продолжать обработку звука при закрытии окна' },
-  { key: 'trayMixer', label: 'Мини-микшер в трее (как EarTrumpet)', detail: 'По левому клику на иконку в трее открывать быстрый микшер приложений (двойной клик — главное окно)' },
+  {
+    key: 'startup',
+    label: 'Запускать вместе с Windows',
+    labelEn: 'Launch with Windows',
+    detail: 'Стартовать свёрнутым и сразу применять последний пресет',
+    detailEn: 'Start minimized in tray and apply the last preset immediately',
+  },
+  {
+    key: 'tray',
+    label: 'Сворачивать в системный трей',
+    labelEn: 'Minimize to system tray',
+    detail: 'Продолжать обработку звука при закрытии окна',
+    detailEn: 'Keep audio processing active when closing the main window',
+  },
+  {
+    key: 'trayMixer',
+    label: 'Мини-микшер в трее (как EarTrumpet)',
+    labelEn: 'Tray mini-mixer (EarTrumpet style)',
+    detail: 'По левому клику на иконку в трее открывать быстрый микшер приложений (двойной клик — главное окно)',
+    detailEn: 'Left-click the tray icon to open the quick app mixer (right/double-click for main window)',
+  },
 ] as const
 
 const ZOOM_PRESETS = [0.9, 1, 1.1, 1.2]
@@ -129,6 +172,8 @@ type SettingsDialogProps = {
 }
 
 export function SettingsDialog({ open, standalone = false, onClose, eq }: SettingsDialogProps) {
+  const [lang, setLang] = useLang()
+  const t = useT()
   const [tab, setTab] = useState<SettingsTabId>('display')
   const [appearance, setAppearance] = useState<AppearanceSettings>(() => loadAppearance())
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
@@ -264,12 +309,12 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
       >
         <div data-tauri-drag-region={standalone ? true : undefined} className="flex items-center gap-2.5">
           <AudioWaveform className="size-4 text-accent" aria-hidden="true" />
-          <span className="text-[10pt] font-semibold text-fg">Настройки EQPlus</span>
+          <span className="text-[10pt] font-semibold text-fg">{t('Настройки EQPlus', 'EQPlus Settings')}</span>
         </div>
 
         <button
           type="button"
-          aria-label="Закрыть настройки"
+          aria-label={t('Закрыть настройки', 'Close settings')}
           onClick={handleClose}
           className="flex h-full w-11 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
         >
@@ -281,7 +326,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-panel p-2.5">
-          {SETTINGS_TABS.map(({ id, label, icon: Icon }) => {
+          {SETTINGS_TABS.map(({ id, label, labelEn, icon: Icon }) => {
             const active = tab === id
             return (
               <button
@@ -302,7 +347,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   />
                 )}
                 <Icon className={cn('size-4 shrink-0', active && 'text-accent')} aria-hidden="true" />
-                <span className="truncate">{label}</span>
+                <span className="truncate">{t(label, labelEn)}</span>
               </button>
             )
           })}
@@ -312,20 +357,56 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
           {tab === 'display' && (
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-col gap-0.5">
-                <span className="text-xs font-normal text-muted">Настройки › Экран и ввод</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-fg">Экран и ввод</h1>
+                <span className="text-xs font-normal text-muted">{t('Настройки › Экран и ввод', 'Settings › Display & Input')}</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Экран и ввод', 'Display & Input')}</h1>
               </header>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Масштаб</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Язык интерфейса', 'Language')}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-panel p-4">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10pt] font-semibold leading-tight text-fg">
+                      {t('Язык программы', 'Interface language')}
+                    </span>
+                    <span className="text-xs font-normal text-fg/65">
+                      {t('Переключается мгновенно во всех окнах без перезапуска', 'Switches instantly across all windows without restarting')}
+                    </span>
+                  </div>
+                  <div className="inline-flex rounded-md border border-line bg-base p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setLang('ru')}
+                      className={cn(
+                        'rounded px-3 py-1 text-xs font-semibold transition-colors',
+                        lang === 'ru' ? 'bg-accent text-base' : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      Русский
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLang('en')}
+                      className={cn(
+                        'rounded px-3 py-1 text-xs font-semibold transition-colors',
+                        lang === 'en' ? 'bg-accent text-base' : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      English
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="flex flex-col gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Масштаб', 'Scale')}</h2>
                 <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex flex-col gap-0.5">
                       <span className="text-[10pt] font-semibold leading-tight text-fg">
-                        Масштаб интерфейса: <span className="text-accent">{Math.round(zoom * 100)}%</span>
+                        {t('Масштаб интерфейса:', 'UI Scale:')} <span className="text-accent">{Math.round(zoom * 100)}%</span>
                       </span>
                       <span className="text-xs font-normal text-fg/65">
-                        Регулируется также через Ctrl + колесо мыши (85%–125%) и сбрасывается по Ctrl + 0
+                        {t('Регулируется также через Ctrl + колесо мыши (85%–125%) и сбрасывается по Ctrl + 0', 'Also adjustable with Ctrl + mouse wheel (85%–125%) and reset via Ctrl + 0')}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -445,8 +526,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex items-center justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-normal text-muted">Настройки › Темы и цвета</span>
-                  <h1 className="text-2xl font-semibold tracking-tight text-fg">Темы и цвета</h1>
+                  <span className="text-xs font-normal text-muted">{t('Настройки › Темы и цвета', 'Settings › Themes & Colors')}</span>
+                  <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Темы и цвета', 'Themes & Colors')}</h1>
                 </div>
                 <button
                   type="button"
@@ -605,23 +686,23 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
           {tab === 'audio' && (
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-col gap-0.5">
-                <span className="text-xs font-normal text-muted">Настройки › Аудио и защита</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-fg">Аудио и защита</h1>
+                <span className="text-xs font-normal text-muted">{t('Настройки › Аудио и защита', 'Settings › Audio & Protection')}</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Аудио и защита', 'Audio & Protection')}</h1>
               </header>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Обработка и защита слуха</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Обработка и защита слуха', 'Processing & Hearing Protection')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
-                  {AUDIO_TOGGLES.map((t) => (
-                    <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3">
+                  {AUDIO_TOGGLES.map((item) => (
+                    <div key={item.key} className="flex items-center justify-between gap-4 px-4 py-3">
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10pt] font-semibold leading-tight text-fg">{t.label}</span>
-                        <span className="text-xs font-normal leading-tight text-fg/65">{t.detail}</span>
+                        <span className="text-[10pt] font-semibold leading-tight text-fg">{t(item.label, item.labelEn)}</span>
+                        <span className="text-xs font-normal leading-tight text-fg/65">{t(item.detail, item.detailEn)}</span>
                       </div>
                       <Switch
-                        checked={Boolean(prefs[t.key])}
-                        onChange={(v) => eq.setPreferences({ ...prefs, [t.key]: v })}
-                        label={t.label}
+                        checked={Boolean(prefs[item.key])}
+                        onChange={(v) => eq.setPreferences({ ...prefs, [item.key]: v })}
+                        label={t(item.label, item.labelEn)}
                       />
                     </div>
                   ))}
@@ -691,9 +772,9 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-normal text-muted">Настройки › Режим стримера</span>
+                  <span className="text-xs font-normal text-muted">{t('Настройки › Режим стримера', 'Settings › Streamer Mode')}</span>
                   <div className="flex items-center gap-2.5">
-                    <h1 className="text-2xl font-semibold tracking-tight text-fg">Режим стримера</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Режим стримера', 'Streamer Mode')}</h1>
                     <span
                       className={cn(
                         'rounded border px-2 py-0.5 text-[11px] font-semibold uppercase',
@@ -994,8 +1075,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
           {tab === 'keyboard' && (
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-col gap-0.5">
-                <span className="text-xs font-normal text-muted">Настройки › Клавиатура и ввод</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-fg">Клавиатура и ввод</h1>
+                <span className="text-xs font-normal text-muted">{t('Настройки › Клавиатура и ввод', 'Settings › Shortcuts')}</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Клавиатура и ввод', 'Shortcuts')}</h1>
               </header>
 
               <div className="flex flex-col gap-5">
@@ -1028,19 +1109,19 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
           {tab === 'system' && (
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-col gap-0.5">
-                <span className="text-xs font-normal text-muted">Настройки › Система и запуск</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-fg">Система и запуск</h1>
+                <span className="text-xs font-normal text-muted">{t('Настройки › Система и запуск', 'Settings › System & Startup')}</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Система и запуск', 'System & Startup')}</h1>
               </header>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Поведение приложения</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Поведение приложения', 'Application Behavior')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
-                  {SYSTEM_TOGGLES.map((t) => (
-                    <div key={t.key} className="flex items-center justify-between gap-4 px-4 py-3">
+                  {SYSTEM_TOGGLES.map((item) => (
+                    <div key={item.key} className="flex items-center justify-between gap-4 px-4 py-3">
                       <div className="flex flex-col gap-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-[10pt] font-semibold leading-tight text-fg">{t.label}</span>
-                          {t.key === 'tray' && (
+                          <span className="text-[10pt] font-semibold leading-tight text-fg">{t(item.label, item.labelEn)}</span>
+                          {item.key === 'tray' && (
                             <span className="group relative inline-flex align-middle">
                               <button
                                 type="button"
@@ -1064,12 +1145,12 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                             </span>
                           )}
                         </div>
-                        <span className="text-xs font-normal leading-tight text-fg/65">{t.detail}</span>
+                        <span className="text-xs font-normal leading-tight text-fg/65">{t(item.detail, item.detailEn)}</span>
                       </div>
                       <Switch
-                        checked={Boolean(prefs[t.key])}
-                        onChange={(v) => eq.setPreferences({ ...prefs, [t.key]: v })}
-                        label={t.label}
+                        checked={Boolean(prefs[item.key])}
+                        onChange={(v) => eq.setPreferences({ ...prefs, [item.key]: v })}
+                        label={t(item.label, item.labelEn)}
                       />
                     </div>
                   ))}
@@ -1142,8 +1223,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
           {tab === 'storage' && (
             <div className="flex flex-col gap-5 p-6 text-[10pt] font-semibold">
               <header className="flex flex-col gap-0.5">
-                <span className="text-xs font-normal text-muted">Настройки › Данные и кэш</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-fg">Данные и кэш</h1>
+                <span className="text-xs font-normal text-muted">{t('Настройки › Данные и кэш', 'Settings › Data & Cache')}</span>
+                <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('Данные и кэш', 'Data & Cache')}</h1>
               </header>
 
               <div className="flex flex-col gap-4">

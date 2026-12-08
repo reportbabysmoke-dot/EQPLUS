@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AudioWaveform, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw, X } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
+import { useT } from '../lib/i18n'
 import { maskUserPath, useStreamerSettings } from '../lib/streamer'
 import {
   checkForUpdate,
@@ -54,6 +55,7 @@ const OSS_LIBS: OssLib[] = [
 ]
 
 export function AboutView() {
+  const t = useT()
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const [info, setInfo] = useState<AboutInfo>({
     version: '0.1.0',
@@ -220,25 +222,27 @@ export function AboutView() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-2.5">
             <div className="flex items-center gap-2 text-[10pt]">
               {updateState === 'idle' && (
-                <span className="text-fg/70">Автообновления: через GitHub Releases (установлена v{info.version})</span>
+                <span className="text-fg/70">
+                  {t(`Автообновления: через GitHub Releases (установлена v${info.version})`, `Auto-updates: via GitHub Releases (installed v${info.version})`)}
+                </span>
               )}
               {updateState === 'checking' && (
-                <span className="text-accent-soft">Проверка обновлений на GitHub...</span>
+                <span className="text-accent-soft">{t('Проверка обновлений на GitHub...', 'Checking GitHub for updates...')}</span>
               )}
               {updateState === 'latest' && (
                 <span className="inline-flex items-center gap-1.5 text-ok">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
-                  Установлена последняя версия (v{info.version})
+                  {t(`Установлена последняя версия (v${info.version})`, `You have the latest version (v${info.version})`)}
                 </span>
               )}
               {updateState === 'available' && availableUpdate && (
                 <span className="font-semibold text-accent-soft">
-                  Доступна новая версия v{availableUpdate.version}!
+                  {t(`Доступна новая версия v${availableUpdate.version}!`, `New version v${availableUpdate.version} available!`)}
                 </span>
               )}
               {updateState === 'downloading' && (
                 <span className="text-accent-soft">
-                  Скачивание обновления... {downloadPct > 0 ? `${downloadPct}%` : ''}
+                  {t('Скачивание обновления...', 'Downloading update...')} {downloadPct > 0 ? `${downloadPct}%` : ''}
                 </span>
               )}
               {updateState === 'error' && (
@@ -253,7 +257,7 @@ export function AboutView() {
                   className="btn-pixel inline-flex h-8 items-center gap-1.5 border border-accent bg-accent px-3 font-pixel text-[11px] uppercase text-base hover:bg-accent-soft"
                 >
                   <Download className="size-3.5" aria-hidden="true" />
-                  Обновить до v{availableUpdate.version}
+                  {t(`Обновить до v${availableUpdate.version}`, `Update to v${availableUpdate.version}`)}
                 </button>
               ) : (
                 <button
@@ -263,7 +267,9 @@ export function AboutView() {
                   className="btn-pixel inline-flex h-8 items-center gap-1.5 border border-line bg-raised px-3 font-pixel text-[11px] uppercase text-fg hover:border-accent/60 disabled:opacity-50"
                 >
                   <RefreshCw className={`size-3.5 text-accent ${updateState === 'checking' ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  {updateState === 'downloading' ? `Загрузка ${downloadPct}%` : 'Проверить обновления'}
+                  {updateState === 'downloading'
+                    ? `${t('Загрузка', 'Loading')} ${downloadPct}%`
+                    : t('Проверить обновления', 'Check for updates')}
                 </button>
               )}
             </div>

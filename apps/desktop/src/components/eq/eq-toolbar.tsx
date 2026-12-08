@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
+import { useT } from '../../lib/i18n'
 import { maskDeviceName, useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
 import { SelectField } from '../ui/select-field'
@@ -8,13 +9,14 @@ import { SelectField } from '../ui/select-field'
 type EqToolbarProps = { eq: Equalizer }
 
 export function EqToolbar({ eq }: EqToolbarProps) {
+  const t = useT()
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideDevices = streamerActive && streamer.hideDeviceNames
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
 
   const presetOptions = [
-    ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: 'Свой' }] : []),
+    ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: t('Свой', 'Custom') }] : []),
     ...eq.allPresets.map((p) => ({
       value: p.id,
       label: p.name,
@@ -35,15 +37,15 @@ export function EqToolbar({ eq }: EqToolbarProps) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight text-fg">Эквалайзер</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-fg">{t('Эквалайзер', 'Equalizer')}</h1>
         <p className="text-sm text-muted">
-          {eq.telemetry.engineMode} · {eq.device.format} · {eq.enabled ? 'Обработка' : 'Обход'}
+          {eq.telemetry.engineMode} · {eq.device.format} · {eq.enabled ? t('Обработка', 'Processing') : t('Обход', 'Bypass')}
         </p>
       </div>
 
       <div className="flex flex-wrap items-end gap-2">
         <SelectField
-          label="Устройство вывода"
+          label={t('Устройство вывода', 'Output device')}
           value={eq.device.id}
           onChange={eq.setDeviceId}
           options={eq.devices.map((d) => ({
@@ -98,7 +100,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           ) : (
             <>
               <SelectField
-                label="Пресет"
+                label={t('Пресет', 'Preset')}
                 value={eq.presetId}
                 onChange={eq.applyPreset}
                 options={presetOptions}
@@ -145,7 +147,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           ) : (
             <Play className="size-3.5 shrink-0 fill-current text-accent" aria-hidden="true" />
           )}
-          {eq.testSoundPlaying ? 'Стоп' : 'Тест'}
+          {eq.testSoundPlaying ? t('Стоп', 'Stop') : t('Тест', 'Test')}
         </button>
         <button
           type="button"
@@ -153,7 +155,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           className="btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70 focus-visible:ring-2 focus-visible:ring-accent/60"
         >
           <RotateCcw className="size-4 shrink-0 text-accent" aria-hidden="true" />
-          Сброс
+          {t('Сброс', 'Reset')}
         </button>
         <button
           type="button"
@@ -166,7 +168,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           )}
         >
           <Power className="size-4 shrink-0" aria-hidden="true" />
-          {eq.enabled ? 'EQ Вкл' : 'EQ Выкл'}
+          {eq.enabled ? t('EQ Вкл', 'EQ On') : t('EQ Выкл', 'EQ Off')}
           <span
             className={cn('size-2 shrink-0', eq.enabled ? 'bg-ok shadow-[0_0_6px] shadow-ok' : 'bg-line')}
             aria-hidden="true"

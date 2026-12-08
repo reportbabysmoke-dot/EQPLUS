@@ -1,4 +1,5 @@
 import { QUICK_LIMIT, type EqSettings, type QuickKey } from '../../lib/eq'
+import { useT } from '../../lib/i18n'
 import { Knob } from '../ui/knob'
 import { Panel } from '../ui/panel'
 
@@ -9,19 +10,20 @@ type QuickControlsProps = {
   onReset: (key: QuickKey) => void
 }
 
-const CONTROLS: { key: QuickKey; label: string }[] = [
-  { key: 'bass', label: 'Бас' },
-  { key: 'clarity', label: 'Чёткость' },
-  { key: 'treble', label: 'Верха' },
+const CONTROLS: { key: QuickKey; label: string; labelEn: string }[] = [
+  { key: 'bass', label: 'Бас', labelEn: 'Bass' },
+  { key: 'clarity', label: 'Чёткость', labelEn: 'Clarity' },
+  { key: 'treble', label: 'Верха', labelEn: 'Treble' },
 ]
 
 export function QuickControls({ settings, enabled, onChange, onReset }: QuickControlsProps) {
+  const t = useT()
   return (
-    <Panel title="Быстрая настройка" bodyClassName="flex justify-between px-5 py-4">
-      {CONTROLS.map(({ key, label }) => (
+    <Panel title={t('Быстрая настройка', 'Quick Tone')} bodyClassName="flex justify-between px-5 py-4">
+      {CONTROLS.map(({ key, label, labelEn }) => (
         <Knob
           key={key}
-          label={label}
+          label={t(label, labelEn)}
           value={settings[key]}
           min={-QUICK_LIMIT}
           max={QUICK_LIMIT}

@@ -1,4 +1,5 @@
 import { BAND_FREQS, BAND_LIMIT, formatDb, formatFreq } from '../../lib/eq'
+import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { Panel } from '../ui/panel'
 import { VerticalSlider } from '../ui/vertical-slider'
@@ -13,12 +14,13 @@ type BandSlidersProps = {
 const SCALE = [12, 6, 0, -6, -12]
 
 export function BandSliders({ bands, enabled, onChange, className }: BandSlidersProps) {
+  const t = useT()
   return (
     <Panel
-      title="10-полосный эквалайзер"
+      title={t('10-полосный эквалайзер', '10-Band Equalizer')}
       className={className}
       bodyClassName="flex px-4 pb-3 pt-3"
-      actions={<span className="text-sm text-muted">Двойной или правый клик — сброс</span>}
+      actions={<span className="text-sm text-muted">{t('Двойной или правый клик — сброс', 'Double or right-click — reset')}</span>}
     >
       <div className="flex w-9 shrink-0 flex-col" aria-hidden="true">
         <div className="h-7" />
