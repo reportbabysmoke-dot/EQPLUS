@@ -231,16 +231,14 @@ function panArc(c: number, r: number, from: number, to: number) {
   return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`
 }
 
-/** Компактная крутилка канала (Л / П) в стиле Arturia MiniFuse: дуга заполняется влево или вправо. */
+/** Компактная крутилка панорамы (-100..+100, вся дуга -135°..+135°) в стиле Arturia MiniFuse. */
 function ChannelPanKnob({
-  side,
   value,
   onChange,
   onReset,
   title,
 }: {
-  side: 'L' | 'R'
-  value: number // 0..100 (100 = полный канал)
+  value: number // -100 (полностью влево) .. +100 (полностью вправо)
   onChange: (next: number) => void
   onReset: () => void
   title: string
@@ -249,15 +247,13 @@ function ChannelPanKnob({
   const size = 38
   const c = size / 2
   const r = c - 4
-  const clamped = Math.max(0, Math.min(100, value))
-  const norm = clamped / 100
-  // Для левого канала дуга идёт от 0° влево (-135°), для правого — вправо (+135°)
-  const angle = side === 'L' ? -norm * PAN_SWEEP : norm * PAN_SWEEP
+  const clamped = Math.max(-100, Math.min(100, value))
+  const angle = (clamped / 100) * PAN_SWEEP
   const tipOuter = panPolar(c, size * 0.27, angle)
   const tipInner = panPolar(c, size * 0.11, angle)
 
   const commit = (next: number) => {
-    const snapped = Math.max(0, Math.min(100, Math.round(next / 2) * 2))
+    const snapped = Math.max(-100, Math.min(100, Math.round(next / 2) * 2))
     if (snapped !== clamped) onChange(snapped)
   }
 
@@ -270,88 +266,85 @@ function ChannelPanKnob({
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return
-    const dx = side === 'L' ? drag.current.x - e.clientX : e.clientX - drag.current.x
+    const dx = e.clientX - drag.current.x
     const dy = drag.current.y - e.clientY
-    commit(drag.current.start + ((dx + dy) / 110) * 100)
+    commit(drag.current.start + ((dx + dy) / 130) * 200)
   }
 
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
     e.preventDefault()
-    commit(clamped + (e.deltaY < 0 ? 4 : -4))
+    commit(clamped + (e.deltaY < 0 ? 6 : -6))
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
       e.preventDefault()
-      commit(clamped + 4)
+      commit(clamped + 6)
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
       e.preventDefault()
-      commit(clamped - 4)
+      commit(clamped - 6)
     }
   }
 
   return (
-    <div className="flex items-center gap-1.5" title={title}>
-      <div
-        role="slider"
-        tabIndex={0}
-        aria-label={title}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={clamped}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
-        onWheel={onWheel}
-        onKeyDown={onKeyDown}
-        onDoubleClick={onReset}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          onReset()
-        }}
-        className="group relative cursor-ns-resize select-none outline-none"
-        style={{ width: size, height: size }}
-      >
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <div
+      role="slider"
+      tabIndex={0}
+      title={title}
+      aria-label={title}
+      aria-valuemin={-100}
+      aria-valuemax={100}
+      aria-valuenow={clamped}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
+      onWheel={onWheel}
+      onKeyDown={onKeyDown}
+      onDoubleClick={onReset}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onReset()
+      }}
+      className="group relative shrink-0 cursor-ns-resize select-none outline-none"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="overflow-visible">
+        <path
+          d={panArc(c, r, -PAN_SWEEP, PAN_SWEEP)}
+          fill="none"
+          stroke="var(--color-line)"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        {Math.abs(angle) > 0.5 && (
           <path
-            d={panArc(c, r, -PAN_SWEEP, PAN_SWEEP)}
+            d={panArc(c, r, 0, angle)}
             fill="none"
-            stroke="var(--color-line)"
-            strokeWidth="3.5"
+            stroke="var(--color-accent)"
+            strokeWidth="3.2"
             strokeLinecap="round"
           />
-          {norm > 0.01 && (
-            <path
-              d={panArc(c, r, 0, angle)}
-              fill="none"
-              stroke="var(--color-accent)"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              className="drop-shadow-[0_0_6px_var(--color-accent)]"
-            />
-          )}
-          <circle
-            cx={c}
-            cy={c}
-            r={size * 0.31}
-            fill="var(--color-raised)"
-            stroke="var(--color-line)"
-            strokeWidth="1.2"
-            className="transition-colors group-hover:stroke-accent/60 group-focus-visible:stroke-accent"
-          />
-          <line
-            x1={tipInner.x}
-            y1={tipInner.y}
-            x2={tipOuter.x}
-            y2={tipOuter.y}
-            stroke="#f5f5fa"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-      <span className="w-7 text-[11px] font-medium tabular-nums text-muted">{clamped}%</span>
+        )}
+        <circle
+          cx={c}
+          cy={c}
+          r={size * 0.31}
+          fill="var(--color-raised)"
+          stroke="var(--color-line)"
+          strokeWidth="1.2"
+          className="transition-colors group-hover:stroke-accent/60 group-focus-visible:stroke-accent"
+        />
+        <line
+          x1={tipInner.x}
+          y1={tipInner.y}
+          x2={tipOuter.x}
+          y2={tipOuter.y}
+          stroke="#f5f5fa"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
     </div>
   )
 }
@@ -726,23 +719,25 @@ export function MixerView({ eq }: { eq: Equalizer }) {
 
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted">{t('Баланс', 'Balance')}</span>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-muted">{t('Л', 'L')}</span>
+            <div className="flex items-center gap-1.5">
+              <span className="w-9 text-right text-[11px] font-medium tabular-nums text-muted">
+                {t('Л', 'L')} {eq.balance > 0 ? Math.max(0, Math.round(100 - eq.balance)) : 100}%
+              </span>
               <ChannelPanKnob
-                side="L"
-                value={eq.balance > 0 ? Math.max(0, Math.round(100 - eq.balance)) : 100}
-                onChange={(leftPct) => eq.setBalance(100 - leftPct)}
+                value={eq.balance > 0 ? Math.round(eq.balance * 2 - 100) : -100}
+                onChange={(panL) => eq.setBalance(Math.round((panL + 100) / 2))}
                 onReset={() => eq.setBalance(0)}
-                title={t('Левый канал (ПКМ / 2×клик — сброс)', 'Left channel (Right-click / 2×click — reset)')}
+                title={t('Панорама левого канала (ПКМ / 2×клик — сброс)', 'Left channel pan (Right-click / 2×click — reset)')}
               />
               <ChannelPanKnob
-                side="R"
-                value={eq.balance < 0 ? Math.max(0, Math.round(100 + eq.balance)) : 100}
-                onChange={(rightPct) => eq.setBalance(-(100 - rightPct))}
+                value={eq.balance < 0 ? Math.round(100 + eq.balance * 2) : 100}
+                onChange={(panR) => eq.setBalance(Math.round((panR - 100) / 2))}
                 onReset={() => eq.setBalance(0)}
-                title={t('Правый канал (ПКМ / 2×клик — сброс)', 'Right channel (Right-click / 2×click — reset)')}
+                title={t('Панорама правого канала (ПКМ / 2×клик — сброс)', 'Right channel pan (Right-click / 2×click — reset)')}
               />
-              <span className="text-[11px] font-semibold text-muted">{t('П', 'R')}</span>
+              <span className="w-9 text-left text-[11px] font-medium tabular-nums text-muted">
+                {eq.balance < 0 ? Math.max(0, Math.round(100 + eq.balance)) : 100}% {t('П', 'R')}
+              </span>
             </div>
             <button
               type="button"
