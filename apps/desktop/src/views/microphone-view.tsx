@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Mic, Sparkles } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
+import { useT } from '../lib/i18n'
 import { isTauriRuntime, setMicCaptureActive } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Knob } from '../components/ui/knob'
@@ -13,7 +14,9 @@ import { Switch } from '../components/ui/switch'
 type MicPreset = {
   id: string
   label: string
+  labelEn: string
   detail: string
+  detailEn: string
   inputGainDb: number
   gateThresholdDb: number
   noiseSuppression: boolean
@@ -24,7 +27,9 @@ const MIC_PRESETS: MicPreset[] = [
   {
     id: 'default',
     label: 'Стандартный (чистый)',
+    labelEn: 'Default (Clean)',
     detail: '0 дБ усиления, шумоподавление выключено',
+    detailEn: '0 dB gain, noise suppression off',
     inputGainDb: 0,
     gateThresholdDb: 0,
     noiseSuppression: false,
@@ -33,7 +38,9 @@ const MIC_PRESETS: MicPreset[] = [
   {
     id: 'discord',
     label: 'Игровой чат (Discord)',
+    labelEn: 'Game Chat (Discord)',
     detail: '+3 дБ, гейт -6 дБ, шумодав и подавление эха',
+    detailEn: '+3 dB, gate -6 dB, noise suppression & echo cancellation',
     inputGainDb: 3,
     gateThresholdDb: -6,
     noiseSuppression: true,
@@ -42,7 +49,9 @@ const MIC_PRESETS: MicPreset[] = [
   {
     id: 'stream',
     label: 'Стрим / Подкаст',
+    labelEn: 'Stream / Podcast',
     detail: '+6 дБ плотный голос, мягкий гейт -10 дБ, шумодав',
+    detailEn: '+6 dB punchy voice, soft gate -10 dB, noise suppression',
     inputGainDb: 6,
     gateThresholdDb: -10,
     noiseSuppression: true,
@@ -51,7 +60,9 @@ const MIC_PRESETS: MicPreset[] = [
   {
     id: 'quiet',
     label: 'Тихий микрофон (+12 дБ)',
+    labelEn: 'Quiet Mic (+12 dB)',
     detail: 'Усиление тихого микрофона с отсечением фона',
+    detailEn: 'Boosts quiet microphones while cutting background noise',
     inputGainDb: 12,
     gateThresholdDb: -4,
     noiseSuppression: true,
@@ -60,6 +71,7 @@ const MIC_PRESETS: MicPreset[] = [
 ]
 
 export function MicrophoneView({ eq }: { eq: Equalizer }) {
+  const t = useT()
   const mic = eq.mic
   const sim = useMeterSignal(mic.inputGainDb, 0, -24)
   const useLive = isTauriRuntime()
@@ -91,26 +103,41 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   }
 
   const toggles = [
-    { key: 'noiseSuppression', label: 'Шумоподавление', detail: 'Убирает шум вентиляторов, клавиатуры и фона комнаты' },
-    { key: 'echoCancellation', label: 'Подавление эха', detail: 'Для звонков и игр без наушников' },
-    { key: 'listenToDevice', label: 'Прослушивать микрофон', detail: 'Направлять сигнал микрофона на выбранный выход' },
+    {
+      key: 'noiseSuppression',
+      label: t('Шумоподавление', 'Noise suppression'),
+      detail: t('Убирает шум вентиляторов, клавиатуры и фона комнаты', 'Removes fan, keyboard, and room background noise'),
+    },
+    {
+      key: 'echoCancellation',
+      label: t('Подавление эха', 'Echo cancellation'),
+      detail: t('Для звонков и игр без наушников', 'For calls and gaming without headphones'),
+    },
+    {
+      key: 'listenToDevice',
+      label: t('Прослушивать микрофон', 'Listen to microphone'),
+      detail: t('Направлять сигнал микрофона на выбранный выход', 'Route microphone signal to the selected output device'),
+    },
   ] as const
+
+  const rawFormat = device?.format ?? t('48 кГц · 24-бит', '48 kHz · 24-bit')
+  const formattedSpec = rawFormat.replace(/кГц/g, t('кГц', 'kHz')).replace(/бит/g, t('бит', 'bit'))
 
   return (
     <div className="flex h-full min-h-[560px] flex-col gap-4 p-5">
       <PageHeader
         title={
           <>
-            <span>Микрофон</span>
+            <span>{t('Микрофон', 'Microphone')}</span>
             <span className="rounded border border-hot/60 bg-hot/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-hot">
               BETA
             </span>
           </>
         }
-        description={`Обработка входа · ${device?.format ?? '48 кГц · 24-бит'}`}
+        description={`${t('Обработка входа', 'Input processing')} · ${formattedSpec}`}
         actions={
           <SelectField
-            label="Устройство ввода"
+            label={t('Устройство ввода', 'Input device')}
             value={device?.id ?? ''}
             onChange={(deviceId) => eq.setMic({ ...mic, deviceId })}
             options={eq.inputDevices.map((d) => ({ value: d.id, label: d.name }))}
@@ -120,16 +147,16 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         }
       />
 
-      <Panel title="Пресеты микрофона (Beta)" bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
+      <Panel title={t('Пресеты микрофона (Beta)', 'Microphone presets (Beta)')} bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-end gap-4">
           <SelectField
-            label="Профиль обработки"
+            label={t('Профиль обработки', 'Processing profile')}
             value={selectedPresetId}
             onChange={setSelectedPresetId}
-            options={MIC_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+            options={MIC_PRESETS.map((p) => ({ value: p.id, label: t(p.label, p.labelEn) }))}
             className="w-72"
           />
-          <span className="pb-2 text-xs leading-tight text-fg/65">{activePreset.detail}</span>
+          <span className="pb-2 text-xs leading-tight text-fg/65">{t(activePreset.detail, activePreset.detailEn)}</span>
         </div>
 
         <button
@@ -140,12 +167,12 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           {appliedPresetId === activePreset.id ? (
             <>
               <Check className="size-3.5" aria-hidden="true" />
-              Установлен
+              {t('Установлен', 'Applied')}
             </>
           ) : (
             <>
               <Sparkles className="size-3.5" aria-hidden="true" />
-              Установить пресет
+              {t('Установить пресет', 'Apply preset')}
             </>
           )}
         </button>
@@ -153,9 +180,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
 
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_14rem] gap-4">
         <div className="flex flex-col gap-4">
-          <Panel title="Входной каскад" bodyClassName="flex gap-10 px-6 py-5">
+          <Panel title={t('Входной каскад', 'Input stage')} bodyClassName="flex gap-10 px-6 py-5">
             <Knob
-              label="Усиление входа"
+              label={t('Усиление входа', 'Input gain')}
               value={mic.inputGainDb}
               min={-24}
               max={24}
@@ -163,7 +190,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
             />
             <Knob
-              label="Порог гейта"
+              label={t('Порог гейта', 'Gate threshold')}
               value={mic.gateThresholdDb}
               min={-24}
               max={24}
@@ -171,23 +198,23 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
             />
           </Panel>
-          <Panel title="Обработка" bodyClassName="flex flex-col">
-            {toggles.map((t) => (
-              <div key={t.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
+          <Panel title={t('Обработка', 'Processing')} bodyClassName="flex flex-col">
+            {toggles.map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[15px] font-medium text-fg">{t.label}</span>
-                  <span className="text-[14px] leading-tight text-fg/65">{t.detail}</span>
+                  <span className="text-[15px] font-medium text-fg">{item.label}</span>
+                  <span className="text-[14px] leading-tight text-fg/65">{item.detail}</span>
                 </div>
                 <Switch
-                  checked={mic[t.key]}
-                  onChange={(v) => eq.setMic({ ...mic, [t.key]: v })}
-                  label={t.label}
+                  checked={mic[item.key]}
+                  onChange={(v) => eq.setMic({ ...mic, [item.key]: v })}
+                  label={item.label}
                 />
               </div>
             ))}
           </Panel>
         </div>
-        <Panel title="Уровень входа" bodyClassName="flex justify-center gap-3 py-5">
+        <Panel title={t('Уровень входа', 'Input level')} bodyClassName="flex justify-center gap-3 py-5">
           <LevelMeter label="L" level={left} peak={left} />
           <LevelMeter label="R" level={right} peak={right} />
         </Panel>

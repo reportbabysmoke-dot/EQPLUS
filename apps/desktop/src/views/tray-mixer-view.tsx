@@ -22,6 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { useT } from '../lib/i18n'
 import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
   fetchMasterVolume,
@@ -118,6 +119,7 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
 }
 
 export function TrayMixerView() {
+  const t = useT()
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
   const hideApps = streamerActive && streamer.hideAppNames
   const hideDevices = streamerActive && streamer.hideDeviceNames
@@ -312,7 +314,7 @@ export function TrayMixerView() {
             <button
               type="button"
               onClick={() => updateStreamer({ enabled: !streamerActive })}
-              aria-label={streamerActive ? 'Выключить режим стримера' : 'Включить режим стримера'}
+              aria-label={streamerActive ? t('Выключить режим стримера', 'Disable Streamer Mode') : t('Включить режим стримера', 'Enable Streamer Mode')}
               className={cn(
                 'flex size-7 shrink-0 items-center justify-center rounded border transition-colors',
                 streamerActive
@@ -330,7 +332,7 @@ export function TrayMixerView() {
                 className={cn('size-1.5 shrink-0', streamerActive ? 'bg-accent shadow-[0_0_4px] shadow-accent' : 'bg-muted')}
                 aria-hidden="true"
               />
-              {streamerActive ? 'Выкл. режим стримера' : 'Режим стримера'}
+              {streamerActive ? t('Выкл. режим стримера', 'Streamer Mode Off') : t('Режим стримера', 'Streamer Mode')}
             </div>
           </div>
 
@@ -339,7 +341,7 @@ export function TrayMixerView() {
               <button
                 type="button"
                 onClick={handleToggleEq}
-                aria-label={eqState.enabled ? 'Выключить эквалайзер' : 'Включить эквалайзер'}
+                aria-label={eqState.enabled ? t('Выключить эквалайзер', 'Disable equalizer') : t('Включить эквалайзер', 'Enable equalizer')}
                 className={cn(
                   'inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold transition-colors',
                   eqState.enabled
@@ -358,7 +360,7 @@ export function TrayMixerView() {
                   className={cn('size-1.5 shrink-0', eqState.enabled ? 'bg-ok shadow-[0_0_4px] shadow-ok' : 'bg-muted')}
                   aria-hidden="true"
                 />
-                {eqState.enabled ? 'Выключить эквалайзер' : 'Включить эквалайзер'}
+                {eqState.enabled ? t('Выключить эквалайзер', 'Disable equalizer') : t('Включить эквалайзер', 'Enable equalizer')}
               </div>
             </div>
           )}
@@ -367,17 +369,17 @@ export function TrayMixerView() {
             <button
               type="button"
               onClick={() => void showMainWindow()}
-              aria-label="Открыть главное окно EQPlus"
+              aria-label={t('Открыть главное окно EQPlus', 'Open EQPlus main window')}
               className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] font-medium text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
             >
               <Maximize2 className="size-3 shrink-0 text-accent" aria-hidden="true" />
-              Открыть
+              {t('Открыть', 'Open')}
             </button>
             <div
               role="tooltip"
               className="pointer-events-none absolute top-full left-1/2 z-50 mt-1.5 -translate-x-1/2 translate-y-1 whitespace-nowrap border border-accent/60 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
             >
-              Главное окно
+              {t('Главное окно', 'Main window')}
             </div>
           </div>
 
@@ -385,7 +387,7 @@ export function TrayMixerView() {
             <button
               type="button"
               onClick={() => void quitApp()}
-              aria-label="Полностью закрыть EQPlus"
+              aria-label={t('Полностью закрыть EQPlus', 'Quit EQPlus')}
               className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-hot/60 hover:text-hot"
             >
               <LogOut className="size-3.5" aria-hidden="true" />
@@ -394,7 +396,7 @@ export function TrayMixerView() {
               role="tooltip"
               className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 translate-y-1 whitespace-nowrap border border-hot/70 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-hot opacity-0 shadow-[2px_2px_0_0_#7f1d1d] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
             >
-              Закрыть EQPlus
+              {t('Закрыть EQPlus', 'Quit EQPlus')}
             </div>
           </div>
 
@@ -404,7 +406,7 @@ export function TrayMixerView() {
               onClick={() => {
                 if (isTauriRuntime()) void getCurrentWindow().hide()
               }}
-              aria-label="Свернуть мини-микшер"
+              aria-label={t('Свернуть мини-микшер', 'Minimize mini-mixer')}
               className="flex size-7 shrink-0 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-accent/50 hover:text-fg"
             >
               <X className="size-3.5" aria-hidden="true" />
@@ -413,7 +415,7 @@ export function TrayMixerView() {
               role="tooltip"
               className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 translate-y-1 whitespace-nowrap border border-accent/60 bg-base px-2 py-1 font-pixel text-[10px] uppercase tracking-wide text-fg opacity-0 shadow-[2px_2px_0_0_var(--color-accent-deep)] transition-all duration-150 ease-[steps(3)] group-hover:translate-y-0 group-hover:opacity-100"
             >
-              Свернуть
+              {t('Свернуть', 'Minimize')}
             </div>
           </div>
         </div>
@@ -427,7 +429,7 @@ export function TrayMixerView() {
               type="button"
               onClick={() => setDeviceMenuOpen((v) => !v)}
               aria-expanded={deviceMenuOpen}
-              aria-label="Выбрать устройство вывода"
+              aria-label={t('Выбрать устройство вывода', 'Select output device')}
               className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-xs font-semibold text-fg transition-colors hover:border-accent/55"
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -437,7 +439,7 @@ export function TrayMixerView() {
                   <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                 )}
                 <span className="truncate">
-                  {maskDeviceName(activeDevice?.name ?? 'Динамики', activeDevice?.kind, hideDevices)}
+                  {maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices)}
                 </span>
               </span>
               <ChevronDown
@@ -481,7 +483,7 @@ export function TrayMixerView() {
           <div className="flex items-center gap-2 text-xs font-semibold text-fg/90">
             <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
             <span className="truncate">
-              {maskDeviceName(activeDevice?.name ?? 'Динамики', activeDevice?.kind, hideDevices)}
+              {maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices)}
             </span>
           </div>
         )}
@@ -490,7 +492,7 @@ export function TrayMixerView() {
           <button
             type="button"
             onClick={() => handleMasterChange(masterVol, !masterMuted)}
-            aria-label={masterMuted ? 'Включить общий звук' : 'Отключить общий звук'}
+            aria-label={masterMuted ? t('Включить общий звук', 'Unmute master volume') : t('Отключить общий звук', 'Mute master volume')}
             className={cn(
               'flex size-7 shrink-0 items-center justify-center rounded-md border transition-colors',
               masterMuted
@@ -510,7 +512,7 @@ export function TrayMixerView() {
             max={100}
             muted={masterMuted}
             peakFraction={masterPeak}
-            ariaLabel="Общая громкость Windows"
+            ariaLabel={t('Общая громкость Windows', 'Windows Master Volume')}
             onChange={(v) => handleMasterChange(v, false)}
             onWheelStep={(dir) => handleMasterChange(masterVol + dir * 4, false)}
           />
@@ -526,7 +528,7 @@ export function TrayMixerView() {
         {channels.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center text-xs text-muted">
             <Volume2 className="size-6 opacity-40" aria-hidden="true" />
-            <span>Нет активных аудиоприложений</span>
+            <span>{t('Нет активных аудиоприложений', 'No active audio apps')}</span>
           </div>
         ) : (
           channels.map((ch) => {
@@ -559,7 +561,7 @@ export function TrayMixerView() {
                       ch.muted ? 'text-hot' : isBoosted ? 'text-accent' : 'text-fg/80',
                     )}
                   >
-                    {ch.muted ? 'ВЫКЛ' : `${ch.volume}%`}
+                    {ch.muted ? t('ВЫКЛ', 'MUTE') : `${ch.volume}%`}
                   </span>
                 </div>
 
@@ -567,7 +569,7 @@ export function TrayMixerView() {
                   <button
                     type="button"
                     onClick={() => handleChannelChange(ch.id, ch.volume, !ch.muted)}
-                    aria-label={ch.muted ? `Включить звук ${ch.name}` : `Заглушить ${ch.name}`}
+                    aria-label={ch.muted ? `${t('Включить звук', 'Unmute')} ${ch.name}` : `${t('Заглушить', 'Mute')} ${ch.name}`}
                     className={cn(
                       'flex size-6 shrink-0 items-center justify-center rounded border transition-colors',
                       ch.muted
@@ -587,7 +589,7 @@ export function TrayMixerView() {
                     max={maxRange}
                     muted={ch.muted}
                     peakFraction={appPeak}
-                    ariaLabel={`Громкость ${ch.name}`}
+                    ariaLabel={`${t('Громкость', 'Volume')} ${ch.name}`}
                     onChange={(v) => handleChannelChange(ch.id, v, false)}
                     onWheelStep={(dir) =>
                       handleChannelChange(ch.id, Math.min(maxRange, Math.max(0, ch.volume + dir * 5)), false)

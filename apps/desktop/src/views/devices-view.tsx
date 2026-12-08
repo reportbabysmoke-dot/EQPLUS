@@ -9,11 +9,35 @@ import { Panel } from '../components/ui/panel'
 import { maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import { cn } from '../lib/cn'
 
-const APO_MODES: { id: ApoInstallMode; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Авто', hint: 'Автоматический подбор и проверка рабочего режима (рекомендуется)' },
-  { id: 'efx', label: 'EFX', hint: 'Endpoint Effect — лучше всего для внешних USB-звуковух (MiniFuse, Focusrite, DAC)' },
-  { id: 'gfx', label: 'GFX', hint: 'Классический Post-Mix — запасной режим для студийных USB-интерфейсов без MFX/EFX' },
-  { id: 'mfx', label: 'MFX', hint: 'Mode Effect — для встроенных карт Realtek, игровых гарнитур и Windows-драйверов' },
+const APO_MODES: { id: ApoInstallMode; label: string; labelEn: string; hint: string; hintEn: string }[] = [
+  {
+    id: 'auto',
+    label: 'Авто',
+    labelEn: 'Auto',
+    hint: 'Автоматический подбор и проверка рабочего режима (рекомендуется)',
+    hintEn: 'Automatic detection and verification of working mode (recommended)',
+  },
+  {
+    id: 'efx',
+    label: 'EFX',
+    labelEn: 'EFX',
+    hint: 'Endpoint Effect — лучше всего для внешних USB-звуковух (MiniFuse, Focusrite, DAC)',
+    hintEn: 'Endpoint Effect — best for external USB audio interfaces (MiniFuse, Focusrite, DAC)',
+  },
+  {
+    id: 'gfx',
+    label: 'GFX',
+    labelEn: 'GFX',
+    hint: 'Классический Post-Mix — запасной режим для студийных USB-интерфейсов без MFX/EFX',
+    hintEn: 'Classic Post-Mix — fallback mode for studio USB interfaces without MFX/EFX',
+  },
+  {
+    id: 'mfx',
+    label: 'MFX',
+    labelEn: 'MFX',
+    hint: 'Mode Effect — для встроенных карт Realtek, игровых гарнитур и Windows-драйверов',
+    hintEn: 'Mode Effect — for onboard Realtek audio, gaming headsets, and standard Windows drivers',
+  },
 ]
 
 const ICONS: Record<DeviceKind, LucideIcon> = {
@@ -36,7 +60,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
     <div className="flex flex-col gap-4 p-5">
       <PageHeader
         title={t('Устройства', 'Devices')}
-        description={`${t('Активный режим:', 'Active mode:')} ${eq.telemetry.engineMode} — ${t('выберите устройство вывода звука', 'select your audio output device')}`}
+        description={`${t('Активный режим:', 'Active mode:')} ${eq.telemetry.engineMode.replace(/\(Активен\)/g, t('(Активен)', '(Active)')).replace(/\(Неактивен\)/g, t('(Неактивен)', '(Inactive)'))} — ${t('выберите устройство вывода звука', 'select your audio output device')}`}
         actions={
           <button
             type="button"
@@ -74,40 +98,56 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
           <p className="text-[15px] font-semibold text-accent">
-            Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.
+            {t(
+              'Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.',
+              'Native built-in Windows APO module — works without Equalizer APO or VB-Cable.',
+            )}
             <span className="group relative ml-2 inline-flex align-middle">
               <button
                 type="button"
-                aria-label="Подробнее о системном модуле"
+                aria-label={t('Подробнее о системном модуле', 'More about the system module')}
                 className="inline-flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[11px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
               >
                 <span aria-hidden="true">?</span>
               </button>
               <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                <p className="mb-1.5 text-[13px] font-bold text-accent">Зачем нужен этот модуль?</p>
+                <p className="mb-1.5 text-[13px] font-bold text-accent">{t('Зачем нужен этот модуль?', 'What does this module do?')}</p>
                 <p className="text-fg/80">
-                  Он встраивается в аудиостек Windows и применяет <span className="font-semibold text-white">эквалайзер, басы и усиление</span> ко всем программам и играм в реальном времени.
+                  {t(
+                    'Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.',
+                    'It integrates into the Windows audio stack and applies equalizer, bass, and gain to all apps and games in real time.',
+                  )}
                 </p>
                 <p className="mt-1.5 text-fg/80">
-                  <span className="font-semibold text-white">Когда переустанавливать:</span> после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.
+                  <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
+                  {t(
+                    'после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.',
+                    'after Windows updates, audio driver updates, or when switching to new headphones/speakers.',
+                  )}
                 </p>
               </div>
             </span>
           </p>
           <span className="font-light text-[13px] leading-relaxed text-fg/65">
             {apoActive
-              ? `Установлен на устройстве «${eq.device.name}»${modeSuffix}. Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`
-              : `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS сам подберёт и проверит рабочий режим для «${eq.device.name}» за несколько секунд.`}
+              ? t(
+                  `Установлен на устройстве «${eq.device.name}»${modeSuffix}. Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`,
+                  `Installed on "${eq.device.name}"${modeSuffix}. All equalizer bands, bass, and >100% gain process all Windows audio in real time.`,
+                )
+              : t(
+                  `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS сам подберёт и проверит рабочий режим для «${eq.device.name}» за несколько секунд.`,
+                  `Click "Activate" and approve the UAC administrator prompt — EQPlus will automatically detect and verify the working mode for "${eq.device.name}" in a few seconds.`,
+                )}
           </span>
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">Режим APO:</span>
+            <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">{t('Режим APO:', 'APO Mode:')}</span>
             <div className="inline-flex border border-line bg-base p-0.5">
               {APO_MODES.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   disabled={eq.apoBusy}
-                  title={m.hint}
+                  title={t(m.hint, m.hintEn)}
                   onClick={() => setApoMode(m.id)}
                   className={cn(
                     'px-2 py-0.5 font-pixel text-[10px] uppercase transition-colors disabled:opacity-50',
@@ -116,12 +156,15 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                       : 'text-muted hover:text-fg',
                   )}
                 >
-                  {m.label}
+                  {t(m.label, m.labelEn)}
                 </button>
               ))}
             </div>
             <span className="text-[11px] text-muted">
-              {APO_MODES.find((m) => m.id === apoMode)?.hint}
+              {(() => {
+                const mode = APO_MODES.find((m) => m.id === apoMode)
+                return mode ? t(mode.hint, mode.hintEn) : ''
+              })()}
             </span>
           </div>
           {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
@@ -172,17 +215,24 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </div>
               <div className="flex flex-col gap-1.5">
                 <h2 id="apo-uninstall-title" className="text-base font-semibold text-fg">
-                  Отключить системный модуль?
+                  {t('Отключить системный модуль?', 'Disable system module?')}
                 </h2>
                 <p className="text-sm leading-relaxed text-muted">
-                  После отключения эквалайзер, басы и усиление громкости перестанут влиять на звук Windows. Вернуть модуль можно в любой момент кнопкой «Активировать».
+                  {t(
+                    'После отключения эквалайзер, басы и усиление громкости перестанут влиять на звук Windows. Вернуть модуль можно в любой момент кнопкой «Активировать».',
+                    'Once disabled, the equalizer, bass, and gain boost will stop processing Windows audio. You can re-enable the module anytime by clicking "Activate".',
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="mt-4 flex flex-col gap-2.5 rounded-md border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-fg/90">
               <div>
-                <span className="font-semibold text-accent-soft">Совет:</span> если вы хотите просто временно убрать эквализацию и сравнить звук без обработки — нажмите эту кнопку в правом верхнем углу раздела «Эквалайзер»:
+                <span className="font-semibold text-accent-soft">{t('Совет:', 'Tip:')}</span>{' '}
+                {t(
+                  'если вы хотите просто временно убрать эквализацию и сравнить звук без обработки — нажмите эту кнопку в правом верхнем углу раздела «Эквалайзер»:',
+                  'if you only want to bypass EQ temporarily and A/B compare without processing — click this button in the top-right corner of the Equalizer tab:',
+                )}
               </div>
               <div className="flex items-center gap-2.5">
                 <span
@@ -190,10 +240,10 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                   className="btn-pixel pointer-events-none inline-flex h-6 shrink-0 select-none items-center gap-1.5 whitespace-nowrap border border-accent bg-accent px-2 font-pixel text-[10px] uppercase leading-none text-base"
                 >
                   <Power className="size-3 shrink-0" />
-                  EQ Вкл
+                  {t('EQ Вкл', 'EQ On')}
                   <span className="size-1.5 shrink-0 bg-ok shadow-[0_0_5px] shadow-ok" />
                 </span>
-                <span className="text-[11px] leading-snug text-muted">→ переключает обработку без удаления драйвера</span>
+                <span className="text-[11px] leading-snug text-muted">{t('→ переключает обработку без удаления драйвера', '→ toggles processing without uninstalling the driver')}</span>
               </div>
             </div>
 
@@ -203,7 +253,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                 onClick={() => setConfirmUninstall(false)}
                 className="btn-pixel flex h-9 items-center border border-line bg-raised px-4 font-pixel text-xs uppercase text-fg hover:border-accent/50"
               >
-                Отмена
+                {t('Отмена', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -214,14 +264,14 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                 className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/20 px-4 font-pixel text-xs uppercase text-hot hover:bg-hot/30"
               >
                 <ShieldOff className="size-3.5" aria-hidden="true" />
-                Всё равно отключить
+                {t('Всё равно отключить', 'Uninstall anyway')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      <div role="radiogroup" aria-label="Устройство вывода" className="flex flex-col gap-2">
+      <div role="radiogroup" aria-label={t('Устройство вывода', 'Output device')} className="flex flex-col gap-2">
         {eq.devices.map((d) => {
           const Icon = ICONS[d.kind] ?? Speaker
           const selected = d.id === eq.device.id
@@ -250,15 +300,17 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                   </span>
                   {d.isDefault && (
                     <span className="border border-ok/40 bg-ok/10 px-1.5 font-pixel text-[10px] uppercase text-ok">
-                      По умолчанию
+                      {t('По умолчанию', 'Default')}
                     </span>
                   )}
                 </div>
                 <span className="truncate text-sm text-muted">
-                  {hideDevices ? 'Аудиоустройство скрыто (Режим стримера)' : d.driver}
+                  {hideDevices ? t('Аудиоустройство скрыто (Режим стримера)', 'Audio device hidden (Streamer Mode)') : d.driver}
                 </span>
               </div>
-              <span className="font-mono text-xs text-muted">{d.format}</span>
+              <span className="font-mono text-xs text-muted">
+                {d.format.replace(/кГц/g, t('кГц', 'kHz')).replace(/бит/g, t('бит', 'bit'))}
+              </span>
               <span
                 className={cn(
                   'flex size-5 items-center justify-center rounded-full border',

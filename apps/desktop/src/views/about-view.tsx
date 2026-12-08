@@ -109,7 +109,7 @@ export function AboutView() {
       }
     } catch (err) {
       setUpdateState('error')
-      setUpdateError(typeof err === 'string' ? err : 'Не удалось проверить обновления (проверьте интернет).')
+      setUpdateError(typeof err === 'string' ? err : t('Не удалось проверить обновления (проверьте интернет).', 'Failed to check for updates (check your internet connection).'))
     }
   }
 
@@ -122,15 +122,15 @@ export function AboutView() {
       await installUpdate()
     } catch (err) {
       setUpdateState('error')
-      setUpdateError(typeof err === 'string' ? err : 'Не удалось скачать или установить обновление.')
+      setUpdateError(typeof err === 'string' ? err : t('Не удалось скачать или установить обновление.', 'Failed to download or install the update.'))
     }
   }
 
   return (
     <div className="flex flex-col gap-4 p-5 text-[10pt] font-semibold">
       <header className="flex flex-col gap-0.5">
-        <span className="text-[10pt] text-fg/60">Настройки › О программе</span>
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">О программе</h1>
+        <span className="text-[10pt] text-fg/60">{t('Настройки › О программе', 'Settings › About')}</span>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">{t('О программе', 'About')}</h1>
       </header>
 
       <div className="flex flex-col gap-4 pl-3">
@@ -142,7 +142,7 @@ export function AboutView() {
         </div>
 
       <section>
-        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">Версия</h2>
+        <h2 className="mb-1.5 text-[15px] font-medium text-fg/90">{t('Версия', 'Version')}</h2>
         <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-panel px-5 py-4 text-[10pt]">
           <p className="font-mono text-[10pt] leading-tight text-fg/90">
             EQPlus {info.version} (commit{' '}
@@ -159,14 +159,15 @@ export function AboutView() {
           </p>
 
           <p className="font-normal text-[10pt] leading-tight text-fg/80">
-            EQPlus — современная улучшенная альтернатива Equalizer APO и EarTrumpet с собственным модулем Windows APO на Rust.
-            Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100%
-            с защитным лимитером, мини-микшер приложений в трее, автопереключение наушников и автопамять пресетов для каждого устройства.
+            {t(
+              'EQPlus — современная улучшенная альтернатива Equalizer APO и EarTrumpet с собственным модулем Windows APO на Rust. Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100% с защитным лимитером, мини-микшер приложений в трее, автопереключение наушников и автопамять пресетов для каждого устройства.',
+              'EQPlus is a modern enhanced alternative to Equalizer APO and EarTrumpet with its own native Windows APO module written in Rust. It combines a 10-band equalizer, live frequency response curve and spectrum analyzer, bass boost, volume boost above 100% with a protective limiter, a tray mini-mixer for apps, automatic headphone switching, and per-device preset memory.',
+            )}
           </p>
 
           <div className="flex flex-col gap-1.5 pt-0.5 text-[10pt] leading-tight text-fg/85">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span>Папка с настройками находится здесь:</span>
+              <span>{t('Папка с настройками находится здесь:', 'Settings folder is located here:')}</span>
               <button
                 type="button"
                 onClick={() => void openPath(info.configDir)}
@@ -177,7 +178,7 @@ export function AboutView() {
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span>Журнал работы (пришлите этот файл, если что-то не работает):</span>
+              <span>{t('Журнал работы (пришлите этот файл, если что-то не работает):', 'Debug log (send this file if something is not working):')}</span>
               <button
                 type="button"
                 onClick={() => void openPath(info.debugLogPath)}
@@ -191,10 +192,10 @@ export function AboutView() {
       </section>
 
       <section>
-        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">О EQPlus...</h2>
+        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">{t('О EQPlus...', 'About EQPlus...')}</h2>
         <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-panel px-5 py-3.5 text-[10pt] leading-tight text-fg/85">
           <div className="flex items-center gap-2">
-            <span>Исходный код и обновления на</span>
+            <span>{t('Исходный код и обновления на', 'Source code and updates on')}</span>
             <button
               type="button"
               onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS')}
@@ -205,17 +206,17 @@ export function AboutView() {
             </button>
           </div>
           <div>
-            <span>Автор и мейнтейнер: </span>
+            <span>{t('Автор и мейнтейнер:', 'Author & maintainer:')} </span>
             <span className="font-semibold text-accent-soft">reportbabysmoke-dot</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 font-normal text-fg/75">
-            <span>Лицензия проекта: MIT License (открытый исходный код) —</span>
+            <span>{t('Лицензия проекта: MIT License (открытый исходный код) —', 'Project license: MIT License (open source) —')}</span>
             <button
               type="button"
               onClick={() => void openPath('https://github.com/reportbabysmoke-dot/EQPLUS/blob/main/LICENSE')}
               className="inline-flex items-center gap-1 font-semibold text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
             >
-              показать лицензию
+              {t('показать лицензию', 'view license')}
               <ExternalLink className="size-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -278,7 +279,7 @@ export function AboutView() {
       </section>
 
       <section>
-        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">Используемое ПО с открытым исходным кодом...</h2>
+        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">{t('Используемое ПО с открытым исходным кодом...', 'Open-source software used...')}</h2>
         <div className="rounded-lg border border-line bg-panel px-5 py-3">
           <div className="flex flex-col gap-1.5">
             {OSS_LIBS.map((lib) => (
@@ -295,7 +296,7 @@ export function AboutView() {
                   onClick={() => setSelectedLib(lib)}
                   className="justify-self-start font-normal text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-soft"
                 >
-                  показать лицензию
+                  {t('показать лицензию', 'view license')}
                 </button>
               </div>
             ))}
@@ -304,7 +305,7 @@ export function AboutView() {
       </section>
 
       <section>
-        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">Люди...</h2>
+        <h2 className="mb-1 text-[10pt] font-semibold text-fg/90">{t('Люди...', 'People...')}</h2>
         <div className="flex flex-wrap gap-6 rounded-lg border border-line bg-panel px-6 py-5">
           {PEOPLE.map((person) => (
             <button

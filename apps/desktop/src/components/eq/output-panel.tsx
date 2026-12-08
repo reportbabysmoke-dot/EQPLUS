@@ -74,12 +74,12 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
           max={GAIN_MAX}
           step={0.5}
           bipolar
-          label="Усиление выхода"
-          valueText={`${formatDb(gain)} дБ (${boostPct}%)`}
+          label={t('Усиление выхода', 'Output gain')}
+          valueText={`${formatDb(gain)} ${t('дБ', 'dB')} (${boostPct}%)`}
           onChange={onGainChange}
           className="min-h-0 flex-1"
         />
-        <span className="text-sm text-muted">Усиление</span>
+        <span className="text-sm text-muted">{t('Усиление', 'Gain')}</span>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -95,9 +95,9 @@ export function OutputPanel({ gain, onGainChange, boost, enabled, telemetry, cla
           </div>
         </div>
         <dl className="grid grid-cols-2 gap-x-3 border-t border-line pt-3 font-mono text-xs">
-          <dt className="text-muted">Пик L</dt>
+          <dt className="text-muted">{t('Пик L', 'Peak L')}</dt>
           <dd className="text-right tabular-nums text-fg">{peakLeft.toFixed(1)}</dd>
-          <dt className="text-muted">Пик R</dt>
+          <dt className="text-muted">{t('Пик R', 'Peak R')}</dt>
           <dd className="text-right tabular-nums text-fg">{peakRight.toFixed(1)}</dd>
         </dl>
       </div>

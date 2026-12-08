@@ -286,7 +286,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               </span>
             </div>
             <span className="max-w-[84px] truncate rounded bg-raised px-1.5 py-0.5 text-[11px] font-medium text-accent-soft">
-              {presetName}
+              {presetName === 'Свой' ? t('Свой', 'Custom') : presetName}
             </span>
           </div>
 

@@ -10,7 +10,7 @@ export type SelectOption = {
 }
 
 type SelectFieldProps = {
-  label: string
+  label?: string
   value: string
   options: SelectOption[]
   onChange: (value: string) => void
@@ -46,9 +46,11 @@ export function SelectField({ label, value, options, onChange, icon, className }
 
   return (
     <div ref={rootRef} className={cn('relative flex flex-col gap-1', className)}>
-      <label htmlFor={id} className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
-        {label}
-      </label>
+      {label && (
+        <label htmlFor={id} className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
+          {label}
+        </label>
+      )}
       <button
         id={id}
         type="button"

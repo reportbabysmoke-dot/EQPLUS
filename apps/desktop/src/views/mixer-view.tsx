@@ -74,6 +74,7 @@ function ChannelStrip({
   onToggleSolo: (id: string) => void
   onToggleBoost: (id: string) => void
 }) {
+  const t = useT()
   const isBoosted = channel.volume > 100
   const isNotify = isNotificationApp(channel)
   const volumeDb = channel.volume === 0 ? -60 : 20 * Math.log10(Math.min(channel.volume, 100) / 100)
@@ -115,11 +116,11 @@ function ChannelStrip({
                 : 'bg-transparent text-transparent',
           )}
         >
-          {isBoosted ? `×${(channel.volume / 100).toFixed(1)}` : isNotify ? 'уведы' : '·'}
+          {isBoosted ? `×${(channel.volume / 100).toFixed(1)}` : isNotify ? t('уведы', 'notif') : '·'}
         </span>
         <button
           type="button"
-          title="Сбросить громкость на 100%"
+          title={t('Сбросить громкость на 100%', 'Reset volume to 100%')}
           onClick={() => onChange({ ...channel, volume: 100, muted: false })}
           className="text-[11px] text-muted transition-colors hover:text-accent-soft"
         >
@@ -150,7 +151,7 @@ function ChannelStrip({
           max={200}
           step={1}
           defaultValue={100}
-          label={`Громкость ${channel.name}`}
+          label={`${t('Громкость', 'Volume')} ${channel.name}`}
           valueText={`${channel.volume}%`}
           onChange={(v) => onChange({ ...channel, volume: v })}
           disabled={channel.muted}
@@ -162,14 +163,14 @@ function ChannelStrip({
       </div>
 
       <span className={cn('font-mono text-sm tabular-nums', isBoosted ? 'text-accent' : 'text-fg')}>
-        {channel.volume}%{isBoosted ? ' БУСТ' : ''}
+        {channel.volume}%{isBoosted ? t(' БУСТ', ' BOOST') : ''}
       </span>
 
       <div className="grid w-full grid-cols-2 gap-1.5">
         <button
           type="button"
           aria-pressed={isBoosted}
-          title="Усилить эту программу до 200% (удобно для тихих ГС и видео)"
+          title={t('Усилить эту программу до 200% (удобно для тихих ГС и видео)', 'Boost this app up to 200% (great for quiet voice messages and videos)')}
           onClick={() => onToggleBoost(channel.id)}
           className={cn(
             'flex h-7 items-center justify-center gap-1 rounded-sm border text-[11px] uppercase transition-colors',
@@ -184,7 +185,7 @@ function ChannelStrip({
         <button
           type="button"
           aria-pressed={isSolo}
-          title="Соло — оставить звук только у этой программы"
+          title={t('Соло — оставить звук только у этой программы', 'Solo — mute all other apps except this one')}
           onClick={() => onToggleSolo(channel.id)}
           className={cn(
             'flex h-7 items-center justify-center gap-1 rounded-sm border text-[11px] uppercase transition-colors',
@@ -194,7 +195,7 @@ function ChannelStrip({
           )}
         >
           <Headphones className="size-3" aria-hidden="true" />
-          Соло
+          {t('Соло', 'Solo')}
         </button>
       </div>
 
@@ -210,7 +211,7 @@ function ChannelStrip({
         )}
       >
         <MuteIcon className="size-3.5" aria-hidden="true" />
-        {channel.muted ? 'Без звука' : isNotify ? 'Заглушить' : 'Заглушить'}
+        {channel.muted ? t('Без звука', 'Muted') : t('Заглушить', 'Mute')}
       </button>
     </div>
   )
@@ -589,7 +590,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
               className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
             >
               <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
-              Обновить
+              {t('Обновить', 'Refresh')}
             </button>
           </div>
         }
@@ -599,15 +600,17 @@ export function MixerView({ eq }: { eq: Equalizer }) {
         <div className="flex items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2 text-xs leading-tight text-fg">
           <span className="flex items-center gap-2">
             <Zap className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-            Активен буст громкости выше 100%: выбранная программа усилена через EQPlus APO с защитным лимитером, а
-            остальные автоматически сбалансированы.
+            {t(
+              'Активен буст громкости выше 100%: выбранная программа усилена через EQPlus APO с защитным лимитером, а остальные автоматически сбалансированы.',
+              'Volume boost above 100% is active: the selected app is boosted via EQPlus APO with a protective limiter while others are automatically balanced.',
+            )}
           </span>
           <button
             type="button"
             onClick={resetAll}
             className="shrink-0 text-accent underline underline-offset-2 hover:text-accent-soft"
           >
-            Сбросить
+            {t('Сбросить', 'Reset')}
           </button>
         </div>
       )}
@@ -620,7 +623,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             </span>
             <button
               type="button"
-              title="Сбросить общую громкость на 100%"
+              title={t('Сбросить общую громкость на 100%', 'Reset master volume to 100%')}
               onClick={() => updateMaster(100, false)}
               className="text-[11px] text-muted transition-colors hover:text-accent-soft"
             >
@@ -636,8 +639,8 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             )}
           </div>
 
-          <span className="w-full truncate text-center text-sm text-fg" title="Общая громкость Windows">
-            Общая громкость
+          <span className="w-full truncate text-center text-sm text-fg" title={t('Общая громкость Windows', 'Windows Master Volume')}>
+            {t('Общая громкость', 'Master Volume')}
           </span>
 
           <div className="flex min-h-0 flex-1 gap-3">
@@ -647,7 +650,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
               max={100}
               step={1}
               defaultValue={100}
-              label="Общая громкость Windows"
+              label={t('Общая громкость Windows', 'Windows Master Volume')}
               valueText={`${masterVol}%`}
               onChange={(v) => updateMaster(v, masterMuted && v === 0)}
               disabled={masterMuted}
@@ -676,7 +679,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             )}
           >
             {masterMuted ? <VolumeX className="size-3.5" aria-hidden="true" /> : <Volume2 className="size-3.5" aria-hidden="true" />}
-            {masterMuted ? 'Без звука' : 'Заглушить'}
+            {masterMuted ? t('Без звука', 'Muted') : t('Заглушить', 'Mute')}
           </button>
         </div>
 
@@ -684,7 +687,10 @@ export function MixerView({ eq }: { eq: Equalizer }) {
 
         {visibleChannels.length === 0 ? (
           <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-panel p-8 text-sm text-muted">
-            Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.
+            {t(
+              'Нет активных аудиосессий Windows — запусти музыку, браузер или игру, и они сразу появятся здесь.',
+              'No active Windows audio sessions — play music, a browser, or a game and they will appear here immediately.',
+            )}
           </div>
         ) : (
           visibleChannels.map((c) => (

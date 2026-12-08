@@ -21,7 +21,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { useLang, useT } from '../../lib/i18n'
+import { useLang, useT, type AppLang } from '../../lib/i18n'
+import { SelectField } from '../ui/select-field'
 import {
   ACCENT_COLORS,
   APPEARANCE_EVENT,
@@ -372,28 +373,15 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       {t('Переключается мгновенно во всех окнах без перезапуска', 'Switches instantly across all windows without restarting')}
                     </span>
                   </div>
-                  <div className="inline-flex rounded-md border border-line bg-base p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setLang('ru')}
-                      className={cn(
-                        'rounded px-3 py-1 text-xs font-semibold transition-colors',
-                        lang === 'ru' ? 'bg-accent text-base' : 'text-muted hover:text-fg',
-                      )}
-                    >
-                      Русский
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLang('en')}
-                      className={cn(
-                        'rounded px-3 py-1 text-xs font-semibold transition-colors',
-                        lang === 'en' ? 'bg-accent text-base' : 'text-muted hover:text-fg',
-                      )}
-                    >
-                      English
-                    </button>
-                  </div>
+                  <SelectField
+                    value={lang}
+                    onChange={(v) => setLang(v as AppLang)}
+                    options={[
+                      { value: 'ru', label: 'Русский' },
+                      { value: 'en', label: 'English' },
+                    ]}
+                    className="w-40 shrink-0"
+                  />
                 </div>
               </section>
 
@@ -420,7 +408,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       <button
                         type="button"
                         onClick={() => updateZoom(1)}
-                        title="Сбросить масштаб на 100%"
+                        title={t('Сбросить масштаб на 100%', 'Reset zoom to 100%')}
                         className="min-w-14 rounded border border-line bg-raised px-3 py-1 text-[10pt] tabular-nums text-fg transition-colors hover:border-accent/50"
                       >
                         {Math.round(zoom * 100)}%
@@ -436,7 +424,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                    <span className="text-xs font-normal text-muted">Быстрый выбор:</span>
+                    <span className="text-xs font-normal text-muted">{t('Быстрый выбор:', 'Quick select:')}</span>
                     {ZOOM_PRESETS.map((preset) => {
                       const isCurrent = Math.round(zoom * 100) === Math.round(preset * 100)
                       return (
@@ -460,61 +448,61 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Параметры отображения</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Параметры отображения', 'Display Options')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Точечная текстура фона</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Точечная текстура фона', 'Dot-grid background')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Лёгкая студийная микросетка на фоне основного окна
+                        {t('Лёгкая студийная микросетка на фоне основного окна', 'Subtle studio micro-grid on the main window background')}
                       </span>
                     </div>
                     <Switch
                       checked={appearance.showDotGrid}
                       onChange={(v) => updateAppearance({ showDotGrid: v })}
-                      label="Точечная текстура фона"
+                      label={t('Точечная текстура фона', 'Dot-grid background')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Плавные анимации интерфейса</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Плавные анимации интерфейса', 'Smooth UI animations')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Отключите для мгновенного отклика и снижения нагрузки на GPU
+                        {t('Отключите для мгновенного отклика и снижения нагрузки на GPU', 'Disable for instant response and lower GPU usage')}
                       </span>
                     </div>
                     <Switch
                       checked={appearance.animations}
                       onChange={(v) => updateAppearance({ animations: v })}
-                      label="Плавные анимации интерфейса"
+                      label={t('Плавные анимации интерфейса', 'Smooth UI animations')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Подсказка сброса масштаба (Ctrl + 0)</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Подсказка сброса масштаба (Ctrl + 0)', 'Zoom reset hint (Ctrl + 0)')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Показывать плашку над статус-панелью слева, когда масштаб отличается от 100%
+                        {t('Показывать плашку над статус-панелью слева, когда масштаб отличается от 100%', 'Show a badge above the left status bar when zoom differs from 100%')}
                       </span>
                     </div>
                     <Switch
                       checked={appearance.showZoomHint}
                       onChange={(v) => updateAppearance({ showZoomHint: v })}
-                      label="Подсказка сброса масштаба"
+                      label={t('Подсказка сброса масштаба', 'Zoom reset hint')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Компактный размер шрифта</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Компактный размер шрифта', 'Compact font size')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Уменьшает базовый кегль текста для небольших экранов
+                        {t('Уменьшает базовый кегль текста для небольших экранов', 'Reduces base text size for smaller screens')}
                       </span>
                     </div>
                     <Switch
                       checked={appearance.compactMode}
                       onChange={(v) => updateAppearance({ compactMode: v })}
-                      label="Компактный размер шрифта"
+                      label={t('Компактный размер шрифта', 'Compact font size')}
                     />
                   </div>
                 </div>
@@ -535,12 +523,12 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-accent/50"
                 >
                   <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
-                  Сбросить цвета
+                  {t('Сбросить цвета', 'Reset colors')}
                 </button>
               </header>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Тема поверхности</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Тема поверхности', 'Surface theme')}</h2>
                 <div className="grid grid-cols-2 gap-3">
                   {SURFACE_THEMES.map((theme) => {
                     const selected = appearance.surface === theme.id
@@ -652,7 +640,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Акцентный цвет</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Акцентный цвет', 'Accent color')}</h2>
                 <div className="grid grid-cols-3 gap-2.5 rounded-lg border border-line bg-panel p-4">
                   {ACCENT_COLORS.map((color) => {
                     const selected = appearance.accent === color.id
@@ -714,30 +702,30 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                 <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4">
                   <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[10pt] leading-tight">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-xs font-normal text-fg/60">Устройство вывода</span>
+                      <span className="text-xs font-normal text-fg/60">{t('Устройство вывода', 'Output device')}</span>
                       <span className="truncate font-semibold text-fg" title={maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}>
                         {maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-xs font-normal text-fg/60">Режим обработки</span>
+                      <span className="text-xs font-normal text-fg/60">{t('Режим обработки', 'Processing mode')}</span>
                       <span className="truncate font-semibold text-accent">{eq.telemetry.engineMode}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-xs font-normal text-fg/60">Формат Windows</span>
+                      <span className="text-xs font-normal text-fg/60">{t('Формат Windows', 'Windows format')}</span>
                       <span className="font-semibold text-fg">{eq.device.format}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-xs font-normal text-fg/60">Задержка тракта</span>
+                      <span className="text-xs font-normal text-fg/60">{t('Задержка тракта', 'Pipeline latency')}</span>
                       <span className="font-semibold text-accent">
-                        {eq.telemetry.latencyMs.toFixed(1)} мс (ЦП {eq.telemetry.cpuPercent.toFixed(1)}%)
+                        {eq.telemetry.latencyMs.toFixed(1)} {t('мс', 'ms')} ({t('ЦП', 'CPU')} {eq.telemetry.cpuPercent.toFixed(1)}%)
                       </span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                     <span className="text-xs font-normal leading-tight text-fg/65">
-                      Частота и разрядность задаются в параметрах Windows или ПО звуковой карты
+                      {t('Частота и разрядность задаются в параметрах Windows или ПО звуковой карты', 'Sample rate and bit depth are configured in Windows Sound or your audio interface software')}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
@@ -751,7 +739,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         )}
                       >
                         <Play className="size-3.5" aria-hidden="true" />
-                        {testingSound ? 'Остановить тест' : 'Проверить звук'}
+                        {testingSound ? t('Остановить тест', 'Stop test') : t('Проверить звук', 'Test sound')}
                       </button>
                       <button
                         type="button"
@@ -759,7 +747,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-accent/50 hover:text-accent-soft"
                       >
                         <ExternalLink className="size-3.5 text-accent" aria-hidden="true" />
-                        Параметры звука Windows
+                        {t('Параметры звука Windows', 'Windows Sound Settings')}
                       </button>
                     </div>
                   </div>
@@ -784,10 +772,10 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       )}
                     >
                       {streamer.enabled
-                        ? 'Активен'
+                        ? t('Активен', 'Active')
                         : streamer.autoDetectObs && streamer.detectedApp
-                          ? `Авто: ${streamer.detectedApp}`
-                          : 'Выключен'}
+                          ? `${t('Авто', 'Auto')}: ${streamer.detectedApp}`
+                          : t('Выключен', 'Off')}
                     </span>
                   </div>
                 </div>
@@ -809,11 +797,11 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         showStatusBanner: DEFAULT_STREAMER_SETTINGS.showStatusBanner,
                       })
                     }
-                    title="Вернуть рекомендуемые стандартные настройки Режима стримера"
+                    title={t('Вернуть рекомендуемые стандартные настройки Режима стримера', 'Restore recommended default Streamer Mode settings')}
                     className="inline-flex items-center gap-1.5 rounded border border-accent/40 bg-raised px-2.5 py-1.5 text-xs text-accent-soft transition-colors hover:border-accent hover:text-fg"
                   >
                     <RotateCcw className="size-3.5" aria-hidden="true" />
-                    По умолчанию
+                    {t('По умолчанию', 'Defaults')}
                   </button>
                   <button
                     type="button"
@@ -833,7 +821,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     }
                     className="rounded border border-line bg-raised px-2.5 py-1.5 text-xs text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
                   >
-                    Включить всё
+                    {t('Включить всё', 'Enable all')}
                   </button>
                   <button
                     type="button"
@@ -853,7 +841,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     }
                     className="rounded border border-line bg-raised px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-hot/50 hover:text-hot"
                   >
-                    Отключить всё
+                    {t('Отключить всё', 'Disable all')}
                   </button>
                 </div>
               </header>
@@ -862,23 +850,23 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               <div className="flex flex-col divide-y divide-line rounded-lg border border-accent/40 bg-panel">
                 <div className="flex items-center justify-between gap-4 px-4 py-3.5">
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-[10pt] font-semibold leading-tight text-fg">Включить «Режим стримера»</span>
+                    <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Включить «Режим стримера»', 'Enable Streamer Mode')}</span>
                     <span className="text-xs font-normal text-fg/65">
-                      Активирует все выбранные ниже правила приватности, мута уведомлений и защиты эфира (Ctrl + Shift + S)
+                      {t('Активирует все выбранные ниже правила приватности, мута уведомлений и защиты эфира (Ctrl + Shift + S)', 'Activates all privacy, notification mute, and broadcast protection rules below (Ctrl + Shift + S)')}
                     </span>
                   </div>
                   <Switch
                     checked={streamer.enabled}
                     onChange={(v) => updateStreamer({ enabled: v })}
-                    label="Включить Режим стримера"
+                    label={t('Включить Режим стримера', 'Enable Streamer Mode')}
                   />
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-[10pt] font-semibold leading-tight text-fg">Экстренный мут микрофона (Panic Mute)</span>
+                    <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Экстренный мут микрофона (Panic Mute)', 'Emergency mic mute (Panic Mute)')}</span>
                     <span className="text-xs font-normal text-fg/65">
-                      Мгновенно отключает системный микрофон Windows для OBS, Discord и игр (Ctrl + Shift + M)
+                      {t('Мгновенно отключает системный микрофон Windows для OBS, Discord и игр (Ctrl + Shift + M)', 'Instantly mutes the Windows system microphone for OBS, Discord, and games (Ctrl + Shift + M)')}
                     </span>
                   </div>
                   <button
@@ -898,12 +886,12 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     {streamer.micMuted ? (
                       <>
                         <MicOff className="size-3.5" aria-hidden="true" />
-                        Микрофон заглушён
+                        {t('Микрофон заглушён', 'Mic muted')}
                       </>
                     ) : (
                       <>
                         <Mic className="size-3.5 text-accent" aria-hidden="true" />
-                        Заглушить микрофон
+                        {t('Заглушить микрофон', 'Mute mic')}
                       </>
                     )}
                   </button>
@@ -911,160 +899,160 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </div>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Автоматизация и индикация</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Автоматизация и индикация', 'Automation & indicators')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-детект стрим-софта</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Авто-детект стрим-софта', 'Auto-detect streaming software')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Автоматически включать Режим стримера при запуске OBS Studio, Streamlabs, Twitch Studio или XSplit
+                        {t('Автоматически включать Режим стримера при запуске OBS Studio, Streamlabs, Twitch Studio или XSplit', 'Automatically enable Streamer Mode when OBS Studio, Streamlabs, Twitch Studio, or XSplit launches')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.autoDetectObs}
                       onChange={(v) => updateStreamer({ autoDetectObs: v })}
-                      label="Авто-детект стрим-софта"
+                      label={t('Авто-детект стрим-софта', 'Auto-detect streaming software')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Показывать индикатор «Режим стримера»</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Показывать индикатор «Режим стримера»', 'Show Streamer Mode indicator')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Отображать статусную плашку режима стримера и кнопку быстрого выключения в сайдбаре
+                        {t('Отображать статусную плашку режима стримера и кнопку быстрого выключения в сайдбаре', 'Display the Streamer Mode status pill and quick toggle button in the sidebar')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.showStatusBanner}
                       onChange={(v) => updateStreamer({ showStatusBanner: v })}
-                      label="Показывать индикатор Режим стримера"
+                      label={t('Показывать индикатор Режим стримера', 'Show Streamer Mode indicator')}
                     />
                   </div>
                 </div>
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Приватность (Anti-Dox)</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Приватность (Anti-Dox)', 'Privacy (Anti-Dox)')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Маскировать имя пользователя в путях Windows</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Маскировать имя пользователя в путях Windows', 'Mask username in Windows paths')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Заменяет C:\Users\Имя\... на C:\Users\***\... в разделах «О программе» и «Данные и кэш»
+                        {t('Заменяет C:\\Users\\Имя\\... на C:\\Users\\***\\... в разделах «О программе» и «Данные и кэш»', 'Replaces C:\\Users\\Name\\... with C:\\Users\\***\\... in About and Data & Cache')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.maskPaths}
                       onChange={(v) => updateStreamer({ maskPaths: v })}
-                      label="Маскировать имя пользователя в путях Windows"
+                      label={t('Маскировать имя пользователя в путях Windows', 'Mask username in Windows paths')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Скрывать названия приложений в микшере</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Скрывать названия приложений в микшере', 'Hide app names in mixer')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Заменяет названия программ в микшере и трее на общие («Браузер», «Мессенджер», «Приложение»)
+                        {t('Заменяет названия программ в микшере и трее на общие («Браузер», «Мессенджер», «Приложение»)', 'Replaces app names in mixer and tray with generic labels (Browser, Messenger, App)')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.hideAppNames}
                       onChange={(v) => updateStreamer({ hideAppNames: v })}
-                      label="Скрывать названия приложений в микшере"
+                      label={t('Скрывать названия приложений в микшере', 'Hide app names in mixer')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Скрывать модели аудиоустройств</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Скрывать модели аудиоустройств', 'Hide audio device models')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Показывает нейтральные подписи («Наушники», «Динамики», «Микрофон») вместо названий оборудования
+                        {t('Показывает нейтральные подписи («Наушники», «Динамики», «Микрофон») вместо названий оборудования', 'Shows neutral labels (Headphones, Speakers, Microphone) instead of hardware names')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.hideDeviceNames}
                       onChange={(v) => updateStreamer({ hideDeviceNames: v })}
-                      label="Скрывать модели аудиоустройств"
+                      label={t('Скрывать модели аудиоустройств', 'Hide audio device models')}
                     />
                   </div>
                 </div>
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Умный мут уведомлений и звука</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Умный мут уведомлений и звука', 'Smart notification & audio mute')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Глушить системные звуки и мессенджеры</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Глушить системные звуки и мессенджеры', 'Mute system sounds and messengers')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Автоматически мутит Системные звуки, Telegram, AyuGram, WhatsApp, Viber, Teams, Slack (и возвращает обратно при выходе)
+                        {t('Автоматически мутит Системные звуки, Telegram, AyuGram, WhatsApp, Viber, Teams, Slack (и возвращает обратно при выходе)', 'Automatically mutes System Sounds, Telegram, AyuGram, WhatsApp, Viber, Teams, Slack (and restores on exit)')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.muteNotifications}
                       onChange={(v) => updateStreamer({ muteNotifications: v })}
-                      label="Глушить системные звуки и мессенджеры"
+                      label={t('Глушить системные звуки и мессенджеры', 'Mute system sounds and messengers')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Также глушить Discord</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Также глушить Discord', 'Also mute Discord')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Вынесено отдельно: оставьте выключенным, если сидите в голосовом канале на стриме
+                        {t('Вынесено отдельно: оставьте выключенным, если сидите в голосовом канале на стриме', 'Separated on purpose: leave off if you are in a voice channel on stream')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.muteDiscord}
                       onChange={(v) => updateStreamer({ muteDiscord: v })}
-                      label="Также глушить Discord"
+                      label={t('Также глушить Discord', 'Also mute Discord')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Также глушить браузеры</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Также глушить браузеры', 'Also mute browsers')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Глушит Firefox, Chrome, Edge, Opera и Яндекс, чтобы случайная вкладка не улетела на стрим
+                        {t('Глушит Firefox, Chrome, Edge, Opera и Яндекс, чтобы случайная вкладка не улетела на стрим', 'Mutes Firefox, Chrome, Edge, Opera, and Yandex so an accidental tab does not leak onto stream')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.muteBrowsers}
                       onChange={(v) => updateStreamer({ muteBrowsers: v })}
-                      label="Также глушить браузеры"
+                      label={t('Также глушить браузеры', 'Also mute browsers')}
                     />
                   </div>
                 </div>
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Звук и защита эфира</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Звук и защита эфира', 'Audio & stream protection')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-включать «Защиту ушей» и лимитер</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Авто-включать «Защиту ушей» и лимитер', 'Auto-enable Ear Protection & limiter')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Сглаживает скримеры, резкие донаты и громкие звуки в играх, чтобы не рвать уши зрителям
+                        {t('Сглаживает скримеры, резкие донаты и громкие звуки в играх, чтобы не рвать уши зрителям', 'Smooths jumpscares, loud donation alerts, and sudden game spikes to protect viewers’ ears')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.autoEarProtection}
                       onChange={(v) => updateStreamer({ autoEarProtection: v })}
-                      label="Авто-включать Защиту ушей и лимитер"
+                      label={t('Авто-включать Защиту ушей и лимитер', 'Auto-enable Ear Protection & limiter')}
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Авто-включать шумоподавление микрофона</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Авто-включать шумоподавление микрофона', 'Auto-enable mic noise suppression')}</span>
                       <span className="text-xs font-normal text-fg/65">
-                        Включает шумодав микрофона во время стрима, чтобы убрать шум кулера и клавиатуры
+                        {t('Включает шумодав микрофона во время стрима, чтобы убрать шум кулера и клавиатуры', 'Enables mic noise suppression during stream to remove fan and keyboard noise')}
                       </span>
                     </div>
                     <Switch
                       checked={streamer.autoMicNoiseGate}
                       onChange={(v) => updateStreamer({ autoMicNoiseGate: v })}
-                      label="Авто-включать шумоподавление микрофона"
+                      label={t('Авто-включать шумоподавление микрофона', 'Auto-enable mic noise suppression')}
                     />
                   </div>
                 </div>
@@ -1158,13 +1146,13 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Сброс параметров</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Сброс параметров', 'Reset options')}</h2>
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                   <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Сбросить эквалайзер и усиление</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Сбросить эквалайзер и усиление', 'Reset equalizer & gain')}</span>
                       <span className="text-xs font-normal leading-tight text-fg/65">
-                        Вернуть все 10 полос, бас/чёткость/высокие и усиление выхода на 0.0 дБ
+                        {t('Вернуть все 10 полос, бас/чёткость/высокие и усиление выхода на 0.0 дБ', 'Restore all 10 bands, bass/clarity/treble, and output gain to 0.0 dB')}
                       </span>
                     </div>
                     <button
@@ -1172,20 +1160,20 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       onClick={() => {
                         eq.applyPreset('flat')
                         eq.setOutputGain(0)
-                        setAdvNote('Кривая EQ и усиление сброшены в 0.0 дБ')
+                        setAdvNote(t('Кривая EQ и усиление сброшены в 0.0 дБ', 'EQ curve and output gain reset to 0.0 dB'))
                       }}
                       className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-accent/50"
                     >
                       <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
-                      Сбросить EQ
+                      {t('Сбросить EQ', 'Reset EQ')}
                     </button>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-[10pt] font-semibold leading-tight text-fg">Сбросить все настройки по умолчанию</span>
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Сбросить все настройки по умолчанию', 'Reset all settings to defaults')}</span>
                       <span className="text-xs font-normal leading-tight text-fg/65">
-                        Восстановить стандартную тему, масштаб 100%, трей и защитный лимитер
+                        {t('Восстановить стандартную тему, масштаб 100%, трей и защитный лимитер', 'Restore default theme, 100% zoom, tray, and protective limiter')}
                       </span>
                     </div>
                     <button
@@ -1206,12 +1194,12 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         setAppearance(DEFAULT_APPEARANCE)
                         saveAppearance(DEFAULT_APPEARANCE)
                         saveStreamerSettings(DEFAULT_STREAMER_SETTINGS)
-                        setAdvNote('Все настройки приложения возвращены к значениям по умолчанию')
+                        setAdvNote(t('Все настройки приложения возвращены к значениям по умолчанию', 'All application settings restored to defaults'))
                       }}
                       className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-hot/60 hover:text-hot"
                     >
                       <RotateCcw className="size-3.5" aria-hidden="true" />
-                      По умолчанию
+                      {t('По умолчанию', 'Defaults')}
                     </button>
                   </div>
                 </div>
@@ -1230,9 +1218,9 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between rounded-lg border border-line bg-panel px-4 py-3 text-[10pt]">
                   <span className="text-fg/85">
-                    Всего занято на диске:{' '}
+                    {t('Всего занято на диске:', 'Total disk usage:')}{' '}
                     <strong className="font-mono text-fg">
-                      {storage ? formatBytes(storage.totalBytes) : 'подсчёт...'}
+                      {storage ? formatBytes(storage.totalBytes) : t('подсчёт...', 'calculating...')}
                     </strong>
                   </span>
                   {statusNote && <span className="text-xs text-accent-soft">{statusNote}</span>}
@@ -1245,7 +1233,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         <div className="flex items-center gap-3">
                           <span className="text-[10pt] font-semibold text-fg">{entry.label}</span>
                           <span className="font-mono text-xs text-accent-soft">
-                            {entry.exists ? formatBytes(entry.sizeBytes) : '0 Б'}
+                            {entry.exists ? formatBytes(entry.sizeBytes) : t('0 Б', '0 B')}
                           </span>
                         </div>
                         <span className="text-xs font-normal text-fg/65">{entry.description}</span>
@@ -1261,7 +1249,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-accent/40 hover:text-accent-soft"
                         >
                           <FolderOpen className="size-3.5" aria-hidden="true" />
-                          Открыть
+                          {t('Открыть', 'Open')}
                         </button>
                         {entry.clearable && (
                           <button
@@ -1271,7 +1259,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                             className="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs text-fg transition-colors hover:border-hot/60 hover:text-hot disabled:opacity-45"
                           >
                             <Trash2 className="size-3.5" aria-hidden="true" />
-                            {clearingId === entry.id ? 'Очистка...' : 'Очистить'}
+                            {clearingId === entry.id ? t('Очистка...', 'Clearing...') : t('Очистить', 'Clear')}
                           </button>
                         )}
                       </div>
@@ -1296,7 +1284,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Настройки EQPlus"
+      aria-label={t('Настройки EQPlus', 'EQPlus Settings')}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-6 backdrop-blur-[1px]"
       onClick={handleClose}
     >
