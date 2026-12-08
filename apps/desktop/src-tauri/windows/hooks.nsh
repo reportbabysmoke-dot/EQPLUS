@@ -27,15 +27,10 @@
   ${EndIf}
 
   ; If upgrading over an existing APO installation, stop Audiosrv briefly so eqplus_apo.dll can be updated
-  IfFileExists "$INSTDIR\drivers\eqplus_apo.dll" 0 check_legacy_apo
-    nsExec::ExecToLog 'net stop Audiosrv /y'
-    Pop $0
-    nsExec::ExecToLog 'taskkill /F /IM audiodg.exe'
-    Pop $0
-    Sleep 600
-    Goto done_preinstall_apo
-  check_legacy_apo:
-  IfFileExists "$INSTDIR\eqplus_apo.dll" 0 done_preinstall_apo
+  IfFileExists "$INSTDIR\drivers\eqplus_apo.dll" stop_audio_for_upgrade 0
+  IfFileExists "$PROGRAMFILES64\EQPlus\drivers\eqplus_apo.dll" stop_audio_for_upgrade 0
+  IfFileExists "$INSTDIR\eqplus_apo.dll" stop_audio_for_upgrade done_preinstall_apo
+  stop_audio_for_upgrade:
     nsExec::ExecToLog 'net stop Audiosrv /y'
     Pop $0
     nsExec::ExecToLog 'taskkill /F /IM audiodg.exe'
@@ -54,6 +49,12 @@
   IfFileExists "$INSTDIR\drivers\eqplus_apo.dll" 0 skip_dll_acl
     nsExec::ExecToLog 'icacls "$INSTDIR\drivers\eqplus_apo.dll" /grant "*S-1-1-0:(RX)" /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)"'
     Pop $0
+    ; Keep the registered system APO DLL in %ProgramFiles%\EQPlus\drivers\ automatically updated on every release
+    IfFileExists "$PROGRAMFILES64\EQPlus\drivers\eqplus_apo.dll" 0 skip_sync_sys_apo
+      CopyFiles /SILENT "$INSTDIR\drivers\eqplus_apo.dll" "$PROGRAMFILES64\EQPlus\drivers\eqplus_apo.dll"
+      nsExec::ExecToLog 'icacls "$PROGRAMFILES64\EQPlus\drivers\eqplus_apo.dll" /grant "*S-1-1-0:(RX)" /grant "*S-1-5-32-545:(RX)" /grant "*S-1-5-19:(RX)" /grant "NT SERVICE\AudioSrv:(RX)" /grant "*S-1-15-2-1:(RX)"'
+      Pop $0
+    skip_sync_sys_apo:
   skip_dll_acl:
 
   ; Grant modify/full permissions on %ProgramData%\EQPLUS so non-admin app and AudioSrv can exchange live_dsp.bin
