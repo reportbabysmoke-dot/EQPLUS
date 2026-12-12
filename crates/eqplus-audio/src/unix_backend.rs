@@ -901,7 +901,8 @@ pub fn spawn_engine_thread(
                 } else {
                     "PipeWire (Неактивен)".into()
                 };
-                t.sample_rate = 48_000;
+                t.apo_active = active;
+                t.live_audio_active = active;
                 t.latency_ms = if active { 2.6 } else { 0.0 };
                 t.cpu_percent = if active { 0.4 } else { 0.1 };
             }

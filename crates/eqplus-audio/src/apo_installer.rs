@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use eqplus_core::ipc::{read_apo_heartbeat, write_live_dsp_config, EQPLUS_APO_CLSID};
 use eqplus_core::EqSettings;
 use serde::Serialize;
