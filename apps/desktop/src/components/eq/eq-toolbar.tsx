@@ -59,8 +59,10 @@ export function EqToolbar({ eq }: EqToolbarProps) {
         <div className="flex items-end gap-1.5">
           {creating ? (
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-xs uppercase tracking-[0.12em] text-muted">Новый пресет</span>
-              <div className="flex h-9 items-center gap-1">
+              <span className="font-mono text-xs uppercase tracking-[0.12em] text-muted">
+                {t('Новый пресет', 'New preset')}
+              </span>
+              <div className="flex h-9 items-center gap-1.5">
                 <input
                   type="text"
                   autoFocus
@@ -73,14 +75,14 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                       setDraftName('')
                     }
                   }}
-                  placeholder="Название..."
-                  className="h-9 w-36 rounded-md border border-accent bg-raised px-2.5 text-sm text-fg outline-none placeholder:text-muted"
+                  placeholder={t('Название...', 'Name...')}
+                  className="h-9 w-36 rounded-md border border-accent/70 bg-raised px-2.5 text-sm text-fg outline-none shadow-[0_0_14px_-6px] shadow-accent/50 placeholder:text-muted"
                 />
                 <button
                   type="button"
                   onClick={handleSave}
-                  title="Сохранить пресет"
-                  className="flex h-9 w-9 items-center justify-center rounded-md border border-ok/60 bg-ok/20 text-ok hover:bg-ok/30"
+                  title={t('Сохранить пресет', 'Save preset')}
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-ok/50 bg-ok/15 text-ok transition-all duration-150 hover:border-ok hover:bg-ok/25 active:scale-95"
                 >
                   <Check className="size-4" aria-hidden="true" />
                 </button>
@@ -90,8 +92,8 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                     setCreating(false)
                     setDraftName('')
                   }}
-                  title="Отмена"
-                  className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-muted hover:text-fg"
+                  title={t('Отмена', 'Cancel')}
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-muted transition-all duration-150 hover:border-accent/40 hover:text-fg active:scale-95"
                 >
                   <X className="size-4" aria-hidden="true" />
                 </button>
@@ -110,9 +112,9 @@ export function EqToolbar({ eq }: EqToolbarProps) {
               <button
                 type="button"
                 onClick={() => setCreating(true)}
-                title="Сохранить текущие настройки как свой пресет"
-                aria-label="Сохранить свой пресет"
-                className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent outline-none hover:border-accent hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60"
+                title={t('Сохранить текущие настройки как свой пресет', 'Save current settings as a custom preset')}
+                aria-label={t('Сохранить свой пресет', 'Save custom preset')}
+                className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-accent outline-none transition-all duration-150 hover:border-accent/60 hover:bg-accent/12 hover:text-accent-soft hover:shadow-[0_0_16px_-6px] hover:shadow-accent/60 active:scale-95 focus-visible:ring-2 focus-visible:ring-accent/60"
               >
                 <Plus className="size-4" aria-hidden="true" />
               </button>
@@ -120,9 +122,9 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 <button
                   type="button"
                   onClick={() => eq.deleteCustomPreset(eq.presetId)}
-                  title="Удалить выбранный пресет"
-                  aria-label="Удалить выбранный пресет"
-                  className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot outline-none hover:border-hot focus-visible:ring-2 focus-visible:ring-hot/60"
+                  title={t('Удалить выбранный пресет', 'Delete selected preset')}
+                  aria-label={t('Удалить выбранный пресет', 'Delete selected preset')}
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-hot/35 bg-raised text-hot outline-none transition-all duration-150 hover:border-hot/75 hover:bg-hot/15 hover:shadow-[0_0_16px_-6px] hover:shadow-hot/60 active:scale-95 focus-visible:ring-2 focus-visible:ring-hot/60"
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
                 </button>
@@ -131,46 +133,58 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void eq.toggleTestSound()}
-          title="Включить встроенный тест DSP-движка (бас + аккорд + хэт)"
-          className={cn(
-            'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-            eq.testSoundPlaying
-              ? 'border-ok bg-ok/20 text-ok'
-              : 'border-accent/40 bg-raised text-fg hover:border-accent/70',
-          )}
-        >
-          {eq.testSoundPlaying ? (
-            <Square className="size-3.5 shrink-0 fill-current" aria-hidden="true" />
-          ) : (
-            <Play className="size-3.5 shrink-0 fill-current text-accent" aria-hidden="true" />
-          )}
-          {eq.testSoundPlaying ? t('Стоп', 'Stop') : t('Тест', 'Test')}
-        </button>
-        <button
-          type="button"
-          onClick={() => eq.applyPreset('flat')}
-          className="btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70 focus-visible:ring-2 focus-visible:ring-accent/60"
-        >
-          <RotateCcw className="size-4 shrink-0 text-accent" aria-hidden="true" />
-          {t('Сброс', 'Reset')}
-        </button>
+        <div className="flex items-center gap-1.5 rounded-lg border border-line/80 bg-panel/70 p-1">
+          <button
+            type="button"
+            onClick={() => void eq.toggleTestSound()}
+            title={t('Включить встроенный тест DSP-движка (бас + аккорд + хэт)', 'Play built-in DSP test loop (bass + chord + hi-hat)')}
+            className={cn(
+              'flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold tracking-wide outline-none transition-all duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-accent/60',
+              eq.testSoundPlaying
+                ? 'bg-ok/20 text-ok shadow-[inset_0_0_0_1px_rgba(52,211,153,0.45)]'
+                : 'text-fg/85 hover:bg-raised hover:text-fg',
+            )}
+          >
+            {eq.testSoundPlaying ? (
+              <Square className="size-3 shrink-0 fill-current" aria-hidden="true" />
+            ) : (
+              <Play className="size-3 shrink-0 fill-current text-accent" aria-hidden="true" />
+            )}
+            <span>{eq.testSoundPlaying ? t('Стоп', 'Stop') : t('Тест', 'Test')}</span>
+          </button>
+
+          <span className="h-4 w-px bg-line/80" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => eq.applyPreset('flat')}
+            title={t('Сбросить кривую эквалайзера в 0.0 дБ', 'Reset equalizer curve to 0.0 dB')}
+            className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold tracking-wide text-fg/85 outline-none transition-all duration-150 hover:bg-raised hover:text-fg active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <RotateCcw className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span>{t('Сброс', 'Reset')}</span>
+          </button>
+        </div>
+
         <button
           type="button"
           role="switch"
           aria-checked={eq.enabled}
           onClick={() => eq.setEnabled(!eq.enabled)}
           className={cn(
-            'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
-            eq.enabled ? 'border-accent bg-accent text-base' : 'border-line bg-raised text-muted hover:border-accent/50',
+            'flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3.5 text-xs font-semibold tracking-wide outline-none transition-all duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-accent/60',
+            eq.enabled
+              ? 'border-accent/80 bg-gradient-to-b from-accent to-accent/85 text-base shadow-[0_0_20px_-6px] shadow-accent/85 hover:brightness-110'
+              : 'border-line bg-raised text-muted hover:border-accent/50 hover:text-fg',
           )}
         >
-          <Power className="size-4 shrink-0" aria-hidden="true" />
-          {eq.enabled ? t('EQ Вкл', 'EQ On') : t('EQ Выкл', 'EQ Off')}
+          <Power className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{eq.enabled ? t('EQ Вкл', 'EQ On') : t('EQ Выкл', 'EQ Off')}</span>
           <span
-            className={cn('size-2 shrink-0', eq.enabled ? 'bg-ok shadow-[0_0_6px] shadow-ok' : 'bg-line')}
+            className={cn(
+              'size-2 shrink-0 rounded-full transition-colors',
+              eq.enabled ? 'bg-ok shadow-[0_0_8px_var(--color-ok)]' : 'bg-line',
+            )}
             aria-hidden="true"
           />
         </button>
