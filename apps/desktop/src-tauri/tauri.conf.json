@@ -46,7 +46,6 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "resources/eqplus_apo.dll": "drivers/eqplus_apo.dll",
       "../../../LICENSE": "LICENSE"
     },
     "windows": {

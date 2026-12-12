@@ -92,40 +92,39 @@ impl AudioEngine {
         }
         #[cfg(not(windows))]
         {
-            None
+            unix_backend::detect_streaming_software()
         }
     }
 
     pub fn get_mic_mute(&self) -> bool {
+        let dev_id = self
+            .mic_settings
+            .lock()
+            .map(|g| g.device_id.clone())
+            .unwrap_or_default();
         #[cfg(windows)]
         {
-            let dev_id = self
-                .mic_settings
-                .lock()
-                .map(|g| g.device_id.clone())
-                .unwrap_or_default();
             windows_backend::get_mic_mute(&dev_id)
         }
         #[cfg(not(windows))]
         {
-            false
+            unix_backend::get_mic_mute(&dev_id)
         }
     }
 
     pub fn set_mic_mute(&self, muted: bool) -> Result<(), String> {
+        let dev_id = self
+            .mic_settings
+            .lock()
+            .map(|g| g.device_id.clone())
+            .unwrap_or_default();
         #[cfg(windows)]
         {
-            let dev_id = self
-                .mic_settings
-                .lock()
-                .map(|g| g.device_id.clone())
-                .unwrap_or_default();
             windows_backend::set_mic_mute(&dev_id, muted)
         }
         #[cfg(not(windows))]
         {
-            let _ = muted;
-            Ok(())
+            unix_backend::set_mic_mute(&dev_id, muted)
         }
     }
 
@@ -136,7 +135,14 @@ impl AudioEngine {
         }
         let _ = write_live_dsp_config(&clamped);
         apo_bridge::sync_apo_config(&clamped);
+        #[cfg(not(windows))]
+        unix_backend::update_live_eq(&clamped);
         clamped
+    }
+
+    pub fn shutdown(&self) {
+        #[cfg(not(windows))]
+        unix_backend::shutdown_pipewire_eq();
     }
 
     fn effective_device_id(&self) -> String {
@@ -182,6 +188,10 @@ impl AudioEngine {
         #[cfg(windows)]
         {
             let _ = windows_backend::set_default_output_device(&device_id);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = unix_backend::set_default_output_device(&device_id);
         }
         if let Ok(mut guard) = self.selected_device.lock() {
             *guard = device_id;

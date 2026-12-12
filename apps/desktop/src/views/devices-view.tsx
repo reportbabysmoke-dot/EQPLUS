@@ -53,6 +53,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
   const [apoMode, setApoMode] = useState<ApoInstallMode>('auto')
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideDevices = streamerActive && streamer.hideDeviceNames
+  const isLinux = eq.backendName === 'linux-pipewire'
   const apoActive = eq.apoStatus.attachedToDevice || eq.apoStatus.processingLive
   const modeSuffix = eq.apoStatus.attachedMode ? ` (${eq.apoStatus.attachedMode})` : ''
 
@@ -77,7 +78,11 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
       />
 
       <Panel
-        title={t('Системный драйвер EQPLUS APO', 'EQPLUS APO System Driver')}
+        title={
+          isLinux
+            ? t('Системный модуль PipeWire EQ', 'PipeWire EQ System Module')
+            : t('Системный драйвер EQPLUS APO', 'EQPLUS APO System Driver')
+        }
         bodyClassName="flex items-center justify-between gap-4 px-4 py-3.5"
         actions={
           <span
@@ -98,10 +103,15 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
           <p className="text-[15px] font-semibold text-accent">
-            {t(
-              'Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.',
-              'Native built-in Windows APO module — works without Equalizer APO or VB-Cable.',
-            )}
+            {isLinux
+              ? t(
+                  'Встроенный фильтр PipeWire Filter-Chain — работает на Arch/Linux без прав root и без EasyEffects.',
+                  'Built-in PipeWire Filter-Chain — works on Arch/Linux with no root privileges and no EasyEffects.',
+                )
+              : t(
+                  'Собственный встроенный модуль Windows APO — работает без Equalizer APO и без VB-Cable.',
+                  'Native built-in Windows APO module — works without Equalizer APO or VB-Cable.',
+                )}
             <span className="group relative ml-2 inline-flex align-middle">
               <button
                 type="button"
@@ -113,60 +123,79 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                 <p className="mb-1.5 text-[13px] font-bold text-accent">{t('Зачем нужен этот модуль?', 'What does this module do?')}</p>
                 <p className="text-fg/80">
-                  {t(
-                    'Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.',
-                    'It integrates into the Windows audio stack and applies equalizer, bass, and gain to all apps and games in real time.',
-                  )}
+                  {isLinux
+                    ? t(
+                        'Создаёт виртуальный аудиовыход PipeWire с 10-полосным эквалайзером, басами и усилением и маршрутизирует звук на выбранную карту в реальном времени.',
+                        'Creates a PipeWire virtual sink with 10-band EQ, bass, and gain and routes processed audio to your selected output device in real time.',
+                      )
+                    : t(
+                        'Он встраивается в аудиостек Windows и применяет эквалайзер, басы и усиление ко всем программам и играм в реальном времени.',
+                        'It integrates into the Windows audio stack and applies equalizer, bass, and gain to all apps and games in real time.',
+                      )}
                 </p>
-                <p className="mt-1.5 text-fg/80">
-                  <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
-                  {t(
-                    'после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.',
-                    'after Windows updates, audio driver updates, or when switching to new headphones/speakers.',
-                  )}
-                </p>
+                {!isLinux && (
+                  <p className="mt-1.5 text-fg/80">
+                    <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
+                    {t(
+                      'после обновлений Windows, драйвера звука или при переключении на новые наушники/колонки.',
+                      'after Windows updates, audio driver updates, or when switching to new headphones/speakers.',
+                    )}
+                  </p>
+                )}
               </div>
             </span>
           </p>
           <span className="font-light text-[13px] leading-relaxed text-fg/65">
-            {apoActive
-              ? t(
-                  `Установлен на устройстве «${eq.device.name}»${modeSuffix}. Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`,
-                  `Installed on "${eq.device.name}"${modeSuffix}. All equalizer bands, bass, and >100% gain process all Windows audio in real time.`,
-                )
-              : t(
-                  `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS сам подберёт и проверит рабочий режим для «${eq.device.name}» за несколько секунд.`,
-                  `Click "Activate" and approve the UAC administrator prompt — EQPlus will automatically detect and verify the working mode for "${eq.device.name}" in a few seconds.`,
-                )}
-          </span>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">{t('Режим APO:', 'APO Mode:')}</span>
-            <div className="inline-flex border border-line bg-base p-0.5">
-              {APO_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  disabled={eq.apoBusy}
-                  title={t(m.hint, m.hintEn)}
-                  onClick={() => setApoMode(m.id)}
-                  className={cn(
-                    'px-2 py-0.5 font-pixel text-[10px] uppercase transition-colors disabled:opacity-50',
-                    apoMode === m.id
-                      ? 'bg-accent text-base'
-                      : 'text-muted hover:text-fg',
+            {isLinux
+              ? apoActive
+                ? t(
+                    `Активен на устройстве «${eq.device.name}» (PipeWire). Все полосы эквалайзера, басы и усиление меняют звук системы в реальном времени.`,
+                    `Active on "${eq.device.name}" (PipeWire). All equalizer bands, bass, and gain process system audio in real time.`,
+                  )
+                : t(
+                    `Нажмите «Активировать» — EQPlus запустит встроенный PipeWire Filter-Chain для «${eq.device.name}» без перезапуска звука и без пароля sudo.`,
+                    `Click "Activate" — EQPlus will start the built-in PipeWire Filter-Chain for "${eq.device.name}" without restarting audio or needing sudo.`,
+                  )
+              : apoActive
+                ? t(
+                    `Установлен на устройстве «${eq.device.name}»${modeSuffix}. Все полосы эквалайзера, басы и усиление >100% меняют звук всей Windows в реальном времени.`,
+                    `Installed on "${eq.device.name}"${modeSuffix}. All equalizer bands, bass, and >100% gain process all Windows audio in real time.`,
+                  )
+                : t(
+                    `Нажмите «Активировать», подтвердите окно прав администратора (UAC) — EQPLUS сам подберёт и проверит рабочий режим для «${eq.device.name}» за несколько секунд.`,
+                    `Click "Activate" and approve the UAC administrator prompt — EQPlus will automatically detect and verify the working mode for "${eq.device.name}" in a few seconds.`,
                   )}
-                >
-                  {t(m.label, m.labelEn)}
-                </button>
-              ))}
+          </span>
+          {!isLinux && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">{t('Режим APO:', 'APO Mode:')}</span>
+              <div className="inline-flex border border-line bg-base p-0.5">
+                {APO_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={eq.apoBusy}
+                    title={t(m.hint, m.hintEn)}
+                    onClick={() => setApoMode(m.id)}
+                    className={cn(
+                      'px-2 py-0.5 font-pixel text-[10px] uppercase transition-colors disabled:opacity-50',
+                      apoMode === m.id
+                        ? 'bg-accent text-base'
+                        : 'text-muted hover:text-fg',
+                    )}
+                  >
+                    {t(m.label, m.labelEn)}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-muted">
+                {(() => {
+                  const mode = APO_MODES.find((m) => m.id === apoMode)
+                  return mode ? t(mode.hint, mode.hintEn) : ''
+                })()}
+              </span>
             </div>
-            <span className="text-[11px] text-muted">
-              {(() => {
-                const mode = APO_MODES.find((m) => m.id === apoMode)
-                return mode ? t(mode.hint, mode.hintEn) : ''
-              })()}
-            </span>
-          </div>
+          )}
           {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">

@@ -87,3 +87,71 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --bundles nsis
+
+  publish-linux:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux / Tauri v2 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux AppImage
+        env:
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: pnpm --filter @eqplus/desktop tauri build --bundles appimage
+
+      - name: Upload AppImage to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          SRC_APPIMAGE="$(find target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          if [ -z "$SRC_APPIMAGE" ]; then
+            echo "AppImage not found!"
+            ls -la target/release/bundle/appimage || true
+            exit 1
+          fi
+          OUT_APPIMAGE="EQPlus-by-RBS_${VERSION}_x86_64.AppImage"
+          cp "$SRC_APPIMAGE" "$OUT_APPIMAGE"
+          chmod +x "$OUT_APPIMAGE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT_APPIMAGE" --clobber
+          else
+            gh release create "$TAG" "$OUT_APPIMAGE" \
+              --title "EQPlus by RBS $TAG" \
+              --notes "Сборка **EQPlus by RBS $TAG** для Windows (x64) и Linux / Arch (AppImage, PipeWire)."
+          fi

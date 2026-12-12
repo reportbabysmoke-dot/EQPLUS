@@ -166,6 +166,7 @@ pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
     !detect_attached_apo_mode(device_guid).is_empty()
 }
 
+#[cfg(windows)]
 pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
     let device_guid = extract_device_guid(device_id);
     let dll_bundled = locate_bundled_apo_dll().is_some();
@@ -190,6 +191,22 @@ pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
         active_sample_rate,
         active_channels,
         device_guid,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
+    let running = crate::unix_backend::is_pipewire_eq_running();
+    let available = crate::unix_backend::is_pipewire_available();
+    NativeApoStatus {
+        dll_bundled: available,
+        dll_installed: available,
+        attached_to_device: running,
+        attached_mode: if running { "PipeWire".into() } else { String::new() },
+        processing_live: running,
+        active_sample_rate: if running { 48_000 } else { 0 },
+        active_channels: if running { 2 } else { 0 },
+        device_guid: device_id.to_string(),
     }
 }
 
@@ -601,11 +618,11 @@ public static class EqPlusRegOwner {{
 
 #[cfg(not(windows))]
 pub fn install_native_apo(
-    _device_id: &str,
-    _current_settings: &EqSettings,
+    device_id: &str,
+    current_settings: &EqSettings,
     _requested_mode: &str,
 ) -> Result<String, String> {
-    Err("Windows APO доступен только на Windows.".to_string())
+    crate::unix_backend::install_pipewire_eq(device_id, current_settings)
 }
 
 #[cfg(windows)]
@@ -682,5 +699,5 @@ Start-Sleep -Milliseconds 1000
 
 #[cfg(not(windows))]
 pub fn uninstall_native_apo() -> Result<String, String> {
-    Ok("Not applicable on this OS.".to_string())
+    crate::unix_backend::uninstall_pipewire_eq()
 }

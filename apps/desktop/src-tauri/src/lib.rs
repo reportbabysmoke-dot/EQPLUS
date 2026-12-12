@@ -66,7 +66,27 @@ fn set_windows_autostart(enabled: bool) {
 }
 
 #[cfg(not(windows))]
-fn set_windows_autostart(_enabled: bool) {}
+fn set_windows_autostart(enabled: bool) {
+    let Some(autostart_dir) = dirs::config_dir().map(|d| d.join("autostart")) else {
+        return;
+    };
+    let desktop_file = autostart_dir.join("eqplus.desktop");
+    if enabled {
+        let exec_path = std::env::var("APPIMAGE")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .or_else(|| std::env::current_exe().ok().map(|p| p.display().to_string()));
+        if let Some(exec) = exec_path {
+            let _ = std::fs::create_dir_all(&autostart_dir);
+            let content = format!(
+                "[Desktop Entry]\nType=Application\nName=EQPlus by RBS\nExec=\"{exec}\" --minimized\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+            );
+            let _ = std::fs::write(&desktop_file, content);
+        }
+    } else {
+        let _ = std::fs::remove_file(&desktop_file);
+    }
+}
 
 #[tauri::command]
 fn get_initial_state(app: State<'_, AppState>) -> InitialPayload {
@@ -325,7 +345,9 @@ fn get_about_info() -> AboutInfo {
 
     #[cfg(windows)]
     let os_info = "Windows (x64 Core Audio / WASAPI)".to_string();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let os_info = "Linux (PipeWire / PulseAudio)".to_string();
+    #[cfg(not(any(windows, target_os = "linux")))]
     let os_info = std::env::consts::OS.to_string();
 
     AboutInfo {
@@ -743,6 +765,7 @@ fn show_main_window(app: tauri::AppHandle) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
+    app.state::<AppState>().engine.shutdown();
     app.exit(0);
 }
 
@@ -998,6 +1021,15 @@ fn open_path(target: String) {
             .args(["/C", "start", "", &target])
             .spawn();
     }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open")
+            .arg(&target)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
 }
 
 #[cfg(windows)]
@@ -1191,6 +1223,18 @@ fn show_startup_error_box(err_text: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // На Arch/Wayland/NVIDIA WebKitGTK часто показывает пустое окно при включённом DMABUF —
+    // отключаем DMABUF-рендерер, если пользователь сам не задал переменную окружения.
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+            && (std::path::Path::new("/proc/driver/nvidia/version").exists()
+                || std::env::var_os("WAYLAND_DISPLAY").is_some())
+        {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+
     // Вспомогательный тихий WASAPI-пробник для автопроверки режимов APO (вызывается из установщика APO)
     let raw_args: Vec<String> = std::env::args().collect();
     if let Some(pos) = raw_args.iter().position(|a| a == "--probe-audio") {
@@ -1522,6 +1566,7 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
+                    st.engine.shutdown();
                     if let Some(settings_win) = window.app_handle().get_webview_window("settings") {
                         let _ = settings_win.destroy();
                     }

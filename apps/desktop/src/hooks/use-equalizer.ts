@@ -124,6 +124,7 @@ export function useEqualizer() {
   const [preferences, setPreferencesState] = useState<BackendPreferences>(DEFAULT_PREFERENCES)
   const [mic, setMicState] = useState<BackendMicSettings>(DEFAULT_MIC)
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(DEFAULT_TELEMETRY)
+  const [backendName, setBackendName] = useState<string>('windows-wasapi')
   const [backendReady, setBackendReady] = useState(false)
   const [testSoundPlaying, setTestSoundPlaying] = useState(false)
   const [apoStatus, setApoStatus] = useState<NativeApoStatus>(DEFAULT_APO_STATUS)
@@ -178,6 +179,7 @@ export function useEqualizer() {
           payload.inputDevices[0]?.id ??
           ''
         setMicState({ ...st.mic, deviceId: resolvedMic })
+        if (payload.backend) setBackendName(payload.backend)
         hydratedRef.current = true
         setBackendReady(true)
 
@@ -498,6 +500,7 @@ export function useEqualizer() {
     preferences,
     mic,
     telemetry,
+    backendName,
     backendReady,
     testSoundPlaying,
     apoStatus,
