@@ -129,8 +129,31 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         title={
           <>
             <span>{t('Микрофон', 'Microphone')}</span>
-            <span className="rounded border border-hot/60 bg-hot/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-hot">
-              BETA
+            <span className="group relative inline-flex align-middle">
+              <button
+                type="button"
+                aria-label={t('Информация о тестовом режиме', 'Beta mode information')}
+                className="cursor-help rounded border border-hot/60 bg-hot/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-hot transition-colors hover:border-hot hover:bg-hot/25"
+              >
+                BETA
+              </button>
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-hot/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(239,68,68,0.35)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="mb-1 text-[13px] font-bold text-hot">
+                  {t('Тестовый режим (Beta)', 'Test mode (Beta)')}
+                </p>
+                <p className="text-fg/85">
+                  {t(
+                    'Сейчас эффекты микрофона (усиление, гейт и шумодав) работают только для прослушивания и проверки уровня внутри EQPlus.',
+                    'Currently, mic effects (gain, gate, and noise suppression) only apply to in-app monitoring and level metering.',
+                  )}
+                </p>
+                <p className="mt-1.5 text-fg/70">
+                  {t(
+                    'Глобальная обработка звука микрофона для Discord, OBS и игр пока не подключена (в работе).',
+                    'Global system-wide mic processing for Discord, OBS, and games is not yet active (work in progress).',
+                  )}
+                </p>
+              </div>
             </span>
           </>
         }
