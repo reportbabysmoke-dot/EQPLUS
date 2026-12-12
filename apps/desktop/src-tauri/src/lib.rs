@@ -517,9 +517,60 @@ fn clear_app_cache(app: tauri::AppHandle, target: String) -> Result<u64, String>
     }
 }
 
+fn position_settings_over_main(app: &tauri::AppHandle, settings_win: &tauri::WebviewWindow) {
+    let Some(main_win) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(main_pos) = main_win.outer_position() else {
+        return;
+    };
+    let Ok(main_size) = main_win.outer_size() else {
+        return;
+    };
+    let scale = main_win.scale_factor().unwrap_or(1.0);
+    let (target_w, target_h) = match settings_win.outer_size() {
+        Ok(sz) if sz.width > 100 && sz.height > 100 => {
+            let win_scale = settings_win.scale_factor().unwrap_or(scale);
+            if (win_scale - scale).abs() > 0.01 {
+                (
+                    (sz.width as f64 / win_scale * scale).round() as i32,
+                    (sz.height as f64 / win_scale * scale).round() as i32,
+                )
+            } else {
+                (sz.width as i32, sz.height as i32)
+            }
+        }
+        _ => ((1020.0 * scale).round() as i32, (740.0 * scale).round() as i32),
+    };
+
+    let mut x = main_pos.x + (main_size.width as i32 - target_w) / 2;
+    let mut y = main_pos.y + (main_size.height as i32 - target_h) / 2;
+
+    if let Ok(Some(mon)) = main_win.current_monitor() {
+        let area = mon.work_area();
+        let min_x = area.position.x;
+        let min_y = area.position.y;
+        let max_x = area.position.x + area.size.width as i32 - target_w;
+        let max_y = area.position.y + area.size.height as i32 - target_h;
+        if max_x >= min_x {
+            x = x.clamp(min_x, max_x);
+        } else {
+            x = min_x;
+        }
+        if max_y >= min_y {
+            y = y.clamp(min_y, max_y);
+        } else {
+            y = min_y;
+        }
+    }
+
+    let _ = settings_win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+}
+
 #[tauri::command]
 async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("settings") {
+        position_settings_over_main(&app, &win);
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -539,8 +590,7 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     .decorations(false)
     .resizable(true)
     .skip_taskbar(true)
-    .visible(false)
-    .center();
+    .visible(false);
 
     if let Some(main_win) = app.get_webview_window("main") {
         builder = builder.parent(&main_win).map_err(|e| e.to_string())?;
@@ -550,7 +600,8 @@ async fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         builder = builder.icon(icon).map_err(|e| e.to_string())?;
     }
 
-    builder.build().map_err(|e| e.to_string())?;
+    let settings_win = builder.build().map_err(|e| e.to_string())?;
+    position_settings_over_main(&app, &settings_win);
 
     Ok(())
 }

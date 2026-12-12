@@ -89,9 +89,9 @@ export function updateStreamerSettings(patch: Partial<StreamerSettings>): Stream
   return next
 }
 
-/** Истинно, когда Режим стримера активен вручную или по авто-детекту OBS */
+/** Истинно, когда Режим стримера активен (единый тумблер — авто-детект OBS просто включает его) */
 export function isStreamerModeActive(s: StreamerSettings): boolean {
-  return s.enabled || (s.autoDetectObs && Boolean(s.detectedApp))
+  return s.enabled
 }
 
 /** React-хук с мгновенной синхронизацией Режима стримера между всеми окнами (главное, настройки, мини-микшер) */

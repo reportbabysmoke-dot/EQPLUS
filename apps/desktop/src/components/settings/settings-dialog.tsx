@@ -772,10 +772,10 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       )}
                     >
                       {streamer.enabled
-                        ? t('Активен', 'Active')
-                        : streamer.autoDetectObs && streamer.detectedApp
-                          ? `${t('Авто', 'Auto')}: ${streamer.detectedApp}`
-                          : t('Выключен', 'Off')}
+                        ? streamer.autoDetectObs && streamer.detectedApp
+                          ? `${t('Активен', 'Active')} · ${streamer.detectedApp}`
+                          : t('Активен', 'Active')
+                        : t('Выключен', 'Off')}
                     </span>
                   </div>
                 </div>

@@ -181,9 +181,9 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           >
             <div className="flex items-center gap-2">
               <MicOff className="size-3.5 shrink-0 text-hot" aria-hidden="true" />
-              <span className="text-[11px] font-semibold text-hot">Микрофон выкл</span>
+              <span className="text-[11px] font-semibold text-hot">{t('Микрофон выкл', 'Mic muted')}</span>
             </div>
-            <span className="text-[10px] text-hot/80">Вкл</span>
+            <span className="text-[10px] text-hot/80">{t('Вкл', 'Unmute')}</span>
           </button>
         </div>
       )}
@@ -192,16 +192,18 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
         <div className="px-3 pb-2">
           <button
             type="button"
-            onClick={() => updateStreamer({ enabled: false, detectedApp: null })}
-            title="Режим стримера активен. Нажмите или Ctrl + Shift + S для отключения"
+            onClick={() => updateStreamer({ enabled: false })}
+            title={t('Режим стримера активен. Нажмите или Ctrl + Shift + S для отключения', 'Streamer Mode is active. Click or press Ctrl + Shift + S to disable')}
             className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/50 bg-accent/15 px-2.5 py-2 text-left transition-colors hover:border-accent/80 hover:bg-accent/20"
           >
             <div className="flex min-w-0 items-center gap-2">
               <Radio className="size-3.5 shrink-0 animate-pulse text-accent" aria-hidden="true" />
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-[11px] font-semibold leading-tight text-fg">Режим стримера</span>
+                <span className="truncate text-[11px] font-semibold leading-tight text-fg">{t('Режим стримера', 'Streamer Mode')}</span>
                 <span className="truncate text-[10px] text-accent-soft">
-                  {streamer.enabled ? 'Вкл вручную' : `Авто: ${streamer.detectedApp}`}
+                  {streamer.autoDetectObs && streamer.detectedApp
+                    ? `${t('Авто', 'Auto')}: ${streamer.detectedApp}`
+                    : t('Вкл вручную', 'Manual')}
                 </span>
               </div>
             </div>

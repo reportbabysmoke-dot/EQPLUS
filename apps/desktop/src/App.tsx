@@ -43,6 +43,10 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
   const prevAudioGuardRef = useRef<{ limiter: boolean; earProtection: boolean } | null>(null)
   const prevMicNoiseRef = useRef<boolean | null>(null)
   const wasStreamerActiveRef = useRef(false)
+  const lastDetectedAppRef = useRef<string | null>(null)
+  const autoEnabledStreamerRef = useRef(false)
+  const streamerRef = useRef(streamer)
+  streamerRef.current = streamer
   const eqRef = useRef(eq)
   eqRef.current = eq
 
@@ -62,11 +66,22 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
     })
   }, [isSettingsWindow, updateStreamer])
 
+  // Если пользователь выключил Режим стримера вручную — сбрасываем флаг автовключения
+  useEffect(() => {
+    if (!streamer.enabled) {
+      autoEnabledStreamerRef.current = false
+    }
+  }, [streamer.enabled])
+
   // Авто-детект OBS / Streamlabs / Twitch Studio / XSplit (раз в 4 сек, только в главном окне)
+  // Работает как обычное нажатие тумблера: при запуске OBS включает enabled, при закрытии — выключает.
+  // Если пользователь выключил вручную — остаётся выключенным до следующего запуска стрим-софта.
   useEffect(() => {
     if (isSettingsWindow || !isTauriRuntime()) return
     if (!streamer.autoDetectObs) {
-      if (streamer.detectedApp !== null) {
+      lastDetectedAppRef.current = null
+      autoEnabledStreamerRef.current = false
+      if (streamerRef.current.detectedApp !== null) {
         updateStreamer({ detectedApp: null })
       }
       return
@@ -75,8 +90,27 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
     const check = () => {
       void detectStreamingSoftware().then((found) => {
         if (cancelled) return
-        if (found !== streamer.detectedApp) {
-          updateStreamer({ detectedApp: found })
+        const cur = streamerRef.current
+        const prevFound = lastDetectedAppRef.current
+        lastDetectedAppRef.current = found
+
+        const patch: Partial<typeof cur> = {}
+        if (found !== cur.detectedApp) {
+          patch.detectedApp = found
+        }
+        if (found && !prevFound) {
+          if (!cur.enabled) {
+            patch.enabled = true
+            autoEnabledStreamerRef.current = true
+          }
+        } else if (!found && prevFound) {
+          if (autoEnabledStreamerRef.current && cur.enabled) {
+            patch.enabled = false
+          }
+          autoEnabledStreamerRef.current = false
+        }
+        if (Object.keys(patch).length > 0) {
+          updateStreamer(patch)
         }
       })
     }
@@ -86,7 +120,7 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [isSettingsWindow, streamer.autoDetectObs, streamer.detectedApp, updateStreamer])
+  }, [isSettingsWindow, streamer.autoDetectObs, updateStreamer])
 
   // Автоматическое применение/откат правил Режима стримера (мут уведомлений, защита ушей, шумодав микрофона)
   useEffect(() => {
