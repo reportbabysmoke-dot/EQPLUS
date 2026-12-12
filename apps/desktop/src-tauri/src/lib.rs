@@ -1347,6 +1347,14 @@ pub fn run() {
                 ),
             );
             let (init_vol, init_muted) = st_ref.engine.get_master_volume();
+            if st_ref
+                .persisted
+                .lock()
+                .map(|g| g.preferences.startup)
+                .unwrap_or(false)
+            {
+                set_windows_autostart(true);
+            }
             debug_log::log_line("INFO", "audio", &format!("initial master volume={init_vol}% muted={init_muted}"));
             let init_bucket = volume_bucket(init_vol, init_muted);
             LAST_TRAY_BUCKET.store(init_bucket, std::sync::atomic::Ordering::Relaxed);

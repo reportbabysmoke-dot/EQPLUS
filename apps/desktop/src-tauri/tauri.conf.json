@@ -55,7 +55,7 @@
       },
       "allowDowngrades": true,
       "nsis": {
-        "installMode": "perMachine",
+        "installMode": "currentUser",
         "languages": ["Russian", "English"],
         "displayLanguageSelector": false,
         "compression": "lzma",
