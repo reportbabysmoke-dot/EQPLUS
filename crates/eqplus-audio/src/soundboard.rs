@@ -362,25 +362,26 @@ fn play_pcm_locally_windows(
 
     unsafe {
         let com_ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let res: Result<(), ()> = (|| {
+        let res: Result<(), String> = (|| {
             let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|_| ())?;
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|e| format!("MMDeviceEnumerator: {e:?}"))?;
             let dev = if let Some(id) = device_id.filter(|s| !s.is_empty()) {
                 let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
                 enumerator
                     .GetDevice(PCWSTR(wide.as_ptr()))
                     .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia))
-                    .map_err(|_| ())?
+                    .map_err(|e| format!("GetDevice: {e:?}"))?
             } else {
                 enumerator
                     .GetDefaultAudioEndpoint(eRender, eMultimedia)
-                    .map_err(|_| ())?
+                    .map_err(|e| format!("GetDefaultAudioEndpoint: {e:?}"))?
             };
 
-            let client: IAudioClient = dev.Activate(CLSCTX_ALL, None).map_err(|_| ())?;
-            let fmt_ptr = client.GetMixFormat().map_err(|_| ())?;
+            let client: IAudioClient = dev.Activate(CLSCTX_ALL, None).map_err(|e| format!("Activate: {e:?}"))?;
+            let fmt_ptr = client.GetMixFormat().map_err(|e| format!("GetMixFormat: {e:?}"))?;
             if fmt_ptr.is_null() {
-                return Err(());
+                return Err("GetMixFormat returned null".to_string());
             }
             let dst_sr = (*fmt_ptr).nSamplesPerSec.max(8000);
             let dst_ch = (*fmt_ptr).nChannels as usize;
@@ -397,11 +398,11 @@ fn play_pcm_locally_windows(
 
             let init = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 500_000, 0, fmt_ptr as *const WAVEFORMATEX, None);
             CoTaskMemFree(Some(fmt_ptr as _));
-            init.map_err(|_| ())?;
+            init.map_err(|e| format!("Initialize(sr={dst_sr}, ch={dst_ch}, bits={dst_bits}, float={is_float}): {e:?}"))?;
 
-            let buf_frames = client.GetBufferSize().map_err(|_| ())? as usize;
-            let render: IAudioRenderClient = client.GetService().map_err(|_| ())?;
-            client.Start().map_err(|_| ())?;
+            let buf_frames = client.GetBufferSize().map_err(|e| format!("GetBufferSize: {e:?}"))? as usize;
+            let render: IAudioRenderClient = client.GetService().map_err(|e| format!("GetService: {e:?}"))?;
+            client.Start().map_err(|e| format!("Start: {e:?}"))?;
 
             let src_frames = samples.len() / (src_ch.max(1) as usize);
             let step = (src_sr.max(8000) as f64) / (dst_sr as f64);
@@ -475,9 +476,24 @@ fn play_pcm_locally_windows(
             let _ = client.Stop();
             Ok(())
         })();
-        let _ = res;
+        if let Err(err) = res {
+            eprintln!("[soundboard] local render failed: {err}");
+        }
         if com_ok {
             CoUninitialize();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn soundboard_synth_and_state_work() {
+        let clip = synth_builtin_clip("beep");
+        assert!(clip.samples.len() > 10_000);
+        assert_eq!(clip.sample_rate, 48_000);
+        assert_eq!(clip.channels, 1);
     }
 }

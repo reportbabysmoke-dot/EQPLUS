@@ -1123,8 +1123,8 @@ function Apply-MicMode([string]$m) {{
     }}
 }}
 
-$candidates = @('efx', 'lfx', 'gfx', 'sfx', 'mfx')
-$chosenMode = 'efx'
+$candidates = @('sfx', 'mfx', 'efx', 'lfx', 'gfx')
+$chosenMode = 'sfx'
 $verifiedLive = $false
 
 foreach ($cand in $candidates) {{
@@ -1180,11 +1180,11 @@ if (-not $verifiedLive) {{
     Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
     Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    Apply-MicMode 'efx'
+    Apply-MicMode 'sfx'
     Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
     Start-Service -Name Audiosrv
     Start-Sleep -Milliseconds 800
-    $chosenMode = 'efx'
+    $chosenMode = 'sfx'
 }}
 
 Set-Content -Path $resultFile -Value "OK|$($chosenMode.ToUpper())|$verifiedLive" -Encoding UTF8

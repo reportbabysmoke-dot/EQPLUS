@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "eqplus-apo"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "eqplus-core",
  "eqplus-dsp",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "eqplus-audio"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64 0.22.1",
  "eqplus-core",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "eqplus-core"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "eqplus-desktop"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "dirs 6.0.0",
  "eqplus-audio",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "eqplus-dsp"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "eqplus-core",
  "nnnoiseless",

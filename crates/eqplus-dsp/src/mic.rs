@@ -994,4 +994,19 @@ mod tests {
             .sum();
         assert!(tail_energy > 0.01, "Ожидался ненулевой хвост делея/реверба, energy={tail_energy}");
     }
+
+    #[test]
+    fn soundboard_mixes_into_silent_mic_buffer() {
+        let mut dsp = MicVoiceDsp::new(48_000.0, 2);
+        let mic = MicSettings::default();
+        dsp.update_from_settings(&mic, true);
+        let clip: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.1).sin() * 0.5).collect();
+        dsp.play_soundboard(&clip, clip.len(), 48_000, 1, 1.0);
+        assert!(dsp.is_soundboard_playing());
+
+        let mut buf = vec![0.0_f32; 480 * 2];
+        dsp.process_interleaved(&mut buf, 480, 2);
+        let peak = buf.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
+        assert!(peak > 0.2, "expected soundboard signal in mic buffer, got peak={peak}");
+    }
 }
