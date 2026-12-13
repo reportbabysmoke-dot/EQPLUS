@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Mic, ShieldCheck, ShieldOff, Sparkles } from 'lucide-react'
+import { AlertTriangle, Check, Mic, ShieldCheck, ShieldOff, Sparkles } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { cn } from '../lib/cn'
@@ -78,6 +78,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const useLive = isTauriRuntime()
   const [selectedPresetId, setSelectedPresetId] = useState(MIC_PRESETS[0].id)
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null)
+  const [confirmUninstall, setConfirmUninstall] = useState(false)
 
   useEffect(() => {
     void setMicCaptureActive(true)
@@ -183,6 +184,40 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                   'Применяет усиление (+24 дБ), гейт, фильтр шума и лимитер прямо к микрофону Windows во всех программах.',
                   'Applies gain (+24 dB), noise gate, rumble filter, and limiter directly to your Windows microphone across all apps.',
                 )}
+            <span className="group relative ml-2 inline-flex align-middle">
+              <button
+                type="button"
+                aria-label={t('Подробнее о модуле микрофона', 'More about the mic module')}
+                className="inline-flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[11px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
+              >
+                <span aria-hidden="true">?</span>
+              </button>
+              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                <p className="mb-1.5 text-[13px] font-bold text-accent">
+                  {t('Как работает системный микрофон?', 'How does system mic processing work?')}
+                </p>
+                <p className="text-fg/80">
+                  {isLinux
+                    ? t(
+                        'EQPlus создаёт виртуальный источник «EQPlus Microphone» в PipeWire с фильтром низких частот 85 Гц и усилением. Выберите его в Discord, OBS или игре.',
+                        'EQPlus creates a virtual "EQPlus Microphone" source in PipeWire with an 85 Hz rumble filter and gain. Select it in Discord, OBS, or your game.',
+                      )
+                    : t(
+                        'Модуль встраивается прямо в драйвер выбранного микрофона Windows и обрабатывает голос в реальном времени (усиление, гейт, срез гула 85 Гц и лимитер) для Discord, OBS, Telegram и игр без VB-Cable.',
+                        'The module attaches directly to your selected Windows microphone driver and processes voice in real time (gain, gate, 85 Hz rumble cut, and limiter) for Discord, OBS, Telegram, and games without VB-Cable.',
+                      )}
+                </p>
+                {!isLinux && (
+                  <p className="mt-1.5 text-fg/80">
+                    <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
+                    {t(
+                      'после обновлений Windows, переустановки аудиодрайвера или при подключении нового USB-микрофона.',
+                      'after Windows updates, audio driver updates, or when plugging in a new USB microphone.',
+                    )}
+                  </p>
+                )}
+              </div>
+            </span>
           </p>
           <span className="text-xs leading-relaxed text-fg/65">
             {micApoActive
@@ -220,7 +255,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             <button
               type="button"
               disabled={eq.micApoBusy}
-              onClick={() => void eq.uninstallMicApo()}
+              onClick={() => setConfirmUninstall(true)}
               className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot hover:bg-hot/25 disabled:opacity-50"
             >
               <ShieldOff className="size-3.5" aria-hidden="true" />
@@ -229,6 +264,69 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           )}
         </div>
       </Panel>
+
+      {confirmUninstall && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mic-apo-uninstall-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => setConfirmUninstall(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-hot/40 bg-panel p-5 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.9),0_0_24px_-8px_rgba(239,68,68,0.35)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-hot/40 bg-hot/15 text-hot">
+                <AlertTriangle className="size-5" aria-hidden="true" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <h2 id="mic-apo-uninstall-title" className="text-base font-semibold text-fg">
+                  {t('Отключить обработку микрофона?', 'Disable microphone processing?')}
+                </h2>
+                <p className="text-sm leading-relaxed text-muted">
+                  {t(
+                    'После отключения усиление (+24 дБ), гейт и шумоподавление перестанут работать в Discord, OBS и играх. Вернуть модуль можно в любой момент кнопкой «Активировать».',
+                    'Once disabled, gain (+24 dB), noise gate, and noise suppression will stop processing in Discord, OBS, and games. You can re-enable it anytime by clicking "Activate".',
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2 rounded-md border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-fg/90">
+              <div>
+                <span className="font-semibold text-accent-soft">{t('Совет:', 'Tip:')}</span>{' '}
+                {t(
+                  'если вы просто хотите вернуть чистый звук без удаления драйвера — выберите пресет «Стандартный (чистый)» (0 дБ, без гейта и шумодава).',
+                  'if you only want clean sound without uninstalling the driver — select the "Default (Clean)" preset (0 dB, gate and noise suppression off).',
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmUninstall(false)}
+                className="btn-pixel flex h-9 items-center border border-line bg-raised px-4 font-pixel text-xs uppercase text-fg hover:border-accent/50"
+              >
+                {t('Отмена', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUninstall(false)
+                  void eq.uninstallMicApo()
+                }}
+                className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/20 px-4 font-pixel text-xs uppercase text-hot hover:bg-hot/30"
+              >
+                <ShieldOff className="size-3.5" aria-hidden="true" />
+                {t('Всё равно отключить', 'Disable anyway')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Panel title={t('Пресеты микрофона', 'Microphone presets')} bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-end gap-4">
