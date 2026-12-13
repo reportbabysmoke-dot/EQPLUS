@@ -13,18 +13,24 @@ import {
 } from '../lib/eq'
 import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
 import {
+  deleteUserPresetFile,
   fetchApoStatus,
+  fetchMicApoStatus,
   fetchOutputDevices,
   fetchTelemetry,
+  fetchUserPresetFiles,
   getInitialState,
   installEqplusApo,
+  installEqplusMicApo,
   isTauriRuntime,
   pushEqSettings,
   pushMicSettings,
   pushOutputDevice,
   pushPreferences,
+  saveUserPresetFile,
   toggleTestSound,
   uninstallEqplusApo,
+  uninstallEqplusMicApo,
   type ApoInstallMode,
   type BackendEqSettings,
   type BackendInputDevice,
@@ -130,6 +136,9 @@ export function useEqualizer() {
   const [apoStatus, setApoStatus] = useState<NativeApoStatus>(DEFAULT_APO_STATUS)
   const [apoBusy, setApoBusy] = useState(false)
   const [apoMessage, setApoMessage] = useState<string | null>(null)
+  const [micApoStatus, setMicApoStatus] = useState<NativeApoStatus>(DEFAULT_APO_STATUS)
+  const [micApoBusy, setMicApoBusy] = useState(false)
+  const [micApoMessage, setMicApoMessage] = useState<string | null>(null)
   const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets())
   const devicePresetsRef = useRef<Record<string, string>>({})
 
@@ -183,8 +192,33 @@ export function useEqualizer() {
         hydratedRef.current = true
         setBackendReady(true)
 
-        const apo = await fetchApoStatus()
+        const [apo, micApo, diskPresets] = await Promise.all([
+          fetchApoStatus(),
+          fetchMicApoStatus(),
+          fetchUserPresetFiles(),
+        ])
         if (active && apo) setApoStatus(apo)
+        if (active && micApo) setMicApoStatus(micApo)
+        if (active) {
+          const localPresets = loadUserPresets()
+          const mergedMap = new Map<string, UserPreset>()
+          for (const p of diskPresets) mergedMap.set(p.id, p)
+          for (const p of localPresets) {
+            if (!mergedMap.has(p.id)) {
+              mergedMap.set(p.id, p)
+              void saveUserPresetFile(p)
+            }
+          }
+          const merged = Array.from(mergedMap.values())
+          if (merged.length > 0) {
+            setUserPresets(merged)
+            try {
+              window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(merged))
+            } catch {
+              // ignore
+            }
+          }
+        }
       } catch {
         // Игнорируем при запуске вне Tauri
       }
@@ -321,9 +355,43 @@ export function useEqualizer() {
         }
         return updated
       })
+      void saveUserPresetFile(nextPreset)
       setPresetId(id)
     },
     [settings, outputGain],
+  )
+
+  const importCustomPreset = useCallback(
+    (rawName: string, bands: number[], importedGainDb?: number) => {
+      const name = rawName.trim() || 'AutoEQ Preset'
+      const normalizedBands = bands.slice(0, 10).map((b) => clamp(Number(b) || 0, -BAND_LIMIT, BAND_LIMIT))
+      while (normalizedBands.length < 10) normalizedBands.push(0)
+      const quick = deriveQuickFromBands(normalizedBands)
+      const id = `user-${Date.now()}`
+      const nextPreset: UserPreset = {
+        id,
+        name,
+        bands: normalizedBands,
+        ...quick,
+        outputGainDb: importedGainDb,
+      }
+      setUserPresets((prev) => {
+        const updated = [...prev, nextPreset]
+        try {
+          window.localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(updated))
+        } catch {
+          // ignore
+        }
+        return updated
+      })
+      void saveUserPresetFile(nextPreset)
+      setSettings({ bands: normalizedBands, ...quick })
+      if (typeof importedGainDb === 'number') {
+        setOutputGainState(importedGainDb)
+      }
+      setPresetId(id)
+    },
+    [],
   )
 
   const deleteCustomPreset = useCallback(
@@ -338,6 +406,7 @@ export function useEqualizer() {
         }
         return updated
       })
+      void deleteUserPresetFile(id)
       if (presetId === id) {
         setPresetId(CUSTOM_PRESET_ID)
       }
@@ -473,6 +542,42 @@ export function useEqualizer() {
     }
   }, [apoBusy, refreshApoStatus])
 
+  const refreshMicApoStatus = useCallback(async () => {
+    if (!isTauriRuntime()) return
+    const status = await fetchMicApoStatus()
+    if (status) setMicApoStatus(status)
+  }, [])
+
+  const installMicApo = useCallback(async () => {
+    if (!isTauriRuntime() || micApoBusy) return
+    setMicApoBusy(true)
+    setMicApoMessage(null)
+    try {
+      const msg = await installEqplusMicApo()
+      setMicApoMessage(msg)
+      await refreshMicApoStatus()
+    } catch (err) {
+      setMicApoMessage(typeof err === 'string' ? err : 'Не удалось активировать системную обработку микрофона.')
+    } finally {
+      setMicApoBusy(false)
+    }
+  }, [micApoBusy, refreshMicApoStatus])
+
+  const uninstallMicApo = useCallback(async () => {
+    if (!isTauriRuntime() || micApoBusy) return
+    setMicApoBusy(true)
+    setMicApoMessage(null)
+    try {
+      const msg = await uninstallEqplusMicApo()
+      setMicApoMessage(msg)
+      await refreshMicApoStatus()
+    } catch (err) {
+      setMicApoMessage(typeof err === 'string' ? err : 'Не удалось отключить обработку микрофона.')
+    } finally {
+      setMicApoBusy(false)
+    }
+  }, [micApoBusy, refreshMicApoStatus])
+
   const device: OutputDevice = useMemo(
     () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
     [devices, deviceId],
@@ -507,12 +612,16 @@ export function useEqualizer() {
     apoBusy,
     apoMessage,
     clearApoMessage: () => setApoMessage(null),
+    micApoStatus,
+    micApoBusy,
+    micApoMessage,
     averageBoost,
     setBand,
     setQuick,
     resetQuick,
     applyPreset,
     saveCustomPreset,
+    importCustomPreset,
     deleteCustomPreset,
     setEnabled,
     setOutputGain,
@@ -526,6 +635,9 @@ export function useEqualizer() {
     refreshApoStatus,
     installApo,
     uninstallApo,
+    refreshMicApoStatus,
+    installMicApo,
+    uninstallMicApo,
   }
 }
 

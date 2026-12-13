@@ -12,16 +12,24 @@
 #include <cstring>
 #include <cstdint>
 
-// Уникальный CLSID для объекта обработки звука EQPLUS APO:
+// Уникальный CLSID для объекта обработки звука EQPLUS APO (Вывод / Render):
 // {E9A15C10-4D2B-4E8A-9F71-52B8E0742026}
 DEFINE_GUID(CLSID_EQPlusAPO,
     0xe9a15c10, 0x4d2b, 0x4e8a, 0x9f, 0x71, 0x52, 0xb8, 0xe0, 0x74, 0x20, 0x26);
 
-static const wchar_t* LIVE_CONFIG_PATH = L"C:\\ProgramData\\EQPLUS\\live_dsp.bin";
-static const wchar_t* HEARTBEAT_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_status.bin";
-static const wchar_t* TRACE_LOG_PATH   = L"C:\\ProgramData\\EQPLUS\\apo_trace.log";
+// Уникальный CLSID для объекта обработки микрофона EQPLUS Mic APO (Запись / Capture):
+// {E9A15C11-4D2B-4E8A-9F71-52B8E0742026}
+DEFINE_GUID(CLSID_EQPlusMicAPO,
+    0xe9a15c11, 0x4d2b, 0x4e8a, 0x9f, 0x71, 0x52, 0xb8, 0xe0, 0x74, 0x20, 0x26);
+
+static const wchar_t* LIVE_CONFIG_PATH     = L"C:\\ProgramData\\EQPLUS\\live_dsp.bin";
+static const wchar_t* LIVE_MIC_CONFIG_PATH = L"C:\\ProgramData\\EQPLUS\\live_mic_dsp.bin";
+static const wchar_t* HEARTBEAT_PATH       = L"C:\\ProgramData\\EQPLUS\\apo_status.bin";
+static const wchar_t* MIC_HEARTBEAT_PATH   = L"C:\\ProgramData\\EQPLUS\\mic_apo_status.bin";
+static const wchar_t* TRACE_LOG_PATH       = L"C:\\ProgramData\\EQPLUS\\apo_trace.log";
 
 static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
+static const uint32_t LIVE_MIC_MAGIC   = 0x45514D31u; // "EQM1"
 static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
 
 static void appendTrace(const char* /*msg*/) {
@@ -56,6 +64,18 @@ struct LiveDspConfig {
 };
 static_assert(sizeof(LiveDspConfig) == 80, "LiveDspConfig ABI mismatch");
 
+struct LiveMicDspConfig {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t enabled;
+    uint32_t noise_suppression;
+    uint32_t echo_cancellation;
+    float input_gain_db;
+    float gate_threshold_db;
+    uint32_t _pad;
+};
+static_assert(sizeof(LiveMicDspConfig) == 32, "LiveMicDspConfig ABI mismatch");
+
 struct ApoHeartbeat {
     uint32_t magic;
     uint32_t sample_rate;
@@ -67,11 +87,17 @@ struct ApoHeartbeat {
 static_assert(sizeof(ApoHeartbeat) == 32, "ApoHeartbeat ABI mismatch");
 
 struct EqPlusApoHandle;
+struct EqPlusMicApoHandle;
 extern "C" {
     EqPlusApoHandle* eqplus_dsp_create(float sample_rate, uint32_t channels);
     void eqplus_dsp_destroy(EqPlusApoHandle* handle);
     void eqplus_dsp_update(EqPlusApoHandle* handle, const LiveDspConfig* cfg);
     void eqplus_dsp_process(EqPlusApoHandle* handle, float* samples, uint32_t frames, uint32_t channels);
+
+    EqPlusMicApoHandle* eqplus_mic_dsp_create(float sample_rate, uint32_t channels);
+    void eqplus_mic_dsp_destroy(EqPlusMicApoHandle* handle);
+    void eqplus_mic_dsp_update(EqPlusMicApoHandle* handle, const LiveMicDspConfig* cfg);
+    void eqplus_mic_dsp_process(EqPlusMicApoHandle* handle, float* samples, uint32_t frames, uint32_t channels);
 }
 
 static std::atomic<long> g_dllRefCount{0};
@@ -93,6 +119,27 @@ static APO_REG_PROPERTIES g_regProps = {
         APO_FLAG_BITSPERSAMPLE_MUST_MATCH
     ),
     L"EQPLUS Audio Processing Object",
+    L"Copyright (c) EQPLUS",
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    0xFFFFFFFF,
+    5,
+    { __uuidof(IAudioProcessingObject) }
+};
+
+static APO_REG_PROPERTIES g_micRegProps = {
+    CLSID_EQPlusMicAPO,
+    static_cast<APO_FLAG>(
+        APO_FLAG_INPLACE |
+        APO_FLAG_SAMPLESPERFRAME_MUST_MATCH |
+        APO_FLAG_FRAMESPERSECOND_MUST_MATCH |
+        APO_FLAG_BITSPERSAMPLE_MUST_MATCH
+    ),
+    L"EQPLUS Microphone Processing Object",
     L"Copyright (c) EQPLUS",
     1,
     0,
@@ -214,13 +261,15 @@ class EQPlusAPO final
     , public IAudioSystemEffects2
 {
 public:
-    explicit EQPlusAPO(IUnknown* pUnkOuter)
+    explicit EQPlusAPO(IUnknown* pUnkOuter, bool isMic)
         : m_refCount(1)
         , m_pUnkOuter(pUnkOuter ? pUnkOuter : reinterpret_cast<IUnknown*>(static_cast<INonDelegatingUnknown*>(this)))
+        , m_isMic(isMic)
         , m_bIsInitialized(false)
         , m_bIsLocked(false)
         , m_loggedFirstProcess(false)
         , m_dsp(nullptr)
+        , m_micDsp(nullptr)
         , m_sampleRate(48000.0f)
         , m_channels(2)
         , m_lastVersion(0)
@@ -235,6 +284,10 @@ public:
         if (m_dsp) {
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
+        }
+        if (m_micDsp) {
+            eqplus_mic_dsp_destroy(m_micDsp);
+            m_micDsp = nullptr;
         }
         g_dllRefCount.fetch_sub(1, std::memory_order_relaxed);
     }
@@ -296,11 +349,18 @@ public:
 
     // IAudioProcessingObject
     STDMETHODIMP Reset() override {
-        if (m_bIsLocked && m_dsp) {
-            eqplus_dsp_destroy(m_dsp);
-            m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
-            m_lastVersion = 0;
-            pollLiveConfig(true);
+        if (m_bIsLocked) {
+            if (m_isMic && m_micDsp) {
+                eqplus_mic_dsp_destroy(m_micDsp);
+                m_micDsp = eqplus_mic_dsp_create(m_sampleRate, m_channels);
+                m_lastVersion = 0;
+                pollLiveConfig(true);
+            } else if (!m_isMic && m_dsp) {
+                eqplus_dsp_destroy(m_dsp);
+                m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
+                m_lastVersion = 0;
+                pollLiveConfig(true);
+            }
         }
         return S_OK;
     }
@@ -317,7 +377,7 @@ public:
         const size_t totalSize = sizeof(APO_REG_PROPERTIES) + 4 * sizeof(GUID);
         auto* props = static_cast<APO_REG_PROPERTIES*>(CoTaskMemAlloc(totalSize));
         if (!props) return E_OUTOFMEMORY;
-        std::memcpy(props, &g_regProps, sizeof(APO_REG_PROPERTIES));
+        std::memcpy(props, m_isMic ? &g_micRegProps : &g_regProps, sizeof(APO_REG_PROPERTIES));
         props->u32NumAPOInterfaces = 5;
         for (size_t i = 0; i < 5; ++i) {
             props->iidAPOInterfaceList[i] = g_apoInterfaces[i];
@@ -332,7 +392,8 @@ public:
         appendTrace(buf);
         if (cbDataSize >= sizeof(APOInitBaseStruct) && pbyData != nullptr) {
             auto* initBase = reinterpret_cast<APOInitBaseStruct*>(pbyData);
-            if (initBase->clsid != CLSID_EQPlusAPO) {
+            const CLSID expectedClsid = m_isMic ? CLSID_EQPlusMicAPO : CLSID_EQPlusAPO;
+            if (initBase->clsid != expectedClsid) {
                 appendTrace("Initialize: CLSID mismatch");
                 return APOERR_INVALID_APO_CLSID;
             }
@@ -397,7 +458,15 @@ public:
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
         }
-        m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
+        if (m_micDsp) {
+            eqplus_mic_dsp_destroy(m_micDsp);
+            m_micDsp = nullptr;
+        }
+        if (m_isMic) {
+            m_micDsp = eqplus_mic_dsp_create(m_sampleRate, m_channels);
+        } else {
+            m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
+        }
         m_lastVersion = 0;
         m_lastConfigPollMs = 0;
         m_loggedFirstProcess = false;
@@ -416,6 +485,10 @@ public:
         if (m_dsp) {
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
+        }
+        if (m_micDsp) {
+            eqplus_mic_dsp_destroy(m_micDsp);
+            m_micDsp = nullptr;
         }
         return S_OK;
     }
@@ -483,7 +556,11 @@ public:
             std::memcpy(outBuf, inBuf, static_cast<size_t>(frames) * m_channels * sizeof(float));
         }
 
-        if (m_dsp) {
+        if (m_isMic) {
+            if (m_micDsp) {
+                eqplus_mic_dsp_process(m_micDsp, outBuf, frames, m_channels);
+            }
+        } else if (m_dsp) {
             eqplus_dsp_process(m_dsp, outBuf, frames, m_channels);
         }
 
@@ -565,6 +642,33 @@ private:
     }
 
     void pollLiveConfig(bool force) {
+        if (m_isMic) {
+            if (!m_micDsp) return;
+            HANDLE hFile = CreateFileW(
+                LIVE_MIC_CONFIG_PATH,
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr
+            );
+            if (hFile == INVALID_HANDLE_VALUE) return;
+
+            LiveMicDspConfig cfg{};
+            DWORD bytesRead = 0;
+            BOOL ok = ReadFile(hFile, &cfg, sizeof(cfg), &bytesRead, nullptr);
+            CloseHandle(hFile);
+
+            if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_MIC_MAGIC) {
+                if (force || cfg.version != m_lastVersion) {
+                    m_lastVersion = cfg.version;
+                    eqplus_mic_dsp_update(m_micDsp, &cfg);
+                }
+            }
+            return;
+        }
+
         if (!m_dsp) return;
         HANDLE hFile = CreateFileW(
             LIVE_CONFIG_PATH,
@@ -592,7 +696,7 @@ private:
 
     void writeHeartbeat(uint64_t nowMs) {
         HANDLE hFile = CreateFileW(
-            HEARTBEAT_PATH,
+            m_isMic ? MIC_HEARTBEAT_PATH : HEARTBEAT_PATH,
             GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             nullptr,
@@ -615,23 +719,25 @@ private:
         CloseHandle(hFile);
     }
 
-    std::atomic<long> m_refCount;
-    IUnknown*         m_pUnkOuter;
-    bool              m_bIsInitialized;
-    bool              m_bIsLocked;
-    bool              m_loggedFirstProcess;
-    EqPlusApoHandle*  m_dsp;
-    float             m_sampleRate;
-    uint32_t          m_channels;
-    uint32_t          m_lastVersion;
-    uint64_t          m_lastConfigPollMs;
-    uint64_t          m_lastHeartbeatMs;
-    uint64_t          m_framesProcessed;
+    std::atomic<long>   m_refCount;
+    IUnknown*           m_pUnkOuter;
+    bool                m_isMic;
+    bool                m_bIsInitialized;
+    bool                m_bIsLocked;
+    bool                m_loggedFirstProcess;
+    EqPlusApoHandle*    m_dsp;
+    EqPlusMicApoHandle* m_micDsp;
+    float               m_sampleRate;
+    uint32_t            m_channels;
+    uint32_t            m_lastVersion;
+    uint64_t            m_lastConfigPollMs;
+    uint64_t            m_lastHeartbeatMs;
+    uint64_t            m_framesProcessed;
 };
 
 class EQPlusClassFactory final : public IClassFactory {
 public:
-    EQPlusClassFactory() : m_refCount(1) {
+    explicit EQPlusClassFactory(bool isMic) : m_refCount(1), m_isMic(isMic) {
         g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
     }
     ~EQPlusClassFactory() {
@@ -669,7 +775,7 @@ public:
             return CLASS_E_NOAGGREGATION;
         }
 
-        EQPlusAPO* apo = new (std::nothrow) EQPlusAPO(pUnkOuter);
+        EQPlusAPO* apo = new (std::nothrow) EQPlusAPO(pUnkOuter, m_isMic);
         if (!apo) return E_OUTOFMEMORY;
 
         HRESULT hr = apo->NonDelegatingQueryInterface(riid, ppv);
@@ -688,6 +794,7 @@ public:
 
 private:
     std::atomic<long> m_refCount;
+    bool              m_isMic;
 };
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID /*lpReserved*/) {
@@ -705,10 +812,15 @@ STDAPI DllCanUnloadNow() {
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
-    if (rclsid != CLSID_EQPlusAPO) {
+    bool isMic = false;
+    if (rclsid == CLSID_EQPlusAPO) {
+        isMic = false;
+    } else if (rclsid == CLSID_EQPlusMicAPO) {
+        isMic = true;
+    } else {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
-    EQPlusClassFactory* factory = new (std::nothrow) EQPlusClassFactory();
+    EQPlusClassFactory* factory = new (std::nothrow) EQPlusClassFactory(isMic);
     if (!factory) return E_OUTOFMEMORY;
     HRESULT hr = factory->QueryInterface(riid, ppv);
     factory->Release();

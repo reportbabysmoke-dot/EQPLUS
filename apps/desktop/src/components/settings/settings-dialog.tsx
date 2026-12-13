@@ -5,6 +5,7 @@ import {
   Check,
   ExternalLink,
   FolderOpen,
+  Gamepad2,
   HardDrive,
   Info,
   Keyboard,
@@ -13,7 +14,9 @@ import {
   Monitor,
   Palette,
   Play,
+  Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Trash2,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { useLang, useT, type AppLang } from '../../lib/i18n'
+import { QUICK_GAME_TEMPLATES, useAppProfiles } from '../../lib/app-profiles'
 import { SelectField } from '../ui/select-field'
 import {
   ACCENT_COLORS,
@@ -40,7 +44,7 @@ import {
   useStreamerSettings,
 } from '../../lib/streamer'
 import type { Equalizer } from '../../hooks/use-equalizer'
-import { clearAppCache, fetchStorageInfo, isTauriRuntime, openPath, pushMicMute, toggleTestSound, type StorageInfo } from '../../services/tauri'
+import { clearAppCache, fetchRunningProcesses, fetchStorageInfo, isTauriRuntime, openPath, pushMicMute, toggleTestSound, type StorageInfo } from '../../services/tauri'
 import { Switch } from '../ui/switch'
 import { AboutView } from '../../views/about-view'
 
@@ -114,41 +118,68 @@ const SYSTEM_TOGGLES = [
 
 const ZOOM_PRESETS = [0.9, 1, 1.1, 1.2]
 
-const HOTKEY_GROUPS = [
+type HotkeyItem = {
+  keys: string[]
+  action: string
+  actionEn: string
+  global?: boolean
+}
+
+const HOTKEY_GROUPS: Array<{ title: string; titleEn: string; items: HotkeyItem[] }> = [
+  {
+    title: 'Глобальные (работают поверх игр и в трее)',
+    titleEn: 'Global (works in fullscreen games & tray)',
+    items: [
+      {
+        keys: ['Ctrl', 'Shift', 'M'],
+        action: 'Экстренный мут микрофона (Panic Mute)',
+        actionEn: 'Emergency Microphone Mute (Panic Mute)',
+        global: true,
+      },
+      {
+        keys: ['Ctrl', 'Shift', 'S'],
+        action: 'Включить / отключить «Режим стримера»',
+        actionEn: 'Toggle Streamer Mode',
+        global: true,
+      },
+      {
+        keys: ['Ctrl', 'Shift', 'E'],
+        action: 'Включить / отключить обработку EQ (обход)',
+        actionEn: 'Toggle EQ Processing (Bypass)',
+        global: true,
+      },
+    ],
+  },
   {
     title: 'Навигация',
+    titleEn: 'Navigation',
     items: [
-      { keys: ['Ctrl', '1'], action: 'Открыть вкладку «Эквалайзер»' },
-      { keys: ['Ctrl', '2'], action: 'Открыть вкладку «Микшер»' },
-      { keys: ['Ctrl', '3'], action: 'Открыть вкладку «Устройства»' },
-      { keys: ['Ctrl', '4'], action: 'Открыть вкладку «Микрофон»' },
-      { keys: ['Ctrl', ','], action: 'Открыть окно «Настройки EQPlus»' },
+      { keys: ['Ctrl', '1'], action: 'Открыть вкладку «Эквалайзер»', actionEn: 'Open Equalizer tab' },
+      { keys: ['Ctrl', '2'], action: 'Открыть вкладку «Микшер»', actionEn: 'Open Mixer tab' },
+      { keys: ['Ctrl', '3'], action: 'Открыть вкладку «Устройства»', actionEn: 'Open Devices tab' },
+      { keys: ['Ctrl', '4'], action: 'Открыть вкладку «Микрофон»', actionEn: 'Open Microphone tab' },
+      { keys: ['Ctrl', ','], action: 'Открыть окно «Настройки EQPlus»', actionEn: 'Open EQPlus Settings' },
     ],
   },
   {
     title: 'Эквалайзер и звук',
+    titleEn: 'Equalizer & Audio',
     items: [
-      { keys: ['Ctrl', 'E'], action: 'Включить / отключить обработку EQ (обход)' },
-      { keys: ['Ctrl', 'R'], action: 'Сбросить полосы эквалайзера в 0 дБ' },
-      { keys: ['Ctrl', '↑'], action: 'Увеличить усиление выхода на +1 дБ' },
-      { keys: ['Ctrl', '↓'], action: 'Уменьшить усиление выхода на -1 дБ' },
-      { keys: ['ПКМ / 2×Клик'], action: 'Сбросить ползунок или крутилку на стандартное значение' },
-      { keys: ['Колесо мыши'], action: 'Точная подстройка крутилок (усиление, порог гейта)' },
-    ],
-  },
-  {
-    title: 'Режим стримера',
-    items: [
-      { keys: ['Ctrl', 'Shift', 'S'], action: 'Включить / отключить «Режим стримера»' },
-      { keys: ['Ctrl', 'Shift', 'M'], action: 'Экстренный мут микрофона Windows (Panic Mute)' },
+      { keys: ['Ctrl', 'E'], action: 'Включить / отключить обработку EQ (в окне)', actionEn: 'Toggle EQ processing (in-app)' },
+      { keys: ['Ctrl', 'R'], action: 'Сбросить полосы эквалайзера в 0 дБ', actionEn: 'Reset EQ bands to 0 dB' },
+      { keys: ['Ctrl', '↑'], action: 'Увеличить усиление выхода на +1 дБ', actionEn: 'Increase output gain by +1 dB' },
+      { keys: ['Ctrl', '↓'], action: 'Уменьшить усиление выхода на -1 дБ', actionEn: 'Decrease output gain by -1 dB' },
+      { keys: ['ПКМ / 2×Клик'], action: 'Сбросить ползунок или крутилку на стандартное значение', actionEn: 'Reset slider or knob to default value' },
+      { keys: ['Колесо мыши'], action: 'Точная подстройка крутилок (усиление, порог гейта)', actionEn: 'Fine-adjust knobs (gain, gate threshold)' },
     ],
   },
   {
     title: 'Интерфейс',
+    titleEn: 'Interface',
     items: [
-      { keys: ['Ctrl', 'Колесо'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)' },
-      { keys: ['Ctrl', '0'], action: 'Сбросить масштаб интерфейса на 100%' },
-      { keys: ['Esc'], action: 'Закрыть всплывающее окно лицензии или диалог' },
+      { keys: ['Ctrl', 'Колесо'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)', actionEn: 'Zoom interface in/out (85%–125%)' },
+      { keys: ['Ctrl', '0'], action: 'Сбросить масштаб интерфейса на 100%', actionEn: 'Reset interface zoom to 100%' },
+      { keys: ['Esc'], action: 'Закрыть всплывающее окно лицензии или диалог', actionEn: 'Close modal or dialog window' },
     ],
   },
 ]
@@ -184,6 +215,30 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
   const [zoom, setZoom] = useState<number>(() => (window as ZoomWindow).__EQPLUS_GET_ZOOM__?.() ?? 1)
   const [testingSound, setTestingSound] = useState(false)
   const [advNote, setAdvNote] = useState<string | null>(null)
+  const {
+    rules: appRules,
+    addRule: addAppRule,
+    removeRule: removeAppRule,
+    toggleRule: toggleAppRule,
+    updateRulePreset: updateAppRulePreset,
+  } = useAppProfiles()
+  const [runningProcs, setRunningProcs] = useState<string[]>([])
+  const [procsLoading, setProcsLoading] = useState(false)
+  const [newProcName, setNewProcName] = useState('')
+  const [newProcPresetId, setNewProcPresetId] = useState('gaming-steps')
+
+  const refreshRunningProcs = useCallback(() => {
+    setProcsLoading(true)
+    void fetchRunningProcesses()
+      .then((list) => setRunningProcs(list))
+      .finally(() => setProcsLoading(false))
+  }, [])
+
+  useEffect(() => {
+    if (open && tab === 'audio') {
+      refreshRunningProcs()
+    }
+  }, [open, tab, refreshRunningProcs])
 
   const refreshStorage = useCallback(() => {
     void fetchStorageInfo().then((data) => {
@@ -753,6 +808,155 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   </div>
                 </div>
               </section>
+
+              <section className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Gamepad2 className="size-3.5 text-accent" aria-hidden="true" />
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                      {t('Автопрофили по играм и приложениям', 'Game & App Auto-Profiles')}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshRunningProcs}
+                    disabled={procsLoading}
+                    className="inline-flex items-center gap-1 rounded border border-line bg-raised px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-fg disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn('size-3', procsLoading && 'animate-spin')} aria-hidden="true" />
+                    {t('Обновить процессы', 'Refresh processes')}
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4">
+                  <p className="text-xs font-normal leading-relaxed text-muted">
+                    {t(
+                      'Когда выбранная игра или программа запускается, EQPlus сам переключит пресет эквалайзера, а после закрытия вернёт ваш прошлый пресет.',
+                      'When a configured game or app starts, EQPlus automatically switches to its EQ preset and restores your previous preset when it closes.',
+                    )}
+                  </p>
+
+                  {/* Быстрые шаблоны игр и приложений */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-normal text-muted">{t('Быстро добавить:', 'Quick add:')}</span>
+                    {QUICK_GAME_TEMPLATES.map((tpl) => {
+                      const already = appRules.some((r) => r.processName === tpl.processName)
+                      return (
+                        <button
+                          key={tpl.processName}
+                          type="button"
+                          onClick={() => addAppRule(tpl.processName, tpl.label, tpl.suggestedPresetId)}
+                          className={cn(
+                            'rounded border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                            already
+                              ? 'border-accent/40 bg-accent/15 text-accent-soft'
+                              : 'border-line bg-raised text-fg/80 hover:border-accent/50 hover:text-fg',
+                          )}
+                        >
+                          {already ? '✓ ' : '+ '}
+                          {tpl.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Форма добавления своего процесса */}
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-line/70 bg-raised/50 p-3 sm:grid-cols-[1fr_1fr_auto]">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        {t('Процесс (.exe или имя)', 'Process (.exe or name)')}
+                      </label>
+                      <input
+                        type="text"
+                        list="eqplus-running-procs"
+                        value={newProcName}
+                        onChange={(e) => setNewProcName(e.target.value)}
+                        placeholder="cs2.exe, valorant, spotify..."
+                        className="h-8 rounded border border-line bg-bg px-2.5 text-xs font-normal text-fg placeholder:text-muted/60 focus:border-accent focus:outline-none"
+                      />
+                      <datalist id="eqplus-running-procs">
+                        {runningProcs.map((proc) => (
+                          <option key={proc} value={proc} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        {t('Пресет эквалайзера', 'EQ Preset')}
+                      </label>
+                      <SelectField
+                        value={newProcPresetId}
+                        onChange={setNewProcPresetId}
+                        options={eq.allPresets.map((p) => ({ value: p.id, label: p.name }))}
+                        className="text-xs"
+                      />
+                    </div>
+
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = newProcName.trim()
+                          if (!name) return
+                          const label = name.replace(/\.exe$/i, '')
+                          addAppRule(name, label, newProcPresetId)
+                          setNewProcName('')
+                        }}
+                        disabled={!newProcName.trim()}
+                        className="inline-flex h-8 items-center gap-1 rounded border border-accent/60 bg-accent/20 px-3 text-xs font-semibold text-accent-soft transition-colors hover:bg-accent/30 disabled:opacity-40"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        {t('Добавить', 'Add')}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Список активных правил */}
+                  {appRules.length === 0 ? (
+                    <div className="rounded border border-dashed border-line/70 px-3 py-3 text-center text-xs font-normal text-muted">
+                      {t(
+                        'Пока нет правил. Нажмите на игру выше или впишите имя процесса (например cs2.exe).',
+                        'No rules yet. Click a quick template above or enter any process name (e.g. cs2.exe).',
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col divide-y divide-line rounded-md border border-line bg-bg/40">
+                      {appRules.map((rule) => (
+                        <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-xs font-semibold text-fg">{rule.label}</span>
+                            <span className="font-mono text-[11px] font-normal text-muted">{rule.processName}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="w-44">
+                              <SelectField
+                                value={rule.presetId}
+                                onChange={(pid) => updateAppRulePreset(rule.id, pid)}
+                                options={eq.allPresets.map((p) => ({ value: p.id, label: p.name }))}
+                                className="text-xs"
+                              />
+                            </div>
+                            <Switch
+                              checked={rule.enabled}
+                              onChange={(v) => toggleAppRule(rule.id, v)}
+                              label={rule.label}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeAppRule(rule.id)}
+                              title={t('Удалить правило', 'Remove rule')}
+                              className="inline-flex size-7 items-center justify-center rounded border border-line bg-raised text-muted transition-colors hover:border-danger/60 hover:text-danger"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
           )}
 
@@ -1070,11 +1274,22 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               <div className="flex flex-col gap-5">
                 {HOTKEY_GROUPS.map((group) => (
                   <section key={group.title} className="flex flex-col gap-2">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{group.title}</h2>
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                      {t(group.title, group.titleEn)}
+                    </h2>
                     <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
                       {group.items.map((item) => (
                         <div key={item.action} className="flex items-center justify-between gap-4 px-4 py-2.5">
-                          <span className="text-[10pt] font-normal leading-tight text-fg/85">{item.action}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10pt] font-normal leading-tight text-fg/85">
+                              {t(item.action, item.actionEn)}
+                            </span>
+                            {item.global && (
+                              <span className="rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-accent-soft">
+                                {t('Глобально', 'Global')}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {item.keys.map((k, idx) => (
                               <span key={k} className="flex items-center gap-1">

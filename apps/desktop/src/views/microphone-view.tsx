@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Check, Mic, Sparkles } from 'lucide-react'
+import { Check, Mic, ShieldCheck, ShieldOff, Sparkles } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
+import { cn } from '../lib/cn'
 import { useT } from '../lib/i18n'
 import { isTauriRuntime, setMicCaptureActive } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
@@ -80,15 +81,19 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
 
   useEffect(() => {
     void setMicCaptureActive(true)
+    void eq.refreshMicApoStatus()
     return () => {
       void setMicCaptureActive(false)
     }
-  }, [])
+  }, [eq.refreshMicApoStatus])
 
   const left = useLive ? eq.telemetry.micLeftDb : sim.left
   const right = useLive ? eq.telemetry.micRightDb : sim.right
   const device = eq.inputDevices.find((d) => d.id === mic.deviceId) ?? eq.inputDevices[0]
   const activePreset = MIC_PRESETS.find((p) => p.id === selectedPresetId) ?? MIC_PRESETS[0]
+  const isLinux = eq.backendName === 'linux-pipewire'
+  const micApoActive = eq.micApoStatus.attachedToDevice || eq.micApoStatus.processingLive
+  const micModeSuffix = eq.micApoStatus.attachedMode ? ` (${eq.micApoStatus.attachedMode})` : ''
 
   const applySelectedPreset = () => {
     eq.setMic({
@@ -126,43 +131,16 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   return (
     <div className="flex h-full min-h-[560px] flex-col gap-4 p-5">
       <PageHeader
-        title={
-          <>
-            <span>{t('Микрофон', 'Microphone')}</span>
-            <span className="group relative inline-flex align-middle">
-              <button
-                type="button"
-                aria-label={t('Информация о тестовом режиме', 'Beta mode information')}
-                className="cursor-help rounded border border-hot/60 bg-hot/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-hot transition-colors hover:border-hot hover:bg-hot/25"
-              >
-                BETA
-              </button>
-              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-80 rounded-md border border-hot/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(239,68,68,0.35)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                <p className="mb-1 text-[13px] font-bold text-hot">
-                  {t('Тестовый режим (Beta)', 'Test mode (Beta)')}
-                </p>
-                <p className="text-fg/85">
-                  {t(
-                    'Сейчас эффекты микрофона (усиление, гейт и шумодав) работают только для прослушивания и проверки уровня внутри EQPlus.',
-                    'Currently, mic effects (gain, gate, and noise suppression) only apply to in-app monitoring and level metering.',
-                  )}
-                </p>
-                <p className="mt-1.5 text-fg/70">
-                  {t(
-                    'Глобальная обработка звука микрофона для Discord, OBS и игр пока не подключена (в работе).',
-                    'Global system-wide mic processing for Discord, OBS, and games is not yet active (work in progress).',
-                  )}
-                </p>
-              </div>
-            </span>
-          </>
-        }
-        description={`${t('Обработка входа', 'Input processing')} · ${formattedSpec}`}
+        title={t('Микрофон', 'Microphone')}
+        description={`${t('Системная обработка входа для Discord, OBS и игр', 'System-wide input processing for Discord, OBS & games')} · ${formattedSpec}`}
         actions={
           <SelectField
             label={t('Устройство ввода', 'Input device')}
             value={device?.id ?? ''}
-            onChange={(deviceId) => eq.setMic({ ...mic, deviceId })}
+            onChange={(deviceId) => {
+              eq.setMic({ ...mic, deviceId })
+              window.setTimeout(() => void eq.refreshMicApoStatus(), 150)
+            }}
             options={eq.inputDevices.map((d) => ({ value: d.id, label: d.name }))}
             icon={<Mic className="size-4" aria-hidden="true" />}
             className="w-72"
@@ -170,7 +148,89 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         }
       />
 
-      <Panel title={t('Пресеты микрофона (Beta)', 'Microphone presets (Beta)')} bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
+      <Panel
+        title={
+          isLinux
+            ? t('Системный микрофон PipeWire (Discord / OBS / Игры)', 'PipeWire System Microphone (Discord / OBS / Games)')
+            : t('Системная обработка микрофона EQPlus Mic APO (Discord / OBS / Игры)', 'EQPlus Mic APO System Processing (Discord / OBS / Games)')
+        }
+        bodyClassName="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5"
+        actions={
+          <span
+            className={cn(
+              'border px-2 py-0.5 font-pixel text-[11px] uppercase',
+              micApoActive
+                ? 'border-ok/50 bg-ok/15 text-ok'
+                : 'border-warn/50 bg-warn/10 text-warn',
+            )}
+          >
+            {eq.micApoStatus.processingLive
+              ? `${t('Активно обрабатывает микрофон', 'Processing mic live')}${micModeSuffix}`
+              : eq.micApoStatus.attachedToDevice
+                ? `${t('Подключён к микрофону', 'Attached to mic')}${micModeSuffix}`
+                : t('Не активирован', 'Not activated')}
+          </span>
+        }
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-fg/75">
+          <p className="text-[14px] font-semibold text-accent">
+            {isLinux
+              ? t(
+                  'Создаёт виртуальный микрофон «EQPlus Microphone» (PipeWire) с фильтром гула и усилением.',
+                  'Creates a virtual "EQPlus Microphone" (PipeWire) with rumble filter and gain boost.',
+                )
+              : t(
+                  'Применяет усиление (+24 дБ), гейт, фильтр шума и лимитер прямо к микрофону Windows во всех программах.',
+                  'Applies gain (+24 dB), noise gate, rumble filter, and limiter directly to your Windows microphone across all apps.',
+                )}
+          </p>
+          <span className="text-xs leading-relaxed text-fg/65">
+            {micApoActive
+              ? t(
+                  `Активен для «${device?.name ?? 'Микрофон'}»${micModeSuffix}. Все настройки ниже работают в Discord, OBS, Telegram и играх в реальном времени.`,
+                  `Active for "${device?.name ?? 'Microphone'}"${micModeSuffix}. All settings below apply to Discord, OBS, Telegram, and games in real time.`,
+                )
+              : isLinux
+                ? t(
+                    'Нажмите «Активировать», чтобы включить виртуальный микрофон PipeWire без прав root.',
+                    'Click "Activate" to enable the PipeWire virtual microphone without root privileges.',
+                  )
+                : t(
+                    'Нажмите «Активировать» и подтвердите UAC — EQPlus встроит Mic APO на выбранный микрофон без VB-Cable.',
+                    'Click "Activate" and approve UAC — EQPlus will attach Mic APO to your selected microphone without VB-Cable.',
+                  )}
+          </span>
+          {eq.micApoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.micApoMessage}</span>}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            disabled={eq.micApoBusy}
+            onClick={() => void eq.installMicApo()}
+            className="btn-pixel flex h-9 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
+          >
+            <ShieldCheck className="size-4" aria-hidden="true" />
+            {eq.micApoBusy
+              ? t('Установка...', 'Installing...')
+              : micApoActive
+                ? t('Переустановить', 'Reinstall')
+                : t('Активировать', 'Activate')}
+          </button>
+          {micApoActive && (
+            <button
+              type="button"
+              disabled={eq.micApoBusy}
+              onClick={() => void eq.uninstallMicApo()}
+              className="btn-pixel-red flex h-9 items-center gap-2 border border-hot/60 bg-hot/15 px-3 font-pixel text-xs uppercase text-hot hover:bg-hot/25 disabled:opacity-50"
+            >
+              <ShieldOff className="size-3.5" aria-hidden="true" />
+              {t('Отключить', 'Disable')}
+            </button>
+          )}
+        </div>
+      </Panel>
+
+      <Panel title={t('Пресеты микрофона', 'Microphone presets')} bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-end gap-4">
           <SelectField
             label={t('Профиль обработки', 'Processing profile')}

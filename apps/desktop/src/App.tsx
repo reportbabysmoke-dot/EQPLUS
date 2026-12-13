@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { listen } from '@tauri-apps/api/event'
 import { useEqualizer } from './hooks/use-equalizer'
+import { matchProcessRule, useAppProfiles } from './lib/app-profiles'
 import { shouldAutoMuteChannel, useStreamerSettings } from './lib/streamer'
 import {
   detectStreamingSoftware,
   fetchMicMute,
   fetchMixerChannels,
+  fetchRunningProcesses,
   isTauriRuntime,
   openSettingsWindow,
   pushMicMute,
@@ -37,6 +40,11 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const eq = useEqualizer()
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
+  const { rules: appProfileRules } = useAppProfiles()
+  const activeProfileRuleRef = useRef<string | null>(null)
+  const preProfilePresetRef = useRef<string | null>(null)
+  const appRulesRef = useRef(appProfileRules)
+  appRulesRef.current = appProfileRules
 
   // Храним, что именно мы сами замутили/включили при входе в Режим стримера, чтобы аккуратно вернуть обратно
   const autoMutedChannelsRef = useRef<Map<string, number>>(new Map())
@@ -65,6 +73,68 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
       updateStreamer({ micMuted: muted })
     })
   }, [isSettingsWindow, updateStreamer])
+
+  // Глобальные горячие клавиши из Rust (работают поверх игр и в трее)
+  useEffect(() => {
+    if (isSettingsWindow || !isTauriRuntime()) return
+    let unlisten: (() => void) | undefined
+    void listen<{ action: string; muted?: boolean }>('global-hotkey', (event) => {
+      const payload = event.payload
+      if (payload.action === 'mic-mute' && typeof payload.muted === 'boolean') {
+        updateStreamer({ micMuted: payload.muted })
+      } else if (payload.action === 'toggle-streamer') {
+        updateStreamer({ enabled: !streamerRef.current.enabled })
+      }
+    }).then((fn) => {
+      unlisten = fn
+    })
+    return () => {
+      unlisten?.()
+    }
+  }, [isSettingsWindow, updateStreamer])
+
+  // Автопереключение пресета по активной игре / программе (раз в 4 сек)
+  useEffect(() => {
+    if (isSettingsWindow || !isTauriRuntime()) return
+    const enabledCount = appProfileRules.filter((r) => r.enabled).length
+    if (enabledCount === 0) {
+      if (activeProfileRuleRef.current && preProfilePresetRef.current) {
+        eqRef.current.applyPreset(preProfilePresetRef.current)
+      }
+      activeProfileRuleRef.current = null
+      preProfilePresetRef.current = null
+      return
+    }
+    let cancelled = false
+    const poll = () => {
+      void fetchRunningProcesses().then((procs) => {
+        if (cancelled) return
+        const matched = matchProcessRule(procs, appRulesRef.current)
+        if (matched) {
+          if (activeProfileRuleRef.current !== matched.id) {
+            if (!activeProfileRuleRef.current) {
+              preProfilePresetRef.current = eqRef.current.presetId
+            }
+            activeProfileRuleRef.current = matched.id
+            eqRef.current.applyPreset(matched.presetId)
+          }
+        } else if (activeProfileRuleRef.current) {
+          const restore = preProfilePresetRef.current
+          activeProfileRuleRef.current = null
+          preProfilePresetRef.current = null
+          if (restore) {
+            eqRef.current.applyPreset(restore)
+          }
+        }
+      })
+    }
+    poll()
+    const timer = window.setInterval(poll, 4000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [isSettingsWindow, appProfileRules])
 
   // Если пользователь выключил Режим стримера вручную — сбрасываем флаг автовключения
   useEffect(() => {

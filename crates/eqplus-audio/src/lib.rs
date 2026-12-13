@@ -11,7 +11,7 @@ mod unix_backend;
 #[cfg(not(windows))]
 use unix_backend as platform;
 
-use eqplus_core::ipc::write_live_dsp_config;
+use eqplus_core::ipc::{write_live_dsp_config, write_live_mic_dsp_config};
 use eqplus_core::{
     AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, TelemetrySnapshot,
 };
@@ -56,6 +56,7 @@ impl AudioEngine {
         initial_device_id: String,
         initial_mic: MicSettings,
     ) -> Self {
+        let _ = write_live_mic_dsp_config(&initial_mic, true);
         let settings = Arc::new(Mutex::new(initial_settings.clamped()));
         let selected_device = Arc::new(Mutex::new(initial_device_id));
         let mic_settings = Arc::new(Mutex::new(initial_mic));
@@ -198,10 +199,56 @@ impl AudioEngine {
         }
     }
 
+    pub fn list_running_processes(&self) -> Vec<String> {
+        platform::list_running_processes()
+    }
+
+    pub fn mic_apo_status(&self) -> apo_installer::NativeApoStatus {
+        let dev = self.effective_mic_device_id();
+        apo_installer::get_mic_apo_status(&dev)
+    }
+
+    pub fn install_mic_apo(&self) -> Result<String, String> {
+        let dev = self.effective_mic_device_id();
+        let mic = self
+            .mic_settings
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default();
+        apo_installer::install_mic_apo(&dev, &mic)
+    }
+
+    pub fn uninstall_mic_apo(&self) -> Result<String, String> {
+        apo_installer::uninstall_mic_apo()
+    }
+
+    fn effective_mic_device_id(&self) -> String {
+        let dev = self
+            .mic_settings
+            .lock()
+            .map(|m| m.device_id.clone())
+            .unwrap_or_default();
+        let devices = platform::list_input_devices();
+        if !dev.is_empty() && devices.iter().any(|d| d.id == dev) {
+            return dev;
+        }
+        if let Some(default_dev) = devices.iter().find(|d| d.is_default) {
+            return default_dev.id.clone();
+        }
+        devices
+            .into_iter()
+            .next()
+            .map(|d| d.id)
+            .unwrap_or(dev)
+    }
+
     pub fn update_mic_settings(&self, next: MicSettings) {
         if let Ok(mut guard) = self.mic_settings.lock() {
-            *guard = next;
+            *guard = next.clone();
         }
+        let _ = write_live_mic_dsp_config(&next, true);
+        #[cfg(not(windows))]
+        unix_backend::update_live_mic(&next);
     }
 
     pub fn toggle_test_sound(&self) -> bool {
@@ -211,7 +258,6 @@ impl AudioEngine {
             false
         } else {
             self.test_sound_running.store(true, Ordering::SeqCst);
-            #[cfg(windows)]
             platform::spawn_test_sound_thread(
                 Arc::clone(&self.settings),
                 Arc::clone(&self.selected_device),

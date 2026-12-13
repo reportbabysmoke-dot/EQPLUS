@@ -1,7 +1,13 @@
-import { useState } from 'react'
-import { Check, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Check, Download, FileUp, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
 import { useT } from '../../lib/i18n'
+import {
+  exportPresetToAutoEqTxt,
+  exportPresetToJson,
+  parseImportedPreset,
+  triggerTextDownload,
+} from '../../lib/preset-io'
 import { maskDeviceName, useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
 import { SelectField } from '../ui/select-field'
@@ -14,6 +20,11 @@ export function EqToolbar({ eq }: EqToolbarProps) {
   const hideDevices = streamerActive && streamer.hideDeviceNames
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
+  const [ioOpen, setIoOpen] = useState(false)
+  const [importText, setImportText] = useState('')
+  const [importName, setImportName] = useState('')
+  const [importError, setImportError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const presetOptions = [
     ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: t('Свой', 'Custom') }] : []),
@@ -32,6 +43,37 @@ export function EqToolbar({ eq }: EqToolbarProps) {
     eq.saveCustomPreset(draftName)
     setDraftName('')
     setCreating(false)
+  }
+
+  const handleImportApply = () => {
+    const parsed = parseImportedPreset(importText, importName.trim() || 'AutoEQ Preset')
+    if (!parsed) {
+      setImportError(
+        t(
+          'Не удалось распознать пресет. Вставьте текст AutoEQ / Equalizer APO (.txt) или JSON пресета EQPlus.',
+          'Could not parse preset. Paste AutoEQ / Equalizer APO (.txt) or EQPlus JSON text.',
+        ),
+      )
+      return
+    }
+    eq.importCustomPreset(importName.trim() || parsed.name, parsed.bands, parsed.outputGainDb)
+    setImportError(null)
+    setImportText('')
+    setImportName('')
+    setIoOpen(false)
+  }
+
+  const handleFilePick = (file: File | undefined) => {
+    if (!file) return
+    const baseName = file.name.replace(/\.(txt|json)$/i, '')
+    if (!importName.trim()) setImportName(baseName)
+    const reader = new FileReader()
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : ''
+      setImportText(content)
+      setImportError(null)
+    }
+    reader.readAsText(file)
   }
 
   return (
@@ -118,6 +160,18 @@ export function EqToolbar({ eq }: EqToolbarProps) {
               >
                 <Plus className="size-4" aria-hidden="true" />
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportError(null)
+                  setIoOpen(true)
+                }}
+                title={t('Импорт / Экспорт пресетов (AutoEQ .txt / EQPlus .json)', 'Import / Export presets (AutoEQ .txt / EQPlus .json)')}
+                aria-label={t('Импорт и экспорт пресетов', 'Import and export presets')}
+                className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent outline-none hover:border-accent hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60"
+              >
+                <Upload className="size-4" aria-hidden="true" />
+              </button>
               {isUserPreset && (
                 <button
                   type="button"
@@ -177,6 +231,131 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           />
         </button>
       </div>
+
+      {ioOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onClick={() => setIoOpen(false)}
+        >
+          <div
+            className="flex w-full max-w-lg flex-col gap-4 rounded-lg border border-accent/40 bg-panel p-5 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.9)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line pb-2.5">
+              <div>
+                <h2 className="text-base font-semibold text-fg">
+                  {t('Импорт / Экспорт пресетов (AutoEQ)', 'Import / Export Presets (AutoEQ)')}
+                </h2>
+                <p className="text-xs text-muted">
+                  {t(
+                    'Поддерживаются EQPlus .json и профили наушников AutoEQ / Equalizer APO (.txt)',
+                    'Supports EQPlus .json and AutoEQ / Equalizer APO headphone profiles (.txt)',
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIoOpen(false)}
+                className="flex size-8 items-center justify-center rounded border border-line bg-raised text-muted hover:text-fg"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={importName}
+                  onChange={(e) => setImportName(e.target.value)}
+                  placeholder={t('Название пресета (например, DT 770 Pro)', 'Preset name (e.g., DT 770 Pro)')}
+                  className="h-9 flex-1 rounded border border-line bg-raised px-3 text-sm text-fg outline-none placeholder:text-muted focus:border-accent"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".txt,.json"
+                  className="hidden"
+                  onChange={(e) => handleFilePick(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded border border-accent/40 bg-raised px-3 text-xs font-semibold text-fg hover:border-accent"
+                >
+                  <FileUp className="size-3.5 text-accent" aria-hidden="true" />
+                  {t('Файл .txt/.json', 'Pick .txt/.json')}
+                </button>
+              </div>
+
+              <textarea
+                rows={6}
+                value={importText}
+                onChange={(e) => {
+                  setImportText(e.target.value)
+                  setImportError(null)
+                }}
+                placeholder={t(
+                  'Вставьте сюда текст AutoEQ / Equalizer APO:\nPreamp: -4.2 dB\nFilter 1: ON PK Fc 62 Hz Gain 3.5 dB Q 1.41\n...',
+                  'Paste AutoEQ / Equalizer APO text here:\nPreamp: -4.2 dB\nFilter 1: ON PK Fc 62 Hz Gain 3.5 dB Q 1.41\n...',
+                )}
+                className="w-full rounded border border-line bg-base p-2.5 font-mono text-xs text-fg outline-none placeholder:text-muted/70 focus:border-accent"
+              />
+
+              {importError && <p className="text-xs text-hot">{importError}</p>}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleImportApply}
+                  disabled={!importText.trim()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded border border-accent bg-accent px-4 text-xs font-semibold text-base disabled:opacity-45"
+                >
+                  <Check className="size-3.5" aria-hidden="true" />
+                  {t('Импортировать и применить', 'Import & Apply')}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+              <span className="text-xs text-muted">{t('Экспорт текущей кривой:', 'Export current curve:')}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const safeName = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+                    triggerTextDownload(
+                      `${safeName}.json`,
+                      exportPresetToJson(eq.presetName || 'Custom', eq.settings.bands, eq.outputGain),
+                      'application/json;charset=utf-8',
+                    )
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded border border-line bg-raised px-3 text-xs text-fg hover:border-accent/60"
+                >
+                  <Download className="size-3.5 text-accent" aria-hidden="true" />
+                  EQPlus .json
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const safeName = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+                    triggerTextDownload(
+                      `${safeName}_AutoEQ.txt`,
+                      exportPresetToAutoEqTxt(eq.presetName || 'Custom', eq.settings.bands, eq.outputGain),
+                    )
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded border border-line bg-raised px-3 text-xs text-fg hover:border-accent/60"
+                >
+                  <Download className="size-3.5 text-accent" aria-hidden="true" />
+                  AutoEQ .txt
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   )
 }

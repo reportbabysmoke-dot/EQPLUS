@@ -297,3 +297,48 @@ export async function pushMicMute(muted: boolean): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('set_mic_mute', { muted })
 }
+
+export async function fetchMicApoStatus(): Promise<NativeApoStatus | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<NativeApoStatus>('get_mic_apo_status')
+}
+
+export async function installEqplusMicApo(): Promise<string> {
+  if (!isTauriRuntime()) return 'Только в десктопной версии EQPlus.'
+  return invoke<string>('install_eqplus_mic_apo')
+}
+
+export async function uninstallEqplusMicApo(): Promise<string> {
+  if (!isTauriRuntime()) return 'Только в десктопной версии EQPlus.'
+  return invoke<string>('uninstall_eqplus_mic_apo')
+}
+
+export async function fetchRunningProcesses(): Promise<string[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<string[]>('get_running_processes')
+}
+
+export type BackendUserPreset = {
+  id: string
+  name: string
+  bands: number[]
+  bass: number
+  clarity: number
+  treble: number
+  outputGainDb?: number
+}
+
+export async function fetchUserPresetFiles(): Promise<BackendUserPreset[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<BackendUserPreset[]>('list_user_preset_files')
+}
+
+export async function saveUserPresetFile(preset: BackendUserPreset): Promise<string | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<string>('save_user_preset_file', { preset })
+}
+
+export async function deleteUserPresetFile(id: string): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('delete_user_preset_file', { id })
+}

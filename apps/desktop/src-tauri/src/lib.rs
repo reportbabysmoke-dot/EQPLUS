@@ -8,10 +8,11 @@ use eqplus_core::{
     presets_dir, save_persisted_state, settings_dir, AppPreferences, AudioDeviceInfo, EqSettings,
     InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, TelemetrySnapshot,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 
 struct AppState {
@@ -312,6 +313,113 @@ fn toggle_test_sound(app: State<'_, AppState>) -> bool {
 #[tauri::command]
 fn get_apo_status(app: State<'_, AppState>) -> NativeApoStatus {
     app.engine.native_apo_status()
+}
+
+#[tauri::command]
+fn get_mic_apo_status(app: State<'_, AppState>) -> NativeApoStatus {
+    app.engine.mic_apo_status()
+}
+
+#[tauri::command]
+fn install_eqplus_mic_apo(app: State<'_, AppState>) -> Result<String, String> {
+    let res = app.engine.install_mic_apo();
+    match &res {
+        Ok(msg) => debug_log::log_line("INFO", "mic-apo", &format!("install_mic_apo OK: {msg}")),
+        Err(err) => debug_log::log_line("ERROR", "mic-apo", &format!("install_mic_apo ERR: {err}")),
+    }
+    res
+}
+
+#[tauri::command]
+fn uninstall_eqplus_mic_apo(app: State<'_, AppState>) -> Result<String, String> {
+    let res = app.engine.uninstall_mic_apo();
+    match &res {
+        Ok(msg) => debug_log::log_line("INFO", "mic-apo", &format!("uninstall_mic_apo OK: {msg}")),
+        Err(err) => debug_log::log_line("ERROR", "mic-apo", &format!("uninstall_mic_apo ERR: {err}")),
+    }
+    res
+}
+
+#[tauri::command]
+fn get_running_processes(app: State<'_, AppState>) -> Vec<String> {
+    app.engine.list_running_processes()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserPresetFile {
+    id: String,
+    name: String,
+    bands: [f32; 10],
+    bass: f32,
+    clarity: f32,
+    treble: f32,
+    #[serde(default)]
+    output_gain_db: Option<f32>,
+}
+
+fn sanitize_preset_filename(id: &str) -> String {
+    let cleaned: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "preset".into()
+    } else {
+        cleaned
+    }
+}
+
+#[tauri::command]
+fn list_user_preset_files() -> Vec<UserPresetFile> {
+    let Some(dir) = presets_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(preset) = serde_json::from_str::<UserPresetFile>(&raw) {
+                out.push(preset);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+#[tauri::command]
+fn save_user_preset_file(preset: UserPresetFile) -> Result<String, String> {
+    let dir = presets_dir().ok_or_else(|| "Не найдена папка пресетов".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&preset.id)));
+    let json = serde_json::to_string_pretty(&preset).map_err(|e| e.to_string())?;
+    std::fs::write(&file_path, json).map_err(|e| e.to_string())?;
+    Ok(file_path.display().to_string())
+}
+
+#[tauri::command]
+fn delete_user_preset_file(id: String) -> Result<(), String> {
+    let Some(dir) = presets_dir() else {
+        return Ok(());
+    };
+    let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&id)));
+    if file_path.is_file() {
+        std::fs::remove_file(file_path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1290,6 +1398,7 @@ pub fn run() {
 
     let run_result = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
@@ -1297,6 +1406,65 @@ pub fn run() {
             tray_mixer_hidden_at: Mutex::new(None),
         })
         .setup(move |app| {
+            // Глобальные горячие клавиши (работают поверх игр и при свёрнутом окне в трее)
+            #[cfg(desktop)]
+            {
+                let register_hotkey = |combo: &str, action: &'static str| {
+                    if let Ok(shortcut) = combo.parse::<Shortcut>() {
+                        let res = app.global_shortcut().on_shortcut(shortcut, move |app_handle, _sc, event| {
+                            if event.state != ShortcutState::Pressed {
+                                return;
+                            }
+                            match action {
+                                "mic-mute" => {
+                                    let st = app_handle.state::<AppState>();
+                                    let next = !st.engine.get_mic_mute();
+                                    let _ = st.engine.set_mic_mute(next);
+                                    let _ = app_handle.emit(
+                                        "global-hotkey",
+                                        serde_json::json!({ "action": "mic-mute", "muted": next }),
+                                    );
+                                }
+                                "toggle-streamer" => {
+                                    let _ = app_handle.emit(
+                                        "global-hotkey",
+                                        serde_json::json!({ "action": "toggle-streamer" }),
+                                    );
+                                }
+                                "toggle-eq" => {
+                                    let st = app_handle.state::<AppState>();
+                                    let updated = if let Ok(mut guard) = st.persisted.lock() {
+                                        guard.eq.enabled = !guard.eq.enabled;
+                                        let applied = st.engine.update_eq(guard.eq.clone());
+                                        guard.eq = applied.clone();
+                                        let _ = save_persisted_state(&guard);
+                                        Some(applied)
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(eq) = updated {
+                                        let _ = app_handle.emit("eq-settings-updated", &eq);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        });
+                        if let Err(err) = res {
+                            debug_log::log_line(
+                                "WARN",
+                                "hotkeys",
+                                &format!("global shortcut {combo} unavailable: {err}"),
+                            );
+                        } else {
+                            debug_log::log_line("INFO", "hotkeys", &format!("registered global shortcut: {combo}"));
+                        }
+                    }
+                };
+                register_hotkey("ctrl+shift+m", "mic-mute");
+                register_hotkey("ctrl+shift+s", "toggle-streamer");
+                register_hotkey("ctrl+shift+e", "toggle-eq");
+            }
+
             let st_ref = app.state::<AppState>();
             let exe_str = std::env::current_exe()
                 .map(|p| p.display().to_string())
@@ -1605,6 +1773,13 @@ pub fn run() {
             get_apo_status,
             install_eqplus_apo,
             uninstall_eqplus_apo,
+            get_mic_apo_status,
+            install_eqplus_mic_apo,
+            uninstall_eqplus_mic_apo,
+            get_running_processes,
+            list_user_preset_files,
+            save_user_preset_file,
+            delete_user_preset_file,
             get_about_info,
             check_for_update,
             install_update,

@@ -1,13 +1,16 @@
-use crate::EqSettings;
+use crate::{EqSettings, MicSettings};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const LIVE_DSP_MAGIC: u32 = 0x4551_5031; // "EQP1"
+pub const LIVE_MIC_MAGIC: u32 = 0x4551_4D31; // "EQM1"
 pub const APO_STATUS_MAGIC: u32 = 0x4551_5331; // "EQS1"
 pub const EQPLUS_APO_CLSID: &str = "{E9A15C10-4D2B-4E8A-9F71-52B8E0742026}";
+pub const EQPLUS_MIC_APO_CLSID: &str = "{E9A15C11-4D2B-4E8A-9F71-52B8E0742026}";
 
 static CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
+static MIC_CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
 
 /// Фиксированная C-совместимая бинарная структура, записываемая `eqplus by rbs.exe`
 /// и считываемая в реальном времени модулем `eqplus_apo.dll` внутри Windows `audiodg.exe`.
@@ -129,8 +132,73 @@ pub fn live_dsp_config_path() -> PathBuf {
     shared_data_dir().join("live_dsp.bin")
 }
 
+pub fn live_mic_dsp_config_path() -> PathBuf {
+    shared_data_dir().join("live_mic_dsp.bin")
+}
+
 pub fn apo_heartbeat_path() -> PathBuf {
     shared_data_dir().join("apo_status.bin")
+}
+
+pub fn mic_apo_heartbeat_path() -> PathBuf {
+    shared_data_dir().join("mic_apo_status.bin")
+}
+
+/// C-совместимая структура живой конфигурации обработки микрофона для `eqplus_apo.dll` (`CLSID_EQPlusMicAPO`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct LiveMicDspConfig {
+    pub magic: u32,
+    pub version: u32,
+    pub enabled: u32,
+    pub noise_suppression: u32,
+    pub echo_cancellation: u32,
+    pub input_gain_db: f32,
+    pub gate_threshold_db: f32,
+    pub _pad: u32,
+}
+
+impl LiveMicDspConfig {
+    pub fn from_settings(mic: &MicSettings, enabled: bool) -> Self {
+        let version = MIC_CONFIG_VERSION.fetch_add(1, Ordering::SeqCst);
+        Self {
+            magic: LIVE_MIC_MAGIC,
+            version,
+            enabled: u32::from(enabled),
+            noise_suppression: u32::from(mic.noise_suppression),
+            echo_cancellation: u32::from(mic.echo_cancellation),
+            input_gain_db: mic.input_gain_db.clamp(-24.0, 24.0),
+            gate_threshold_db: mic.gate_threshold_db.clamp(-24.0, 24.0),
+            _pad: 0,
+        }
+    }
+
+    pub fn to_bytes(&self) -> [u8; std::mem::size_of::<Self>()] {
+        unsafe { std::mem::transmute_copy(self) }
+    }
+}
+
+/// Записывает бинарную конфигурацию DSP микрофона в `C:\ProgramData\EQPLUS\live_mic_dsp.bin`.
+pub fn write_live_mic_dsp_config(mic: &MicSettings, enabled: bool) -> bool {
+    let dir = shared_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = live_mic_dsp_config_path();
+    let cfg = LiveMicDspConfig::from_settings(mic, enabled);
+    fs::write(&path, cfg.to_bytes()).is_ok()
+}
+
+/// Читает сигнал активности Capture APO микрофона и проверяет, обновлялся ли он недавно (< 4 с).
+pub fn read_mic_apo_heartbeat() -> Option<(ApoHeartbeat, bool)> {
+    let path = mic_apo_heartbeat_path();
+    let meta = fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok()?;
+    let fresh = modified
+        .elapsed()
+        .map(|d| d.as_secs() <= 4)
+        .unwrap_or(false);
+    let bytes = fs::read(&path).ok()?;
+    let hb = ApoHeartbeat::from_bytes(&bytes)?;
+    Some((hb, fresh))
 }
 
 /// Записывает бинарную конфигурацию DSP в `C:\ProgramData\EQPLUS\live_dsp.bin`, чтобы `eqplus_apo.dll`

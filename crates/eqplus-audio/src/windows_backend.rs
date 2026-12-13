@@ -223,6 +223,44 @@ pub fn detect_streaming_software() -> Option<String> {
     }
 }
 
+/// Возвращает список уникальных имён запущенных процессов (в нижнем регистре) для автопрофилей по играм/программам.
+pub fn list_running_processes() -> Vec<String> {
+    use std::collections::BTreeSet;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut set = BTreeSet::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return Vec::new();
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snap, &mut entry).is_ok() {
+            loop {
+                let end = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..end]).to_lowercase();
+                if !exe.is_empty() {
+                    set.insert(exe);
+                }
+                if Process32NextW(snap, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    set.into_iter().collect()
+}
+
 /// Возвращает состояние системного мута микрофона Windows (eCapture).
 pub fn get_mic_mute(device_id: &str) -> bool {
     unsafe {

@@ -2,27 +2,37 @@ use eqplus_core::{
     AudioDeviceInfo, DeviceKind, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
     TelemetrySnapshot, BAND_FREQS,
 };
+use eqplus_dsp::{linear_to_dbfs, MultiChannelEqDsp, SpectrumAnalyzerDsp};
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::f32::consts::PI;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const EQPLUS_SINK_NAME: &str = "eqplus_sink";
 const EQPLUS_PLAYBACK_NAME: &str = "eqplus_playback";
+const EQPLUS_MIC_SOURCE_NAME: &str = "eqplus_mic";
+const EQPLUS_MIC_CAPTURE_NAME: &str = "eqplus_mic_capture";
 
 #[derive(Default)]
 struct LinuxAudioState {
     child: Option<Child>,
     target_sink: Option<String>,
     cached_node_id: Option<u32>,
+    mic_child: Option<Child>,
+    target_source: Option<String>,
+    cached_mic_node_id: Option<u32>,
     last_master_vol: u8,
     last_master_muted: bool,
     last_balance: f32,
     last_settings: EqSettings,
+    last_mic_settings: MicSettings,
 }
 
 fn state() -> &'static Mutex<LinuxAudioState> {
@@ -272,7 +282,7 @@ pub fn list_input_devices() -> Vec<InputDeviceInfo> {
     if let Some(Value::Array(sources)) = pactl_json(&["list", "sources"]) {
         for src in sources {
             let name = src.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if name.is_empty() || name.ends_with(".monitor") {
+            if name.is_empty() || name.ends_with(".monitor") || name == EQPLUS_MIC_SOURCE_NAME {
                 continue;
             }
             if src.get("monitor_of_sink").and_then(|v| v.as_str()).is_some() {
@@ -536,6 +546,29 @@ pub fn detect_streaming_software() -> Option<String> {
         }
     }
     None
+}
+
+pub fn list_running_processes() -> Vec<String> {
+    let mut set = BTreeSet::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    for entry in entries.flatten() {
+        let fname = entry.file_name();
+        let Some(pid_str) = fname.to_str() else {
+            continue;
+        };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(comm) = fs::read_to_string(entry.path().join("comm")) {
+            let low = comm.trim().to_ascii_lowercase();
+            if !low.is_empty() {
+                set.insert(low);
+            }
+        }
+    }
+    set.into_iter().collect()
 }
 
 fn is_child_alive(child: &mut Option<Child>) -> bool {
@@ -851,7 +884,7 @@ pub fn uninstall_pipewire_eq() -> Result<String, String> {
 }
 
 pub fn shutdown_pipewire_eq() {
-    let restore_sink = {
+    let (restore_sink, restore_src) = {
         let Ok(mut st) = state().lock() else {
             return;
         };
@@ -860,10 +893,18 @@ pub fn shutdown_pipewire_eq() {
             let _ = old.wait();
         }
         st.cached_node_id = None;
-        st.target_sink.clone()
+        if let Some(mut old_mic) = st.mic_child.take() {
+            let _ = old_mic.kill();
+            let _ = old_mic.wait();
+        }
+        st.cached_mic_node_id = None;
+        (st.target_sink.clone(), st.target_source.clone())
     };
     if let Some(sink) = restore_sink {
         let _ = run_ok("pactl", &["set-default-sink", &sink]);
+    }
+    if let Some(src) = restore_src {
+        let _ = run_ok("pactl", &["set-default-source", &src]);
     }
 }
 
@@ -874,23 +915,529 @@ pub fn is_pipewire_eq_running() -> bool {
         .unwrap_or(false)
 }
 
+pub fn is_pipewire_mic_running() -> bool {
+    state()
+        .lock()
+        .map(|mut st| is_child_alive(&mut st.mic_child))
+        .unwrap_or(false)
+}
+
 pub fn is_pipewire_available() -> bool {
     run_ok("pipewire", &["--version"])
+}
+
+fn pipewire_mic_conf_path() -> PathBuf {
+    eqplus_core::settings_dir()
+        .unwrap_or_else(eqplus_core::app_temp_dir)
+        .join("pipewire-mic.conf")
+}
+
+fn pipewire_mic_enabled_marker() -> PathBuf {
+    eqplus_core::settings_dir()
+        .unwrap_or_else(eqplus_core::app_temp_dir)
+        .join("pipewire_mic_enabled")
+}
+
+fn build_pipewire_mic_config(target_source: Option<&str>, mic: &MicSettings) -> String {
+    let hp_freq = if mic.noise_suppression { 85.0 } else { 10.0 };
+    let target_prop = target_source
+        .filter(|t| !t.is_empty() && *t != "@DEFAULT_SOURCE@" && *t != EQPLUS_MIC_SOURCE_NAME)
+        .map(|t| format!("                target.object = \"{}\"\n", t.replace('"', "")))
+        .unwrap_or_default();
+
+    format!(
+        r#"context.properties = {{
+    log.level = 0
+}}
+
+context.spa-libs = {{
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}}
+
+context.modules = [
+    {{ name = libpipewire-module-rt
+        flags = [ ifexists nofail ]
+    }}
+    {{ name = libpipewire-module-protocol-native }}
+    {{ name = libpipewire-module-client-node }}
+    {{ name = libpipewire-module-adapter }}
+    {{ name = libpipewire-module-filter-chain
+        args = {{
+            node.description = "EQPlus Microphone"
+            media.name       = "EQPlus Microphone"
+            filter.graph = {{
+                nodes = [
+                    {{
+                        type  = builtin
+                        name  = mic_hpf
+                        label = bq_highpass
+                        control = {{ "Freq" = {hp_freq:.1} "Q" = 0.707 }}
+                    }}
+                ]
+            }}
+            audio.channels = 1
+            audio.position = [ MONO ]
+            capture.props = {{
+                node.name      = "{EQPLUS_MIC_CAPTURE_NAME}"
+                node.passive   = true
+{target_prop}            }}
+            playback.props = {{
+                node.name      = "{EQPLUS_MIC_SOURCE_NAME}"
+                media.class    = Audio/Source
+                priority.session = 1500
+            }}
+        }}
+    }}
+]
+"#
+    )
+}
+
+fn find_pw_node_id_by_name(target_name: &str) -> Option<u32> {
+    let text = run_stdout("pw-dump", &[])?;
+    let Value::Array(items) = serde_json::from_str(&text).ok()? else {
+        return None;
+    };
+    for obj in items {
+        let is_node = obj
+            .get("type")
+            .and_then(|v| v.as_str())
+            .map(|t| t == "PipeWire:Interface:Node")
+            .unwrap_or(false);
+        if !is_node {
+            continue;
+        }
+        let name = obj
+            .get("info")
+            .and_then(|i| i.get("props"))
+            .and_then(|p| p.get("node.name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if name == target_name {
+            if let Some(id) = obj.get("id").and_then(|v| v.as_u64()) {
+                return Some(id as u32);
+            }
+        }
+    }
+    None
+}
+
+fn apply_eqplus_mic_gain(mic: &MicSettings) {
+    let pct = (100.0 * 10_f32.powf(mic.input_gain_db.clamp(-24.0, 24.0) / 20.0))
+        .round()
+        .clamp(0.0, 250.0) as u32;
+    let arg = format!("{pct}%");
+    let _ = run_ok("pactl", &["set-source-volume", EQPLUS_MIC_SOURCE_NAME, &arg]);
+}
+
+pub fn update_live_mic(mic: &MicSettings) {
+    let (alive, cached_id) = {
+        let Ok(mut st) = state().lock() else {
+            return;
+        };
+        st.last_mic_settings = mic.clone();
+        (is_child_alive(&mut st.mic_child), st.cached_mic_node_id)
+    };
+    if !alive {
+        return;
+    }
+
+    let node_id = cached_id.or_else(|| {
+        let found = find_pw_node_id_by_name(EQPLUS_MIC_SOURCE_NAME);
+        if let (Some(id), Ok(mut st)) = (found, state().lock()) {
+            st.cached_mic_node_id = Some(id);
+        }
+        found
+    });
+
+    if let Some(id) = node_id {
+        let hp_freq = if mic.noise_suppression { 85.0 } else { 10.0 };
+        let payload = format!("{{ params = [ \"mic_hpf:Freq\" {hp_freq:.1} ] }}");
+        let id_s = id.to_string();
+        if !run_ok("pw-cli", &["set-param", &id_s, "Props", &payload]) {
+            if let Ok(mut st) = state().lock() {
+                st.cached_mic_node_id = None;
+            }
+        }
+    }
+    apply_eqplus_mic_gain(mic);
+}
+
+pub fn install_pipewire_mic(device_id: &str, mic: &MicSettings) -> Result<String, String> {
+    if !is_pipewire_available() {
+        return Err("PipeWire не найден. Установите pipewire, pipewire-pulse и wireplumber.".into());
+    }
+    let target = if device_id.is_empty() || device_id == EQPLUS_MIC_SOURCE_NAME {
+        current_default_source().filter(|s| s != EQPLUS_MIC_SOURCE_NAME)
+    } else {
+        Some(device_id.to_string())
+    };
+
+    if let Ok(mut st) = state().lock() {
+        if let Some(mut old) = st.mic_child.take() {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        st.cached_mic_node_id = None;
+        st.last_mic_settings = mic.clone();
+        if target.is_some() {
+            st.target_source = target.clone();
+        }
+    }
+
+    let conf_path = pipewire_mic_conf_path();
+    if let Some(parent) = conf_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let conf_text = build_pipewire_mic_config(target.as_deref(), mic);
+    fs::write(&conf_path, conf_text).map_err(|e| format!("Не удалось записать конфиг PipeWire Mic: {e}"))?;
+
+    let mut child = Command::new("pipewire")
+        .arg("-c")
+        .arg(&conf_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить PipeWire Mic Filter-Chain: {e}"))?;
+
+    thread::sleep(Duration::from_millis(380));
+    if let Ok(Some(status)) = child.try_wait() {
+        return Err(format!("PipeWire Mic Filter-Chain завершился с кодом {status}"));
+    }
+
+    let node_id = find_pw_node_id_by_name(EQPLUS_MIC_SOURCE_NAME);
+    if let Ok(mut st) = state().lock() {
+        st.mic_child = Some(child);
+        st.cached_mic_node_id = node_id;
+    }
+
+    let _ = fs::write(pipewire_mic_enabled_marker(), "1");
+    let _ = run_ok("pactl", &["set-default-source", EQPLUS_MIC_SOURCE_NAME]);
+    apply_eqplus_mic_gain(mic);
+
+    Ok("Виртуальный микрофон «EQPlus Microphone» (PipeWire) активирован для Discord, OBS и игр.".into())
+}
+
+pub fn uninstall_pipewire_mic() -> Result<String, String> {
+    let restore = {
+        let mut st = state().lock().map_err(|e| e.to_string())?;
+        if let Some(mut old) = st.mic_child.take() {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        st.cached_mic_node_id = None;
+        st.target_source.clone()
+    };
+    let _ = fs::remove_file(pipewire_mic_enabled_marker());
+    if let Some(src) = restore {
+        let _ = run_ok("pactl", &["set-default-source", &src]);
+    }
+    Ok("Виртуальный микрофон PipeWire отключён.".into())
+}
+
+/// Встроенный тестовый аудиосигнал на Linux (бас + аккорд + хэт) через `pacat` (pipewire-pulse).
+pub fn spawn_test_sound_thread(
+    settings: Arc<Mutex<EqSettings>>,
+    _selected_device: Arc<Mutex<String>>,
+    running: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        let mut child = match Command::new("pacat")
+            .args([
+                "--playback",
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=2",
+                "--latency-msec=40",
+                "--client-name=EQPlus Test",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => {
+                running.store(false, Ordering::SeqCst);
+                return;
+            }
+        };
+
+        let Some(mut stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            running.store(false, Ordering::SeqCst);
+            return;
+        };
+
+        const SR: f32 = 48_000.0;
+        const FRAMES: usize = 960; // 20 ms
+        let init_eq = settings.lock().map(|g| g.clone()).unwrap_or_default();
+        let mut dsp = MultiChannelEqDsp::new(SR, 2, &init_eq);
+        let mut last_eq = init_eq;
+        let mut sample_idx: u64 = 0;
+        let mut rng: u32 = 0x1234_5678;
+        let mut float_buf = vec![0.0_f32; FRAMES * 2];
+        let mut byte_buf = vec![0u8; FRAMES * 2 * 4];
+
+        while running.load(Ordering::Relaxed) {
+            if let Ok(cur) = settings.lock() {
+                if *cur != last_eq {
+                    dsp.update_settings(&cur);
+                    last_eq = cur.clone();
+                }
+            }
+
+            let pw_eq_active = is_pipewire_eq_running();
+            for i in 0..FRAMES {
+                let t = sample_idx as f32 / SR;
+                let beat_pos = (t * 2.0) % 1.0;
+                let kick_env = (-beat_pos * 12.0).exp();
+                let kick_f = 55.0 + 75.0 * (-beat_pos * 28.0).exp();
+                let kick = (2.0 * PI * kick_f * t).sin() * kick_env * 0.28;
+
+                let bass = (2.0 * PI * 65.41 * t).sin() * 0.16;
+                let chord = ((2.0 * PI * 261.63 * t).sin()
+                    + (2.0 * PI * 329.63 * t).sin()
+                    + (2.0 * PI * 392.00 * t).sin())
+                    * 0.06;
+
+                rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                let white = ((rng >> 9) as f32 / ((1u32 << 23) as f32)) * 2.0 - 1.0;
+                let hat_pos = (t * 4.0) % 1.0;
+                let hat = white * (-hat_pos * 38.0).exp() * 0.05;
+
+                let s = (kick + bass + chord + hat).clamp(-0.9, 0.9);
+                float_buf[i * 2] = s;
+                float_buf[i * 2 + 1] = s;
+                sample_idx = sample_idx.wrapping_add(1);
+            }
+
+            // Если PipeWire EQ уже активен на выходе, не применяем DSP дважды
+            if !pw_eq_active {
+                dsp.process_interleaved(&mut float_buf, FRAMES, 2);
+            }
+
+            for (idx, sample) in float_buf.iter().enumerate() {
+                let b = sample.to_le_bytes();
+                let o = idx * 4;
+                byte_buf[o..o + 4].copy_from_slice(&b);
+            }
+            if stdin.write_all(&byte_buf).is_err() {
+                break;
+            }
+        }
+
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        running.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Фоновый захват стерео-уровней и 48-полосного спектра через `parec` (PipeWire monitor).
+fn spawn_monitor_spectrum_thread(telemetry: Arc<Mutex<TelemetrySnapshot>>) {
+    thread::spawn(move || {
+        let mut analyzer = SpectrumAnalyzerDsp::new(48_000.0);
+        let mut peak_hold_l = -60.0_f32;
+        let mut peak_hold_r = -60.0_f32;
+
+        loop {
+            let monitor_dev = if is_pipewire_eq_running() {
+                format!("{EQPLUS_SINK_NAME}.monitor")
+            } else {
+                current_default_sink()
+                    .map(|s| format!("{s}.monitor"))
+                    .unwrap_or_else(|| "@DEFAULT_MONITOR@".into())
+            };
+
+            let mut child = match Command::new("parec")
+                .args([
+                    "--format=float32le",
+                    "--rate=48000",
+                    "--channels=2",
+                    "--latency-msec=30",
+                    &format!("--device={monitor_dev}"),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(c) => c,
+                Err(_) => {
+                    thread::sleep(Duration::from_secs(3));
+                    continue;
+                }
+            };
+
+            let Some(mut stdout) = child.stdout.take() else {
+                let _ = child.kill();
+                thread::sleep(Duration::from_secs(2));
+                continue;
+            };
+
+            const FRAMES: usize = 1024;
+            let mut raw = vec![0u8; FRAMES * 2 * 4];
+            let mut samples = vec![0.0_f32; FRAMES * 2];
+            let mut last_check = Instant::now();
+
+            while stdout.read_exact(&mut raw).is_ok() {
+                let mut max_l = 0.0_f32;
+                let mut max_r = 0.0_f32;
+                let mut clip = false;
+                for i in 0..FRAMES {
+                    let o = i * 8;
+                    let l = f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
+                    let r = f32::from_le_bytes([raw[o + 4], raw[o + 5], raw[o + 6], raw[o + 7]]);
+                    samples[i * 2] = l;
+                    samples[i * 2 + 1] = r;
+                    let al = l.abs();
+                    let ar = r.abs();
+                    if al > max_l {
+                        max_l = al;
+                    }
+                    if ar > max_r {
+                        max_r = ar;
+                    }
+                    if al >= 0.99 || ar >= 0.99 {
+                        clip = true;
+                    }
+                }
+
+                analyzer.push_interleaved_stereo(&samples);
+                let spectrum = analyzer.compute_bands_db();
+                let l_db = linear_to_dbfs(max_l, -60.0);
+                let r_db = linear_to_dbfs(max_r, -60.0);
+                peak_hold_l = if l_db >= peak_hold_l { l_db } else { (peak_hold_l - 0.6).max(l_db) };
+                peak_hold_r = if r_db >= peak_hold_r { r_db } else { (peak_hold_r - 0.6).max(r_db) };
+
+                if let Ok(mut t) = telemetry.lock() {
+                    t.left_db = l_db;
+                    t.right_db = r_db;
+                    t.peak_left_db = peak_hold_l;
+                    t.peak_right_db = peak_hold_r;
+                    t.clipping = clip;
+                    t.spectrum = spectrum;
+                }
+
+                // Периодически проверяем, не сменился ли монитор выхода
+                if last_check.elapsed() > Duration::from_secs(4) {
+                    last_check = Instant::now();
+                    let wanted = if is_pipewire_eq_running() {
+                        format!("{EQPLUS_SINK_NAME}.monitor")
+                    } else {
+                        current_default_sink()
+                            .map(|s| format!("{s}.monitor"))
+                            .unwrap_or_else(|| "@DEFAULT_MONITOR@".into())
+                    };
+                    if wanted != monitor_dev {
+                        break;
+                    }
+                }
+            }
+
+            let _ = child.kill();
+            let _ = child.wait();
+            thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+/// Фоновый захват уровня микрофона на Linux (активен только пока открыта вкладка Микрофон).
+fn spawn_mic_meter_thread(
+    mic_settings: Arc<Mutex<MicSettings>>,
+    mic_capture_active: Arc<AtomicBool>,
+    telemetry: Arc<Mutex<TelemetrySnapshot>>,
+) {
+    thread::spawn(move || loop {
+        if !mic_capture_active.load(Ordering::Relaxed) {
+            if let Ok(mut t) = telemetry.lock() {
+                t.mic_left_db = -60.0;
+                t.mic_right_db = -60.0;
+            }
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+
+        let src = if is_pipewire_mic_running() {
+            EQPLUS_MIC_SOURCE_NAME.to_string()
+        } else {
+            mic_settings
+                .lock()
+                .ok()
+                .map(|m| m.device_id.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "@DEFAULT_SOURCE@".into())
+        };
+
+        let mut child = match Command::new("parec")
+            .args([
+                "--format=float32le",
+                "--rate=48000",
+                "--channels=1",
+                "--latency-msec=30",
+                &format!("--device={src}"),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => {
+                thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+        };
+
+        if let Some(mut stdout) = child.stdout.take() {
+            let mut raw = vec![0u8; 960 * 4];
+            while mic_capture_active.load(Ordering::Relaxed) && stdout.read_exact(&mut raw).is_ok() {
+                let mut peak = 0.0_f32;
+                for chunk in raw.chunks_exact(4) {
+                    let s = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]).abs();
+                    if s > peak {
+                        peak = s;
+                    }
+                }
+                let db = linear_to_dbfs(peak, -60.0);
+                if let Ok(mut t) = telemetry.lock() {
+                    t.mic_left_db = db;
+                    t.mic_right_db = db;
+                }
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
 }
 
 pub fn spawn_engine_thread(
     settings: Arc<Mutex<EqSettings>>,
     selected_device: Arc<Mutex<String>>,
-    _mic_settings: Arc<Mutex<MicSettings>>,
-    _mic_capture_active: Arc<AtomicBool>,
+    mic_settings: Arc<Mutex<MicSettings>>,
+    mic_capture_active: Arc<AtomicBool>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
 ) {
+    spawn_monitor_spectrum_thread(Arc::clone(&telemetry));
+    spawn_mic_meter_thread(
+        Arc::clone(&mic_settings),
+        Arc::clone(&mic_capture_active),
+        Arc::clone(&telemetry),
+    );
+
     thread::spawn(move || {
         // Если пользователь ранее активировал PipeWire EQ — запускаем автоматически
         if pipewire_enabled_marker().is_file() {
             let dev = selected_device.lock().map(|g| g.clone()).unwrap_or_default();
             let eq = settings.lock().map(|g| g.clone()).unwrap_or_default();
             let _ = install_pipewire_eq(&dev, &eq);
+        }
+        if pipewire_mic_enabled_marker().is_file() {
+            let mic = mic_settings.lock().map(|g| g.clone()).unwrap_or_default();
+            let _ = install_pipewire_mic(&mic.device_id, &mic);
         }
 
         loop {

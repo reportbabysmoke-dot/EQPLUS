@@ -1,6 +1,9 @@
 #[cfg(windows)]
-use eqplus_core::ipc::{read_apo_heartbeat, write_live_dsp_config, EQPLUS_APO_CLSID};
-use eqplus_core::EqSettings;
+use eqplus_core::ipc::{
+    read_apo_heartbeat, read_mic_apo_heartbeat, write_live_dsp_config, write_live_mic_dsp_config,
+    EQPLUS_APO_CLSID, EQPLUS_MIC_APO_CLSID,
+};
+use eqplus_core::{EqSettings, MicSettings};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -701,4 +704,388 @@ Start-Sleep -Milliseconds 1000
 #[cfg(not(windows))]
 pub fn uninstall_native_apo() -> Result<String, String> {
     crate::unix_backend::uninstall_pipewire_eq()
+}
+
+// ============================================================================
+// Системная обработка микрофона (Windows Capture APO / Linux PipeWire Source)
+// ============================================================================
+
+#[cfg(windows)]
+pub fn detect_attached_mic_apo_mode(device_guid: &str) -> String {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+        REG_VALUE_TYPE,
+    };
+
+    if device_guid.is_empty() {
+        return String::new();
+    }
+
+    let subkey = format!(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\{}\FxProperties",
+        device_guid
+    );
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+
+    let keys_to_check: [(&str, &str); 6] = [
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},14", "MFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15", "EFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13", "SFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},6", "MFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},7", "EFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5", "SFX"),
+    ];
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey_w.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return String::new();
+        }
+
+        let target_clsid = EQPLUS_MIC_APO_CLSID.to_uppercase();
+        let mut detected = String::new();
+        for (val_name, mode_label) in keys_to_check {
+            let val_w: Vec<u16> = val_name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut reg_type = REG_VALUE_TYPE::default();
+            let mut size: u32 = 0;
+            if RegQueryValueExW(
+                hkey,
+                PCWSTR(val_w.as_ptr()),
+                None,
+                Some(&mut reg_type),
+                None,
+                Some(&mut size),
+            )
+            .is_ok()
+                && size >= 2
+            {
+                let mut buf = vec![0u8; size as usize];
+                if RegQueryValueExW(
+                    hkey,
+                    PCWSTR(val_w.as_ptr()),
+                    None,
+                    Some(&mut reg_type),
+                    Some(buf.as_mut_ptr()),
+                    Some(&mut size),
+                )
+                .is_ok()
+                {
+                    let u16_slice: Vec<u16> = buf[..size as usize]
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .collect();
+                    let text = String::from_utf16_lossy(&u16_slice).to_uppercase();
+                    if text.contains(&target_clsid) {
+                        detected = mode_label.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+
+        let _ = RegCloseKey(hkey);
+        detected
+    }
+}
+
+#[cfg(windows)]
+pub fn get_mic_apo_status(device_id: &str) -> NativeApoStatus {
+    let device_guid = extract_device_guid(device_id);
+    let dll_bundled = locate_bundled_apo_dll().is_some();
+    let dll_installed = installed_apo_dll_path().is_file();
+    let attached_mode = detect_attached_mic_apo_mode(&device_guid);
+    let attached_to_device = !attached_mode.is_empty();
+    let (processing_live, active_sample_rate, active_channels) = match read_mic_apo_heartbeat() {
+        Some((hb, fresh)) => (fresh, hb.sample_rate, hb.channels),
+        None => (false, 0, 0),
+    };
+
+    NativeApoStatus {
+        dll_bundled,
+        dll_installed,
+        attached_to_device,
+        attached_mode,
+        processing_live,
+        active_sample_rate,
+        active_channels,
+        device_guid,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn get_mic_apo_status(device_id: &str) -> NativeApoStatus {
+    let running = crate::unix_backend::is_pipewire_mic_running();
+    let available = crate::unix_backend::is_pipewire_available();
+    NativeApoStatus {
+        dll_bundled: available,
+        dll_installed: available,
+        attached_to_device: running,
+        attached_mode: if running { "PipeWire".into() } else { String::new() },
+        processing_live: running,
+        active_sample_rate: if running { 48_000 } else { 0 },
+        active_channels: if running { 1 } else { 0 },
+        device_guid: device_id.to_string(),
+    }
+}
+
+#[cfg(windows)]
+pub fn install_mic_apo(device_id: &str, mic_settings: &MicSettings) -> Result<String, String> {
+    use std::fs;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let dll_src = locate_bundled_apo_dll()
+        .ok_or_else(|| "Не найден файл драйвера eqplus_apo.dll рядом с программой.".to_string())?;
+    let device_guid = extract_device_guid(device_id);
+    if device_guid.is_empty() {
+        return Err("Не выбран активный микрофон Windows.".to_string());
+    }
+
+    let _ = write_live_mic_dsp_config(mic_settings, true);
+
+    let temp_dir = eqplus_core::app_temp_dir();
+    let _ = fs::create_dir_all(&temp_dir);
+    let script_path = temp_dir.join("eqplus_install_mic_apo.ps1");
+
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$clsid = '{clsid}'
+$dllSrc = '{dll_src}'
+$guid = '{guid}'
+$pf = if ($env:ProgramFiles) {{ $env:ProgramFiles }} else {{ 'C:\Program Files' }}
+$pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
+$targetDir = Join-Path $pf 'EQPlus\drivers'
+$dllDst = Join-Path $targetDir 'eqplus_apo.dll'
+$dataDir = Join-Path $pd 'EQPLUS'
+
+New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+
+Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 600
+
+Copy-Item -Force -Path $dllSrc -Destination $dllDst
+& icacls $dllDst /grant '*S-1-1-0:(RX)' /grant '*S-1-5-32-545:(RX)' /grant '*S-1-5-19:(RX)' /grant 'NT SERVICE\AudioSrv:(RX)' /grant '*S-1-15-2-1:(RX)' | Out-Null
+& icacls $dataDir /grant '*S-1-1-0:(OI)(CI)M' /grant '*S-1-5-32-545:(OI)(CI)M' /grant '*S-1-5-19:(OI)(CI)F' /grant 'NT SERVICE\AudioSrv:(OI)(CI)F' /grant '*S-1-15-2-1:(OI)(CI)M' /T | Out-Null
+
+# Регистрация COM CLSID для микрофонного APO
+$clsidKey = "HKLM:\SOFTWARE\Classes\CLSID\$clsid"
+New-Item -Path "$clsidKey\InprocServer32" -Force | Out-Null
+Set-ItemProperty -Path $clsidKey -Name '(default)' -Value 'EQPLUS Microphone Processing Object'
+Set-ItemProperty -Path "$clsidKey\InprocServer32" -Name '(default)' -Value $dllDst
+Set-ItemProperty -Path "$clsidKey\InprocServer32" -Name 'ThreadingModel' -Value 'Both'
+
+$apoKey = "HKLM:\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$clsid"
+New-Item -Path $apoKey -Force | Out-Null
+Set-ItemProperty -Path $apoKey -Name 'FriendlyName' -Value 'EQPLUS Microphone Processing Object'
+Set-ItemProperty -Path $apoKey -Name 'Copyright' -Value 'Copyright (c) EQPLUS'
+Set-ItemProperty -Path $apoKey -Name 'MajorVersion' -Type DWord -Value 1
+Set-ItemProperty -Path $apoKey -Name 'MinorVersion' -Type DWord -Value 0
+Set-ItemProperty -Path $apoKey -Name 'Flags' -Type DWord -Value 13
+Set-ItemProperty -Path $apoKey -Name 'MinInputConnections' -Type DWord -Value 1
+Set-ItemProperty -Path $apoKey -Name 'MaxInputConnections' -Type DWord -Value 1
+Set-ItemProperty -Path $apoKey -Name 'MinOutputConnections' -Type DWord -Value 1
+Set-ItemProperty -Path $apoKey -Name 'MaxOutputConnections' -Type DWord -Value 1
+Set-ItemProperty -Path $apoKey -Name 'MaxInstances' -Type DWord -Value 0xFFFFFFFF
+Set-ItemProperty -Path $apoKey -Name 'NumAPOInterfaces' -Type DWord -Value 5
+Set-ItemProperty -Path $apoKey -Name 'APOInterface0' -Value '{{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}}'
+Set-ItemProperty -Path $apoKey -Name 'APOInterface1' -Value '{{9E1D6A6D-DDBC-4E95-A4C7-AD64BA37846C}}'
+Set-ItemProperty -Path $apoKey -Name 'APOInterface2' -Value '{{0E5ED805-ABA6-49C3-8F9A-2B8C889C4FA8}}'
+Set-ItemProperty -Path $apoKey -Name 'APOInterface3' -Value '{{5FA00F27-ADD6-499A-8A9D-6B98521FA75B}}'
+Set-ItemProperty -Path $apoKey -Name 'APOInterface4' -Value '{{BAFE99D2-7436-44CE-9E0E-4D89AFBFFF56}}'
+
+# Разрешаем владельцу Administrators запись в FxProperties Capture-устройства
+$fxRegSubkey = "SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\$guid\FxProperties"
+$fxPath = "HKLM:\$fxRegSubkey"
+if (!(Test-Path $fxPath)) {{ New-Item -Path $fxPath -Force | Out-Null }}
+
+$code = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Microsoft.Win32;
+public static class MicRegAcl {{
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool LookupPrivilegeValue(string host, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool AdjustTokenPrivileges(IntPtr tok, bool dis, ref TP tp, int len, IntPtr prev, IntPtr ret);
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    struct TP {{ public int Count; public long Luid; public int Attr; }}
+    static void EnablePriv(string name) {{
+        IntPtr tok;
+        if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x28, out tok)) return;
+        TP tp = new TP {{ Count = 1, Attr = 2 }};
+        if (LookupPrivilegeValue(null, name, out tp.Luid)) AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+    }}
+    public static void Grant(string subkey) {{
+        EnablePriv("SeTakeOwnershipPrivilege");
+        EnablePriv("SeRestorePrivilege");
+        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        using (var k = Registry.LocalMachine.OpenSubKey(subkey, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.TakeOwnership)) {{
+            if (k != null) {{
+                var s = k.GetAccessControl(AccessControlSections.Owner);
+                s.SetOwner(admins);
+                k.SetAccessControl(s);
+            }}
+        }}
+        using (var k = Registry.LocalMachine.OpenSubKey(subkey, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions)) {{
+            if (k != null) {{
+                var s = k.GetAccessControl();
+                s.AddAccessRule(new RegistryAccessRule(admins, RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+                k.SetAccessControl(s);
+            }}
+        }}
+    }}
+}}
+'@
+Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+try {{ [MicRegAcl]::Grant($fxRegSubkey) }} catch {{}}
+
+$mfxMulti = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14'
+$mfxModes = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},6'
+$props = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
+$existing = @()
+if ($props -and $props.$mfxMulti) {{
+    $existing = @($props.$mfxMulti | Where-Object {{ $_ -and ($_ -ine $clsid) }})
+}}
+$newList = @($existing + $clsid)
+New-ItemProperty -Path $fxPath -Name $mfxMulti -PropertyType MultiString -Value ([string[]]$newList) -Force | Out-Null
+
+# Включаем режим Default Processing Mode для Capture MFX, если не задан
+$defaultMode = '{{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}}'
+$existingModes = @()
+if ($props -and $props.$mfxModes) {{
+    $existingModes = @($props.$mfxModes)
+}}
+if ($existingModes -notcontains $defaultMode) {{
+    $existingModes = @($existingModes + $defaultMode)
+    New-ItemProperty -Path $fxPath -Name $mfxModes -PropertyType MultiString -Value ([string[]]$existingModes) -Force | Out-Null
+}}
+
+# Включаем аудиоэффекты (DisableProtectedAudioDG = 0, AudioEffects = enabled)
+$disableFxKey = '{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5'
+New-ItemProperty -Path $fxPath -Name $disableFxKey -PropertyType DWord -Value 0 -Force | Out-Null
+
+Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
+Start-Service -Name Audiosrv -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 1200
+"#,
+        clsid = EQPLUS_MIC_APO_CLSID,
+        dll_src = dll_src.display().to_string().replace('\'', "''"),
+        guid = device_guid.replace('\'', "''"),
+    );
+
+    fs::write(&script_path, script).map_err(|e| format!("Ошибка записи скрипта микрофона: {e}"))?;
+    let launch_cmd = format!(
+        "$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'; exit $p.ExitCode",
+        script_path.display()
+    );
+    let status = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &launch_cmd])
+        .status()
+        .map_err(|e| format!("Не удалось запустить установщик Mic APO: {e}"))?;
+    let _ = fs::remove_file(&script_path);
+
+    if !status.success() {
+        return Err("Установка системной обработки микрофона отменена или завершилась с ошибкой.".to_string());
+    }
+    Ok("Системная обработка микрофона (EQPLUS Mic APO) активирована для Discord, OBS и игр.".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn install_mic_apo(device_id: &str, mic_settings: &MicSettings) -> Result<String, String> {
+    crate::unix_backend::install_pipewire_mic(device_id, mic_settings)
+}
+
+#[cfg(windows)]
+pub fn uninstall_mic_apo() -> Result<String, String> {
+    use std::fs;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let temp_dir = eqplus_core::app_temp_dir();
+    let _ = fs::create_dir_all(&temp_dir);
+    let script_path = temp_dir.join("eqplus_uninstall_mic_apo.ps1");
+    let script = format!(
+        r#"$ErrorActionPreference = 'SilentlyContinue'
+$clsid = '{clsid}'
+$pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
+$multiNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},13')
+$singleNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},5')
+
+Stop-Service -Name Audiosrv -Force
+Stop-Process -Name audiodg -Force
+Start-Sleep -Milliseconds 600
+
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture' | ForEach-Object {{
+  $fx = "$($_.PSPath)\FxProperties"
+  if (Test-Path $fx) {{
+    $props = Get-ItemProperty -Path $fx
+    foreach ($fn in $multiNames) {{
+      if ($props.$fn -and ($props.$fn -contains $clsid)) {{
+        $filtered = @($props.$fn | Where-Object {{ $_ -ine $clsid }})
+        if ($filtered.Count -gt 0) {{
+          Set-ItemProperty -Path $fx -Name $fn -Value ([string[]]$filtered)
+        }} else {{
+          Remove-ItemProperty -Path $fx -Name $fn
+        }}
+      }}
+    }}
+    foreach ($sn in $singleNames) {{
+      if ($props.$sn -and ($props.$sn -ieq $clsid)) {{
+        Remove-ItemProperty -Path $fx -Name $sn
+      }}
+    }}
+  }}
+}}
+
+Remove-Item -Path "HKLM:\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$clsid" -Recurse -Force
+Remove-Item -Path "HKLM:\SOFTWARE\Classes\CLSID\$clsid" -Recurse -Force
+Remove-Item -Path (Join-Path $pd 'EQPLUS\mic_apo_status.bin') -Force
+
+Start-Service -Name Audiosrv
+Start-Sleep -Milliseconds 1000
+"#,
+        clsid = EQPLUS_MIC_APO_CLSID
+    );
+
+    fs::write(&script_path, script).map_err(|e| format!("Ошибка записи скрипта удаления Mic APO: {e}"))?;
+    let launch_cmd = format!(
+        "$p = Start-Process powershell -Verb RunAs -PassThru -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'; exit $p.ExitCode",
+        script_path.display()
+    );
+    let status = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &launch_cmd])
+        .status()
+        .map_err(|e| format!("Не удалось запустить отключение Mic APO: {e}"))?;
+    let _ = fs::remove_file(&script_path);
+
+    if !status.success() {
+        return Err("Отключение обработки микрофона было отменено.".to_string());
+    }
+    Ok("Системная обработка микрофона отключена.".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn uninstall_mic_apo() -> Result<String, String> {
+    crate::unix_backend::uninstall_pipewire_mic()
 }
