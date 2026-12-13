@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, Bluetooth, Check, Headphones, Monitor, Power, RefreshCw, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Bluetooth, Check, ChevronUp, Headphones, Monitor, Power, RefreshCw, Settings, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
 import { useT } from '../lib/i18n'
@@ -50,6 +50,7 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 export function DevicesView({ eq }: { eq: Equalizer }) {
   const t = useT()
   const [confirmUninstall, setConfirmUninstall] = useState(false)
+  const [showApoManage, setShowApoManage] = useState(false)
   const [apoMode, setApoMode] = useState<ApoInstallMode>('auto')
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideDevices = streamerActive && streamer.hideDeviceNames
@@ -77,6 +78,31 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
         }
       />
 
+      {apoActive && !eq.apoStatus.dllOutdated && !showApoManage ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <span className="size-2 shrink-0 rounded-full bg-ok shadow-[0_0_8px_var(--color-ok)]" aria-hidden="true" />
+            <span className="text-sm font-medium text-fg">
+              {isLinux ? t('PipeWire EQ активен', 'PipeWire EQ active') : t('Системный драйвер активен', 'System driver active')}
+            </span>
+            {modeSuffix && (
+              <span className="rounded border border-ok/40 bg-ok/12 px-1.5 py-0.5 font-mono text-[10px] uppercase text-ok">
+                {eq.apoStatus.attachedMode}
+              </span>
+            )}
+            <span className="truncate text-xs text-muted">· {eq.device.name}</span>
+            {eq.apoMessage && <span className="text-xs font-medium text-ok">· {eq.apoMessage}</span>}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowApoManage(true)}
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded border border-line bg-raised px-2.5 text-xs font-medium text-fg/80 transition-colors hover:border-accent/50 hover:text-fg"
+          >
+            <Settings className="size-3.5 text-muted" aria-hidden="true" />
+            {t('Управление', 'Manage')}
+          </button>
+        </div>
+      ) : (
       <Panel
         title={
           isLinux
@@ -85,20 +111,32 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
         }
         bodyClassName="flex items-center justify-between gap-4 px-4 py-3.5"
         actions={
-          <span
-            className={cn(
-              'border px-2 py-0.5 font-pixel text-[11px] uppercase',
-              apoActive
-                ? 'border-ok/50 bg-ok/15 text-ok'
-                : 'border-warn/50 bg-warn/10 text-warn',
+          <div className="flex items-center gap-2">
+            <span
+              className={cn(
+                'border px-2 py-0.5 font-pixel text-[11px] uppercase',
+                apoActive
+                  ? 'border-ok/50 bg-ok/15 text-ok'
+                  : 'border-warn/50 bg-warn/10 text-warn',
+              )}
+            >
+              {eq.apoStatus.processingLive
+                ? `${t('Активно обрабатывает звук', 'Processing audio live')}${modeSuffix}`
+                : eq.apoStatus.attachedToDevice
+                  ? `${t('Подключён к устройству', 'Attached to device')}${modeSuffix}`
+                  : t('Не активирован', 'Not activated')}
+            </span>
+            {apoActive && !eq.apoStatus.dllOutdated && (
+              <button
+                type="button"
+                onClick={() => setShowApoManage(false)}
+                title={t('Свернуть панель драйвера', 'Collapse driver panel')}
+                className="inline-flex size-6 items-center justify-center rounded border border-line bg-base text-muted hover:border-accent/50 hover:text-fg"
+              >
+                <ChevronUp className="size-3.5" aria-hidden="true" />
+              </button>
             )}
-          >
-            {eq.apoStatus.processingLive
-              ? `${t('Активно обрабатывает звук', 'Processing audio live')}${modeSuffix}`
-              : eq.apoStatus.attachedToDevice
-                ? `${t('Подключён к устройству', 'Attached to device')}${modeSuffix}`
-                : t('Не активирован', 'Not activated')}
-          </span>
+          </div>
         }
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm leading-relaxed text-fg/75">
@@ -240,6 +278,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
           )}
         </div>
       </Panel>
+      )}
 
       {confirmUninstall && (
         <div

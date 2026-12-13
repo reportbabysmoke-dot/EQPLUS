@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Check,
+  ChevronUp,
   Download,
   FolderOpen,
   Mic,
   Play,
   Plus,
   RotateCcw,
+  Settings,
   ShieldCheck,
   ShieldOff,
   Sparkles,
@@ -383,6 +385,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const isLinux = eq.backendName === 'linux-pipewire'
   const micApoActive = eq.micApoStatus.attachedToDevice || eq.micApoStatus.processingLive
   const micModeSuffix = eq.micApoStatus.attachedMode ? ` (${eq.micApoStatus.attachedMode})` : ''
+  const [showMicApoManage, setShowMicApoManage] = useState(false)
   const effectiveGateDbfs = computeEffectiveGateDbfs(mic.gateThresholdDb, mic.noiseSuppression)
 
   const applyPreset = (preset: MicPreset) => {
@@ -562,6 +565,31 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         }
       />
 
+      {micApoActive && !eq.micApoStatus.dllOutdated && !showMicApoManage ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <span className="size-2 shrink-0 rounded-full bg-ok shadow-[0_0_8px_var(--color-ok)]" aria-hidden="true" />
+            <span className="text-sm font-medium text-fg">
+              {isLinux ? t('PipeWire микрофон активен', 'PipeWire mic active') : t('Драйвер микрофона активен', 'Mic driver active')}
+            </span>
+            {micModeSuffix && (
+              <span className="rounded border border-ok/40 bg-ok/12 px-1.5 py-0.5 font-mono text-[10px] uppercase text-ok">
+                {eq.micApoStatus.attachedMode}
+              </span>
+            )}
+            <span className="truncate text-xs text-muted">· {device?.name ?? t('Микрофон', 'Microphone')}</span>
+            {eq.micApoMessage && <span className="text-xs font-medium text-ok">· {eq.micApoMessage}</span>}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMicApoManage(true)}
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded border border-line bg-raised px-2.5 text-xs font-medium text-fg/80 transition-colors hover:border-accent/50 hover:text-fg"
+          >
+            <Settings className="size-3.5 text-muted" aria-hidden="true" />
+            {t('Управление', 'Manage')}
+          </button>
+        </div>
+      ) : (
       <Panel
         title={
           isLinux
@@ -570,18 +598,30 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         }
         bodyClassName="flex flex-wrap items-center justify-between gap-4 px-5 py-3"
         actions={
-          <span
-            className={cn(
-              'border px-2 py-0.5 font-pixel text-[11px] uppercase',
-              micApoActive ? 'border-ok/50 bg-ok/15 text-ok' : 'border-warn/50 bg-warn/10 text-warn',
+          <div className="flex items-center gap-2">
+            <span
+              className={cn(
+                'border px-2 py-0.5 font-pixel text-[11px] uppercase',
+                micApoActive ? 'border-ok/50 bg-ok/15 text-ok' : 'border-warn/50 bg-warn/10 text-warn',
+              )}
+            >
+              {eq.micApoStatus.processingLive
+                ? `${t('Активно обрабатывает микрофон', 'Processing mic live')}${micModeSuffix}`
+                : eq.micApoStatus.attachedToDevice
+                  ? `${t('Подключён к микрофону', 'Attached to mic')}${micModeSuffix}`
+                  : t('Не активирован', 'Not activated')}
+            </span>
+            {micApoActive && !eq.micApoStatus.dllOutdated && (
+              <button
+                type="button"
+                onClick={() => setShowMicApoManage(false)}
+                title={t('Свернуть панель драйвера', 'Collapse driver panel')}
+                className="inline-flex size-6 items-center justify-center rounded border border-line bg-base text-muted hover:border-accent/50 hover:text-fg"
+              >
+                <ChevronUp className="size-3.5" aria-hidden="true" />
+              </button>
             )}
-          >
-            {eq.micApoStatus.processingLive
-              ? `${t('Активно обрабатывает микрофон', 'Processing mic live')}${micModeSuffix}`
-              : eq.micApoStatus.attachedToDevice
-                ? `${t('Подключён к микрофону', 'Attached to mic')}${micModeSuffix}`
-                : t('Не активирован', 'Not activated')}
-          </span>
+          </div>
         }
       >
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm text-fg/75">
@@ -691,6 +731,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           )}
         </div>
       </Panel>
+      )}
 
       {confirmUninstall && (
         <div
