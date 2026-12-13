@@ -72,9 +72,17 @@ struct LiveMicDspConfig {
     uint32_t echo_cancellation;
     float input_gain_db;
     float gate_threshold_db;
-    uint32_t _pad;
+    float compressor;
+    float deesser;
+    float warmth_db;
+    float presence_db;
+    float air_db;
+    float hpf_hz;
+    uint32_t voice_fx_mode;
+    uint32_t _pad0;
+    uint32_t _pad1;
 };
-static_assert(sizeof(LiveMicDspConfig) == 32, "LiveMicDspConfig ABI mismatch");
+static_assert(sizeof(LiveMicDspConfig) == 64, "LiveMicDspConfig ABI mismatch");
 
 struct ApoHeartbeat {
     uint32_t magic;

@@ -43,6 +43,8 @@ export type BackendMixerChannel = {
   peakRightDb: number
 }
 
+export type VoiceFxMode = 'none' | 'radio' | 'megaphone'
+
 export type BackendMicSettings = {
   deviceId: string
   inputGainDb: number
@@ -50,6 +52,13 @@ export type BackendMicSettings = {
   noiseSuppression: boolean
   echoCancellation: boolean
   listenToDevice: boolean
+  compressor: number
+  deesser: number
+  warmthDb: number
+  presenceDb: number
+  airDb: number
+  hpfHz: number
+  voiceFx: VoiceFxMode
 }
 
 export type BackendPreferences = {
@@ -346,4 +355,63 @@ export async function deleteUserPresetFile(id: string): Promise<void> {
 export async function exportPresetToDownloads(filename: string, content: string): Promise<string | null> {
   if (!isTauriRuntime()) return null
   return invoke<string>('export_preset_to_downloads', { filename, content })
+}
+
+export type BackendUserMicPreset = {
+  id: string
+  name: string
+  inputGainDb: number
+  gateThresholdDb: number
+  noiseSuppression: boolean
+  echoCancellation: boolean
+  compressor: number
+  deesser: number
+  warmthDb: number
+  presenceDb: number
+  airDb: number
+  hpfHz: number
+  voiceFx: VoiceFxMode
+}
+
+export async function fetchMicPresetFiles(): Promise<BackendUserMicPreset[]> {
+  if (!isTauriRuntime()) return []
+  return invoke<BackendUserMicPreset[]>('list_mic_preset_files')
+}
+
+export async function saveMicPresetFile(preset: BackendUserMicPreset): Promise<string | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<string>('save_mic_preset_file', { preset })
+}
+
+export async function deleteMicPresetFile(id: string): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('delete_mic_preset_file', { id })
+}
+
+export type MicVoiceTestStatus = {
+  state: 'idle' | 'recording' | 'playing'
+  hasRecording: boolean
+  progress: number
+  durationSec: number
+  error?: string | null
+}
+
+export async function startMicVoiceTest(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('start_mic_voice_test')
+}
+
+export async function stopMicVoiceTest(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('stop_mic_voice_test')
+}
+
+export async function playMicVoiceTest(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('play_mic_voice_test')
+}
+
+export async function fetchMicVoiceTestStatus(): Promise<MicVoiceTestStatus | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<MicVoiceTestStatus>('get_mic_voice_test_status')
 }

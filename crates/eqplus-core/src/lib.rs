@@ -120,6 +120,31 @@ pub struct MicSettings {
     pub noise_suppression: bool,
     pub echo_cancellation: bool,
     pub listen_to_device: bool,
+    /// Компрессор голоса (0..=100%)
+    #[serde(default)]
+    pub compressor: f32,
+    /// Де-эссер / смягчение шипящих «с/ш/ц» (0..=100%)
+    #[serde(default)]
+    pub deesser: f32,
+    /// Низ / теплота голоса (130 Гц, -12..=+12 дБ)
+    #[serde(default)]
+    pub warmth_db: f32,
+    /// Середина / чёткость речи (2.5 кГц, -12..=+12 дБ)
+    #[serde(default)]
+    pub presence_db: f32,
+    /// Верх / воздух (8 кГц, -12..=+12 дБ)
+    #[serde(default)]
+    pub air_db: f32,
+    /// Фильтр среза гула (0 = выкл, 80 Гц, 120 Гц)
+    #[serde(default)]
+    pub hpf_hz: u16,
+    /// Голосовой эффект: "none" | "radio" | "megaphone"
+    #[serde(default = "default_voice_fx")]
+    pub voice_fx: String,
+}
+
+fn default_voice_fx() -> String {
+    "none".to_string()
 }
 
 impl Default for MicSettings {
@@ -131,6 +156,13 @@ impl Default for MicSettings {
             noise_suppression: true,
             echo_cancellation: false,
             listen_to_device: false,
+            compressor: 0.0,
+            deesser: 0.0,
+            warmth_db: 0.0,
+            presence_db: 0.0,
+            air_db: 0.0,
+            hpf_hz: 0,
+            voice_fx: default_voice_fx(),
         }
     }
 }

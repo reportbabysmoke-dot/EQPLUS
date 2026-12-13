@@ -88,6 +88,13 @@ const DEFAULT_MIC: BackendMicSettings = {
   noiseSuppression: true,
   echoCancellation: false,
   listenToDevice: false,
+  compressor: 0,
+  deesser: 0,
+  warmthDb: 0,
+  presenceDb: 0,
+  airDb: 0,
+  hpfHz: 0,
+  voiceFx: 'none',
 }
 
 const DEFAULT_TELEMETRY: TelemetrySnapshot = {
@@ -187,7 +194,12 @@ export function useEqualizer() {
           payload.inputDevices.find((d) => d.isDefault)?.id ??
           payload.inputDevices[0]?.id ??
           ''
-        setMicState({ ...st.mic, deviceId: resolvedMic })
+        setMicState({
+          ...DEFAULT_MIC,
+          ...st.mic,
+          voiceFx: st.mic.voiceFx === 'radio' || st.mic.voiceFx === 'megaphone' ? st.mic.voiceFx : 'none',
+          deviceId: resolvedMic,
+        })
         if (payload.backend) setBackendName(payload.backend)
         hydratedRef.current = true
         setBackendReady(true)

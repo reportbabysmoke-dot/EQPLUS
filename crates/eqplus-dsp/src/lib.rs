@@ -1,3 +1,6 @@
+pub mod mic;
+pub use mic::MicVoiceDsp;
+
 use eqplus_core::{EqSettings, BAND_FREQS, SPECTRUM_BANDS};
 use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use std::f32::consts::{PI, SQRT_2};

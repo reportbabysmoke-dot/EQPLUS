@@ -5,7 +5,7 @@ use eqplus_core::{
     AudioDeviceInfo, DeviceKind, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
     TelemetrySnapshot,
 };
-use eqplus_dsp::{linear_to_dbfs, EqDspProcessor, SpectrumAnalyzerDsp};
+use eqplus_dsp::{linear_to_dbfs, EqDspProcessor, MicVoiceDsp, SpectrumAnalyzerDsp};
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1513,15 +1513,10 @@ fn run_mic_session(
         let mut stereo_buf: Vec<f32> = Vec::with_capacity(2048);
         let mut resampled_buf: Vec<f32> = Vec::with_capacity(2048);
 
-        // Состояние ФВЧ 1-го порядка (~95 Гц) для отсечения низкочастотного гула при шумодаве
-        let rc = 1.0 / (2.0 * PI * 95.0);
-        let dt = 1.0 / (sample_rate.max(8000) as f32);
-        let hp_alpha = rc / (rc + dt);
-        let mut hp_prev_in = [0.0_f32; 2];
-        let mut hp_prev_out = [0.0_f32; 2];
+        let mut voice_dsp = MicVoiceDsp::new(sample_rate as f32, 2);
+        voice_dsp.update_from_settings(&initial_mic, true);
+        let mut mic_apo_live = apo_installer::get_mic_apo_status(&active_mic_id).processing_live;
 
-        let mut env = 0.0_f32;
-        let mut gate_gain = 1.0_f32;
         let mut smooth_l = -60.0_f32;
         let mut smooth_r = -60.0_f32;
         let mut last_check = Instant::now();
@@ -1529,6 +1524,7 @@ fn run_mic_session(
 
         loop {
             let cur_mic = mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+            voice_dsp.update_from_settings(&cur_mic, true);
 
             if !mic_capture_active.load(Ordering::Relaxed) && !cur_mic.listen_to_device {
                 let _ = cap_client.Stop();
@@ -1540,6 +1536,7 @@ fn run_mic_session(
 
             if last_check.elapsed() > Duration::from_secs(1) {
                 last_check = Instant::now();
+                mic_apo_live = apo_installer::get_mic_apo_status(&active_mic_id).processing_live;
                 if !cur_mic.device_id.is_empty() && cur_mic.device_id != active_mic_id {
                     let _ = cap_client.Stop();
                     if let Some((rc_client, ..)) = monitor_stream {
@@ -1608,17 +1605,6 @@ fn run_mic_session(
                 .map(|t| t.left_db.max(t.right_db))
                 .unwrap_or(-60.0);
 
-            let input_gain = 10.0_f32.powf(cur_mic.input_gain_db.clamp(-24.0, 24.0) / 20.0);
-            // Порог гейта: при 0 дБ -> -46 dBFS (мягко); положительные значения поднимают до -18 dBFS
-            let gate_thresh_db = if cur_mic.gate_threshold_db <= -23.0 {
-                -96.0
-            } else {
-                (-46.0 + cur_mic.gate_threshold_db * 1.15).clamp(-72.0, -14.0)
-            };
-            let ns_floor_db = if cur_mic.noise_suppression { -36.0 } else { -96.0 };
-            let effective_thresh_db = gate_thresh_db.max(ns_floor_db);
-            let effective_thresh_lin = 10.0_f32.powf(effective_thresh_db / 20.0);
-
             // Коэффициент приглушения эха при громком звуке с колонок и включённом подавлении эха
             let echo_duck = if cur_mic.echo_cancellation && spk_db > -28.0 {
                 let excess = ((spk_db + 28.0) / 28.0).clamp(0.0, 1.0);
@@ -1654,50 +1640,13 @@ fn run_mic_session(
 
                 if num_frames > 0 {
                     got = true;
+                    // Если системный Mic APO уже обрабатывает поток в audiodg.exe — не применяем DSP дважды!
+                    if !mic_apo_live {
+                        voice_dsp.process_interleaved(&mut stereo_buf, num_frames as usize, 2);
+                    }
                     for fr in stereo_buf.chunks_exact_mut(2) {
-                        let mut l = fr[0];
-                        let mut r = fr[1];
-
-                        if cur_mic.noise_suppression {
-                            let hl = hp_alpha * (hp_prev_out[0] + l - hp_prev_in[0]);
-                            hp_prev_in[0] = l;
-                            hp_prev_out[0] = hl;
-                            l = hl;
-
-                            let hr = hp_alpha * (hp_prev_out[1] + r - hp_prev_in[1]);
-                            hp_prev_in[1] = r;
-                            hp_prev_out[1] = hr;
-                            r = hr;
-                        }
-
-                        l *= input_gain;
-                        r *= input_gain;
-
-                        let level = l.abs().max(r.abs());
-                        let coeff = if level > env { 0.08 } else { 0.0025 };
-                        env += coeff * (level - env);
-
-                        let target_gate = if env >= effective_thresh_lin {
-                            1.0
-                        } else if cur_mic.noise_suppression {
-                            let ratio = (env / effective_thresh_lin.max(1e-6)).clamp(0.0, 1.0);
-                            0.06 + 0.94 * ratio * ratio
-                        } else {
-                            0.02
-                        };
-                        let g_coeff = if target_gate > gate_gain { 0.06 } else { 0.004 };
-                        gate_gain += g_coeff * (target_gate - gate_gain);
-
-                        let total_g = gate_gain * echo_duck;
-                        l = (l * total_g).clamp(-1.5, 1.5);
-                        r = (r * total_g).clamp(-1.5, 1.5);
-                        if l.abs() > 0.92 {
-                            l = l.signum() * (0.92 + 0.08 * ((l.abs() - 0.92) / 0.08).tanh());
-                        }
-                        if r.abs() > 0.92 {
-                            r = r.signum() * (0.92 + 0.08 * ((r.abs() - 0.92) / 0.08).tanh());
-                        }
-
+                        let l = (fr[0] * echo_duck).clamp(-1.0, 1.0);
+                        let r = (fr[1] * echo_duck).clamp(-1.0, 1.0);
                         fr[0] = l;
                         fr[1] = r;
                         peak_l = peak_l.max(l.abs());
@@ -2130,5 +2079,183 @@ pub fn probe_silent_stream(device_id: &str) {
             }
             let _ = client.Stop();
         }
+    }
+}
+
+/// Записывает короткую пробу голоса (до `max_sec` сек) с активного микрофона Windows через WASAPI.
+pub fn capture_mic_voice_clip(
+    mic_device_id: &str,
+    max_sec: f32,
+    cancel: &AtomicBool,
+    progress: &Arc<Mutex<f32>>,
+) -> Result<(Vec<f32>, u32), String> {
+    let _com = ComGuard::init();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let capture_dev = if !mic_device_id.is_empty() {
+            let wide: Vec<u16> = mic_device_id
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok())
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        } else {
+            enumerator
+                .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        }
+        .ok_or_else(|| "Не найден активный микрофон Windows.".to_string())?;
+
+        let cap_client: IAudioClient = capture_dev
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let fmt_ptr = cap_client.GetMixFormat().map_err(|e| e.to_string())?;
+        if fmt_ptr.is_null() {
+            return Err("Не удалось получить формат микрофона.".into());
+        }
+        let sample_rate = (*fmt_ptr).nSamplesPerSec.max(8000);
+        let channels = (*fmt_ptr).nChannels as usize;
+        let bits = (*fmt_ptr).wBitsPerSample;
+        let is_float = is_ieee_float_ptr(fmt_ptr);
+
+        let init_res = cap_client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 200_000, 0, fmt_ptr, None);
+        CoTaskMemFree(Some(fmt_ptr as _));
+        init_res.map_err(|e| e.to_string())?;
+
+        let capture: IAudioCaptureClient = cap_client.GetService().map_err(|e| e.to_string())?;
+        cap_client.Start().map_err(|e| e.to_string())?;
+
+        let target_frames = ((sample_rate as f32) * max_sec.clamp(1.0, 10.0)) as usize;
+        let mut recorded: Vec<f32> = Vec::with_capacity(target_frames * 2);
+        let mut chunk: Vec<f32> = Vec::with_capacity(2048);
+
+        let started = Instant::now();
+        let timeout = Duration::from_secs_f32(max_sec + 1.5);
+
+        while !cancel.load(Ordering::Relaxed)
+            && (recorded.len() / 2) < target_frames
+            && started.elapsed() < timeout
+        {
+            let mut packet_len = capture.GetNextPacketSize().unwrap_or(0);
+            while packet_len > 0 && !cancel.load(Ordering::Relaxed) {
+                let mut data_ptr = std::ptr::null_mut();
+                let mut num_frames = 0u32;
+                let mut flags = 0u32;
+                if capture
+                    .GetBuffer(&mut data_ptr, &mut num_frames, &mut flags, None, None)
+                    .is_err()
+                {
+                    break;
+                }
+                let silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                decode_to_stereo_f32(
+                    data_ptr,
+                    num_frames as usize,
+                    channels,
+                    bits,
+                    is_float,
+                    silent,
+                    &mut chunk,
+                );
+                let _ = capture.ReleaseBuffer(num_frames);
+                recorded.extend_from_slice(&chunk);
+                if (recorded.len() / 2) >= target_frames {
+                    break;
+                }
+                packet_len = capture.GetNextPacketSize().unwrap_or(0);
+            }
+            let pct = ((recorded.len() / 2) as f32 / target_frames.max(1) as f32).clamp(0.0, 1.0);
+            if let Ok(mut p) = progress.lock() {
+                *p = pct;
+            }
+            std::thread::sleep(Duration::from_millis(12));
+        }
+
+        let _ = cap_client.Stop();
+        recorded.truncate(target_frames * 2);
+        Ok((recorded, sample_rate))
+    }
+}
+
+/// Воспроизводит записанную стерео-пробу голоса на выбранное устройство вывода Windows через WASAPI.
+pub fn play_stereo_clip(
+    output_device_id: &str,
+    stereo_samples: &[f32],
+    src_sr: u32,
+    cancel: &AtomicBool,
+    progress: &Arc<Mutex<f32>>,
+) -> Result<(), String> {
+    if stereo_samples.len() < 2 {
+        return Ok(());
+    }
+    let _com = ComGuard::init();
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let device = resolve_render_device(&enumerator, Some(output_device_id))
+            .ok_or_else(|| "Не найдено устройство вывода Windows.".to_string())?;
+
+        let client: IAudioClient = device
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let fmt_ptr = client.GetMixFormat().map_err(|e| e.to_string())?;
+        if fmt_ptr.is_null() {
+            return Err("Не удалось получить формат выхода.".into());
+        }
+        let dst_sr = (*fmt_ptr).nSamplesPerSec.max(8000);
+        let dst_ch = (*fmt_ptr).nChannels as usize;
+        let dst_bits = (*fmt_ptr).wBitsPerSample;
+        let dst_float = is_ieee_float_ptr(fmt_ptr);
+
+        let init_res = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 250_000, 0, fmt_ptr, None);
+        CoTaskMemFree(Some(fmt_ptr as _));
+        init_res.map_err(|e| e.to_string())?;
+
+        let buf_frames = client.GetBufferSize().map_err(|e| e.to_string())?;
+        let render: IAudioRenderClient = client.GetService().map_err(|e| e.to_string())?;
+
+        let mut resampled = Vec::<f32>::new();
+        resample_stereo_linear(stereo_samples, src_sr, dst_sr, &mut resampled);
+        let total_frames = resampled.len() / 2;
+        if total_frames == 0 {
+            return Ok(());
+        }
+
+        client.Start().map_err(|e| e.to_string())?;
+        let mut cursor = 0usize;
+        while cursor < total_frames && !cancel.load(Ordering::Relaxed) {
+            let padding = client.GetCurrentPadding().unwrap_or(buf_frames);
+            let avail = buf_frames.saturating_sub(padding) as usize;
+            let to_write = avail.min(total_frames - cursor);
+            if to_write > 0 {
+                if let Ok(dst_ptr) = render.GetBuffer(to_write as u32) {
+                    encode_from_stereo_f32(
+                        &resampled[cursor * 2..(cursor + to_write) * 2],
+                        dst_ptr,
+                        to_write,
+                        dst_ch,
+                        dst_bits,
+                        dst_float,
+                    );
+                    let _ = render.ReleaseBuffer(to_write as u32, 0);
+                    cursor += to_write;
+                }
+            }
+            if let Ok(mut p) = progress.lock() {
+                *p = (cursor as f32 / total_frames as f32).clamp(0.0, 1.0);
+            }
+            std::thread::sleep(Duration::from_millis(12));
+        }
+
+        if !cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(140));
+        }
+        let _ = client.Stop();
+        Ok(())
     }
 }

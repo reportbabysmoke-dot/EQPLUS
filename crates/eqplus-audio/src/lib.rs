@@ -15,8 +15,44 @@ use eqplus_core::ipc::{write_live_dsp_config, write_live_mic_dsp_config};
 use eqplus_core::{
     AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo, TelemetrySnapshot,
 };
+use eqplus_dsp::MicVoiceDsp;
+use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MicVoiceTestStatus {
+    /// "idle" | "recording" | "playing"
+    pub state: String,
+    pub has_recording: bool,
+    pub progress: f32,
+    pub duration_sec: f32,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct VoiceTestClip {
+    samples: Vec<f32>,
+    sample_rate: u32,
+    processed_by_apo: bool,
+}
+
+struct VoiceTestState {
+    mode: String,
+    clip: VoiceTestClip,
+    error: Option<String>,
+}
+
+impl Default for VoiceTestState {
+    fn default() -> Self {
+        Self {
+            mode: "idle".to_string(),
+            clip: VoiceTestClip::default(),
+            error: None,
+        }
+    }
+}
 
 pub fn backend_name() -> &'static str {
     #[cfg(target_os = "windows")]
@@ -48,6 +84,9 @@ pub struct AudioEngine {
     mic_capture_active: Arc<AtomicBool>,
     telemetry: Arc<Mutex<TelemetrySnapshot>>,
     test_sound_running: Arc<AtomicBool>,
+    voice_test: Arc<Mutex<VoiceTestState>>,
+    voice_test_progress: Arc<Mutex<f32>>,
+    voice_test_cancel: Arc<AtomicBool>,
 }
 
 impl AudioEngine {
@@ -63,6 +102,9 @@ impl AudioEngine {
         let mic_capture_active = Arc::new(AtomicBool::new(false));
         let telemetry = Arc::new(Mutex::new(TelemetrySnapshot::default()));
         let test_sound_running = Arc::new(AtomicBool::new(false));
+        let voice_test = Arc::new(Mutex::new(VoiceTestState::default()));
+        let voice_test_progress = Arc::new(Mutex::new(0.0));
+        let voice_test_cancel = Arc::new(AtomicBool::new(false));
 
         platform::spawn_engine_thread(
             Arc::clone(&settings),
@@ -79,6 +121,9 @@ impl AudioEngine {
             mic_capture_active,
             telemetry,
             test_sound_running,
+            voice_test,
+            voice_test_progress,
+            voice_test_cancel,
         }
     }
 
@@ -305,5 +350,172 @@ impl AudioEngine {
     pub fn set_master_balance(&self, balance: f32) -> Result<(), String> {
         let dev = self.selected_device.lock().ok().map(|s| s.clone());
         platform::set_master_balance(dev.as_deref(), balance)
+    }
+
+    pub fn mic_voice_test_status(&self) -> MicVoiceTestStatus {
+        let progress = self.voice_test_progress.lock().map(|p| *p).unwrap_or(0.0);
+        if let Ok(st) = self.voice_test.lock() {
+            let frames = st.clip.samples.len() / 2;
+            let dur = if st.clip.sample_rate > 0 {
+                frames as f32 / st.clip.sample_rate as f32
+            } else {
+                0.0
+            };
+            MicVoiceTestStatus {
+                state: st.mode.clone(),
+                has_recording: frames > 1000,
+                progress,
+                duration_sec: dur,
+                error: st.error.clone(),
+            }
+        } else {
+            MicVoiceTestStatus {
+                state: "idle".into(),
+                has_recording: false,
+                progress: 0.0,
+                duration_sec: 0.0,
+                error: None,
+            }
+        }
+    }
+
+    pub fn stop_mic_voice_test(&self) {
+        self.voice_test_cancel.store(true, Ordering::SeqCst);
+        if let Ok(mut st) = self.voice_test.lock() {
+            st.mode = "idle".into();
+        }
+        if let Ok(mut p) = self.voice_test_progress.lock() {
+            *p = 0.0;
+        }
+    }
+
+    pub fn start_mic_voice_test(&self) -> Result<(), String> {
+        self.stop_mic_voice_test();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let cancel = Arc::clone(&self.voice_test_cancel);
+        cancel.store(false, Ordering::SeqCst);
+        let progress = Arc::clone(&self.voice_test_progress);
+        if let Ok(mut p) = progress.lock() {
+            *p = 0.0;
+        }
+        if let Ok(mut st) = self.voice_test.lock() {
+            st.mode = "recording".into();
+            st.error = None;
+        }
+
+        let mic_id = self.effective_mic_device_id();
+        let out_id = self.selected_device.lock().map(|s| s.clone()).unwrap_or_default();
+        let mic_settings = Arc::clone(&self.mic_settings);
+        let voice_test = Arc::clone(&self.voice_test);
+        let apo_live = apo_installer::get_mic_apo_status(&mic_id).processing_live;
+
+        std::thread::Builder::new()
+            .name("eqplus-mic-voice-test".into())
+            .spawn(move || {
+                match platform::capture_mic_voice_clip(&mic_id, 5.0, &cancel, &progress) {
+                    Ok((samples, sr)) => {
+                        let has_audio = samples.len() >= 2000;
+                        if let Ok(mut st) = voice_test.lock() {
+                            if has_audio {
+                                st.clip = VoiceTestClip {
+                                    samples: samples.clone(),
+                                    sample_rate: sr,
+                                    processed_by_apo: apo_live,
+                                };
+                            }
+                            st.mode = if has_audio && !cancel.load(Ordering::Relaxed) {
+                                "playing".into()
+                            } else {
+                                "idle".into()
+                            };
+                        }
+                        if has_audio && !cancel.load(Ordering::Relaxed) {
+                            if let Ok(mut p) = progress.lock() {
+                                *p = 0.0;
+                            }
+                            let mut play_buf = samples;
+                            if !apo_live {
+                                let cur_mic = mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+                                let mut dsp = MicVoiceDsp::new(sr as f32, 2);
+                                dsp.update_from_settings(&cur_mic, true);
+                                let frames = play_buf.len() / 2;
+                                dsp.process_interleaved(&mut play_buf, frames, 2);
+                            }
+                            let _ = platform::play_stereo_clip(&out_id, &play_buf, sr, &cancel, &progress);
+                        }
+                        if let Ok(mut st) = voice_test.lock() {
+                            st.mode = "idle".into();
+                        }
+                        if let Ok(mut p) = progress.lock() {
+                            *p = 0.0;
+                        }
+                    }
+                    Err(err) => {
+                        if let Ok(mut st) = voice_test.lock() {
+                            st.mode = "idle".into();
+                            st.error = Some(err);
+                        }
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn play_mic_voice_test(&self) -> Result<(), String> {
+        self.stop_mic_voice_test();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let (mut samples, sr, processed_by_apo) = {
+            let st = self.voice_test.lock().map_err(|e| e.to_string())?;
+            if st.clip.samples.len() < 2000 {
+                return Err("Сначала запишите короткую пробу голоса.".into());
+            }
+            (
+                st.clip.samples.clone(),
+                st.clip.sample_rate,
+                st.clip.processed_by_apo,
+            )
+        };
+
+        let cancel = Arc::clone(&self.voice_test_cancel);
+        cancel.store(false, Ordering::SeqCst);
+        let progress = Arc::clone(&self.voice_test_progress);
+        if let Ok(mut p) = progress.lock() {
+            *p = 0.0;
+        }
+        if let Ok(mut st) = self.voice_test.lock() {
+            st.mode = "playing".into();
+            st.error = None;
+        }
+
+        let out_id = self.selected_device.lock().map(|s| s.clone()).unwrap_or_default();
+        let cur_mic = self.mic_settings.lock().map(|m| m.clone()).unwrap_or_default();
+        let voice_test = Arc::clone(&self.voice_test);
+
+        std::thread::Builder::new()
+            .name("eqplus-mic-voice-replay".into())
+            .spawn(move || {
+                if !processed_by_apo {
+                    let mut dsp = MicVoiceDsp::new(sr as f32, 2);
+                    dsp.update_from_settings(&cur_mic, true);
+                    let frames = samples.len() / 2;
+                    dsp.process_interleaved(&mut samples, frames, 2);
+                }
+                if let Err(err) = platform::play_stereo_clip(&out_id, &samples, sr, &cancel, &progress) {
+                    if let Ok(mut st) = voice_test.lock() {
+                        st.error = Some(err);
+                    }
+                }
+                if let Ok(mut st) = voice_test.lock() {
+                    st.mode = "idle".into();
+                }
+                if let Ok(mut p) = progress.lock() {
+                    *p = 0.0;
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 }

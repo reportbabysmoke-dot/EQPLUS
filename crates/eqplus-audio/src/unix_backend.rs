@@ -938,8 +938,21 @@ fn pipewire_mic_enabled_marker() -> PathBuf {
         .join("pipewire_mic_enabled")
 }
 
+fn effective_mic_hpf_hz(mic: &MicSettings) -> f32 {
+    if mic.hpf_hz >= 20 {
+        f32::from(mic.hpf_hz.clamp(40, 220))
+    } else if mic.noise_suppression {
+        85.0
+    } else {
+        10.0
+    }
+}
+
 fn build_pipewire_mic_config(target_source: Option<&str>, mic: &MicSettings) -> String {
-    let hp_freq = if mic.noise_suppression { 85.0 } else { 10.0 };
+    let hp_freq = effective_mic_hpf_hz(mic);
+    let warmth = mic.warmth_db.clamp(-12.0, 12.0);
+    let presence = mic.presence_db.clamp(-12.0, 12.0);
+    let air = mic.air_db.clamp(-12.0, 12.0);
     let target_prop = target_source
         .filter(|t| !t.is_empty() && *t != "@DEFAULT_SOURCE@" && *t != EQPLUS_MIC_SOURCE_NAME)
         .map(|t| format!("                target.object = \"{}\"\n", t.replace('"', "")))
@@ -974,6 +987,29 @@ context.modules = [
                         label = bq_highpass
                         control = {{ "Freq" = {hp_freq:.1} "Q" = 0.707 }}
                     }}
+                    {{
+                        type  = builtin
+                        name  = mic_warmth
+                        label = bq_lowshelf
+                        control = {{ "Freq" = 130.0 "Q" = 0.707 "Gain" = {warmth:.2} }}
+                    }}
+                    {{
+                        type  = builtin
+                        name  = mic_presence
+                        label = bq_peaking
+                        control = {{ "Freq" = 2500.0 "Q" = 1.1 "Gain" = {presence:.2} }}
+                    }}
+                    {{
+                        type  = builtin
+                        name  = mic_air
+                        label = bq_highshelf
+                        control = {{ "Freq" = 8000.0 "Q" = 0.707 "Gain" = {air:.2} }}
+                    }}
+                ]
+                links = [
+                    {{ output = "mic_hpf:Out"      input = "mic_warmth:In" }}
+                    {{ output = "mic_warmth:Out"   input = "mic_presence:In" }}
+                    {{ output = "mic_presence:Out" input = "mic_air:In" }}
                 ]
             }}
             audio.channels = 1
@@ -1052,8 +1088,13 @@ pub fn update_live_mic(mic: &MicSettings) {
     });
 
     if let Some(id) = node_id {
-        let hp_freq = if mic.noise_suppression { 85.0 } else { 10.0 };
-        let payload = format!("{{ params = [ \"mic_hpf:Freq\" {hp_freq:.1} ] }}");
+        let hp_freq = effective_mic_hpf_hz(mic);
+        let warmth = mic.warmth_db.clamp(-12.0, 12.0);
+        let presence = mic.presence_db.clamp(-12.0, 12.0);
+        let air = mic.air_db.clamp(-12.0, 12.0);
+        let payload = format!(
+            "{{ params = [ \"mic_hpf:Freq\" {hp_freq:.1} \"mic_warmth:Gain\" {warmth:.2} \"mic_presence:Gain\" {presence:.2} \"mic_air:Gain\" {air:.2} ] }}"
+        );
         let id_s = id.to_string();
         if !run_ok("pw-cli", &["set-param", &id_s, "Props", &payload]) {
             if let Ok(mut st) = state().lock() {
@@ -1135,6 +1176,116 @@ pub fn uninstall_pipewire_mic() -> Result<String, String> {
         let _ = run_ok("pactl", &["set-default-source", &src]);
     }
     Ok("Виртуальный микрофон PipeWire отключён.".into())
+}
+
+/// Записывает короткую пробу голоса (до `max_sec` сек) на Linux через `parec`.
+pub fn capture_mic_voice_clip(
+    mic_device_id: &str,
+    max_sec: f32,
+    cancel: &AtomicBool,
+    progress: &Arc<Mutex<f32>>,
+) -> Result<(Vec<f32>, u32), String> {
+    let sr: u32 = 48_000;
+    let src = if is_pipewire_mic_running() {
+        EQPLUS_MIC_SOURCE_NAME.to_string()
+    } else if !mic_device_id.is_empty() {
+        mic_device_id.to_string()
+    } else {
+        "@DEFAULT_SOURCE@".to_string()
+    };
+
+    let mut child = Command::new("parec")
+        .args([
+            "--format=float32le",
+            "--rate=48000",
+            "--channels=2",
+            "--latency-msec=25",
+            &format!("--device={src}"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить parec для записи пробы: {e}"))?;
+
+    let target_frames = ((sr as f32) * max_sec.clamp(1.0, 10.0)) as usize;
+    let mut recorded: Vec<f32> = Vec::with_capacity(target_frames * 2);
+    let mut raw = vec![0u8; 960 * 2 * 4]; // ~20ms stereo float32
+
+    if let Some(mut stdout) = child.stdout.take() {
+        while !cancel.load(Ordering::Relaxed) && (recorded.len() / 2) < target_frames {
+            if stdout.read_exact(&mut raw).is_err() {
+                break;
+            }
+            for bytes in raw.chunks_exact(4) {
+                recorded.push(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+            }
+            let pct = ((recorded.len() / 2) as f32 / target_frames.max(1) as f32).clamp(0.0, 1.0);
+            if let Ok(mut p) = progress.lock() {
+                *p = pct;
+            }
+        }
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    recorded.truncate(target_frames * 2);
+    Ok((recorded, sr))
+}
+
+/// Воспроизводит записанную стерео-пробу голоса на Linux через `pacat`.
+pub fn play_stereo_clip(
+    _output_device_id: &str,
+    stereo_samples: &[f32],
+    src_sr: u32,
+    cancel: &AtomicBool,
+    progress: &Arc<Mutex<f32>>,
+) -> Result<(), String> {
+    if stereo_samples.len() < 2 {
+        return Ok(());
+    }
+    let mut child = Command::new("pacat")
+        .args([
+            "--playback",
+            "--format=float32le",
+            &format!("--rate={}", src_sr.max(8000)),
+            "--channels=2",
+            "--latency-msec=40",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить pacat для прослушивания: {e}"))?;
+
+    let total_frames = stereo_samples.len() / 2;
+    let chunk_frames = 960usize;
+    let mut bytes = Vec::<u8>::with_capacity(chunk_frames * 2 * 4);
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let mut cursor = 0usize;
+        while cursor < total_frames && !cancel.load(Ordering::Relaxed) {
+            let n = chunk_frames.min(total_frames - cursor);
+            bytes.clear();
+            for &s in &stereo_samples[cursor * 2..(cursor + n) * 2] {
+                bytes.extend_from_slice(&s.to_le_bytes());
+            }
+            if stdin.write_all(&bytes).is_err() {
+                break;
+            }
+            cursor += n;
+            if let Ok(mut p) = progress.lock() {
+                *p = (cursor as f32 / total_frames.max(1) as f32).clamp(0.0, 1.0);
+            }
+        }
+        let _ = stdin.flush();
+    }
+
+    if cancel.load(Ordering::Relaxed) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    Ok(())
 }
 
 /// Встроенный тестовый аудиосигнал на Linux (бас + аккорд + хэт) через `pacat` (pipewire-pulse).

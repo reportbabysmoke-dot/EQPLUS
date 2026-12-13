@@ -455,6 +455,101 @@ fn export_preset_to_downloads(
     Ok(file_path.display().to_string())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserMicPresetFile {
+    id: String,
+    name: String,
+    input_gain_db: f32,
+    gate_threshold_db: f32,
+    noise_suppression: bool,
+    echo_cancellation: bool,
+    #[serde(default)]
+    compressor: f32,
+    #[serde(default)]
+    deesser: f32,
+    #[serde(default)]
+    warmth_db: f32,
+    #[serde(default)]
+    presence_db: f32,
+    #[serde(default)]
+    air_db: f32,
+    #[serde(default)]
+    hpf_hz: u16,
+    #[serde(default)]
+    voice_fx: String,
+}
+
+fn mic_presets_dir() -> Option<std::path::PathBuf> {
+    eqplus_core::settings_dir().map(|d| d.join("mic-presets"))
+}
+
+#[tauri::command]
+fn list_mic_preset_files() -> Vec<UserMicPresetFile> {
+    let Some(dir) = mic_presets_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            if let Ok(preset) = serde_json::from_str::<UserMicPresetFile>(&raw) {
+                out.push(preset);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+#[tauri::command]
+fn save_mic_preset_file(preset: UserMicPresetFile) -> Result<String, String> {
+    let dir = mic_presets_dir().ok_or_else(|| "Не найдена папка пресетов микрофона".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&preset.id)));
+    let json = serde_json::to_string_pretty(&preset).map_err(|e| e.to_string())?;
+    std::fs::write(&file_path, json).map_err(|e| e.to_string())?;
+    Ok(file_path.display().to_string())
+}
+
+#[tauri::command]
+fn delete_mic_preset_file(id: String) -> Result<(), String> {
+    let Some(dir) = mic_presets_dir() else {
+        return Ok(());
+    };
+    let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&id)));
+    if file_path.is_file() {
+        std::fs::remove_file(file_path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn start_mic_voice_test(app: State<'_, AppState>) -> Result<(), String> {
+    app.engine.start_mic_voice_test()
+}
+
+#[tauri::command]
+fn stop_mic_voice_test(app: State<'_, AppState>) {
+    app.engine.stop_mic_voice_test();
+}
+
+#[tauri::command]
+fn play_mic_voice_test(app: State<'_, AppState>) -> Result<(), String> {
+    app.engine.play_mic_voice_test()
+}
+
+#[tauri::command]
+fn get_mic_voice_test_status(app: State<'_, AppState>) -> eqplus_audio::MicVoiceTestStatus {
+    app.engine.mic_voice_test_status()
+}
+
 #[tauri::command]
 fn install_eqplus_apo(app: State<'_, AppState>, mode: Option<String>) -> Result<String, String> {
     let mode_str = mode.as_deref().unwrap_or("auto");
@@ -1814,6 +1909,13 @@ pub fn run() {
             save_user_preset_file,
             delete_user_preset_file,
             export_preset_to_downloads,
+            list_mic_preset_files,
+            save_mic_preset_file,
+            delete_mic_preset_file,
+            start_mic_voice_test,
+            stop_mic_voice_test,
+            play_mic_voice_test,
+            get_mic_voice_test_status,
             get_about_info,
             check_for_update,
             install_update,

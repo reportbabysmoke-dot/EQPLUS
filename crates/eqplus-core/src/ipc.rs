@@ -145,6 +145,7 @@ pub fn mic_apo_heartbeat_path() -> PathBuf {
 }
 
 /// C-совместимая структура живой конфигурации обработки микрофона для `eqplus_apo.dll` (`CLSID_EQPlusMicAPO`).
+/// Размер ровно 64 байта — должен совпадать с `LiveMicDspConfig` в `eqplus_apo.cpp`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct LiveMicDspConfig {
@@ -155,12 +156,26 @@ pub struct LiveMicDspConfig {
     pub echo_cancellation: u32,
     pub input_gain_db: f32,
     pub gate_threshold_db: f32,
-    pub _pad: u32,
+    pub compressor: f32,
+    pub deesser: f32,
+    pub warmth_db: f32,
+    pub presence_db: f32,
+    pub air_db: f32,
+    pub hpf_hz: f32,
+    /// 0 = Чистый, 1 = Рация (Walkie-Talkie), 2 = Мегафон / Басс-буст
+    pub voice_fx_mode: u32,
+    pub _pad0: u32,
+    pub _pad1: u32,
 }
 
 impl LiveMicDspConfig {
     pub fn from_settings(mic: &MicSettings, enabled: bool) -> Self {
         let version = MIC_CONFIG_VERSION.fetch_add(1, Ordering::SeqCst);
+        let voice_fx_mode = match mic.voice_fx.as_str() {
+            "radio" => 1,
+            "megaphone" => 2,
+            _ => 0,
+        };
         Self {
             magic: LIVE_MIC_MAGIC,
             version,
@@ -169,7 +184,15 @@ impl LiveMicDspConfig {
             echo_cancellation: u32::from(mic.echo_cancellation),
             input_gain_db: mic.input_gain_db.clamp(-24.0, 24.0),
             gate_threshold_db: mic.gate_threshold_db.clamp(-24.0, 24.0),
-            _pad: 0,
+            compressor: mic.compressor.clamp(0.0, 100.0),
+            deesser: mic.deesser.clamp(0.0, 100.0),
+            warmth_db: mic.warmth_db.clamp(-12.0, 12.0),
+            presence_db: mic.presence_db.clamp(-12.0, 12.0),
+            air_db: mic.air_db.clamp(-12.0, 12.0),
+            hpf_hz: f32::from(mic.hpf_hz.min(250)),
+            voice_fx_mode,
+            _pad0: 0,
+            _pad1: 0,
         }
     }
 
@@ -235,6 +258,7 @@ mod tests {
     #[test]
     fn binary_ipc_abi_matches_cpp_apo() {
         assert_eq!(std::mem::size_of::<LiveDspConfig>(), 80);
+        assert_eq!(std::mem::size_of::<LiveMicDspConfig>(), 64);
         assert_eq!(std::mem::size_of::<ApoHeartbeat>(), 32);
     }
 

@@ -1,10 +1,40 @@
-import { useEffect, useState } from 'react'
-import { AlertTriangle, Check, Mic, ShieldCheck, ShieldOff, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  FolderOpen,
+  Mic,
+  Play,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { cn } from '../lib/cn'
 import { useT } from '../lib/i18n'
-import { isTauriRuntime, setMicCaptureActive } from '../services/tauri'
+import {
+  deleteMicPresetFile,
+  exportPresetToDownloads,
+  fetchMicPresetFiles,
+  fetchMicVoiceTestStatus,
+  isTauriRuntime,
+  openPath,
+  playMicVoiceTest,
+  saveMicPresetFile,
+  setMicCaptureActive,
+  startMicVoiceTest,
+  stopMicVoiceTest,
+  type BackendUserMicPreset,
+  type MicVoiceTestStatus,
+  type VoiceFxMode,
+} from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Knob } from '../components/ui/knob'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -22,90 +52,460 @@ type MicPreset = {
   gateThresholdDb: number
   noiseSuppression: boolean
   echoCancellation: boolean
+  compressor: number
+  deesser: number
+  warmthDb: number
+  presenceDb: number
+  airDb: number
+  hpfHz: number
+  voiceFx: VoiceFxMode
+  isUser?: boolean
 }
 
-const MIC_PRESETS: MicPreset[] = [
+const USER_MIC_PRESETS_KEY = 'eqplus.userMicPresets.v1'
+
+const BUILTIN_MIC_PRESETS: MicPreset[] = [
   {
     id: 'default',
     label: 'Стандартный (чистый)',
     labelEn: 'Default (Clean)',
-    detail: '0 дБ усиления, шумоподавление выключено',
-    detailEn: '0 dB gain, noise suppression off',
+    detail: '0 дБ, компрессор, EQ и эффекты выключены',
+    detailEn: '0 dB, compressor, voice EQ & effects off',
     inputGainDb: 0,
-    gateThresholdDb: 0,
+    gateThresholdDb: -24,
     noiseSuppression: false,
     echoCancellation: false,
+    compressor: 0,
+    deesser: 0,
+    warmthDb: 0,
+    presenceDb: 0,
+    airDb: 0,
+    hpfHz: 0,
+    voiceFx: 'none',
+  },
+  {
+    id: 'broadcast',
+    label: 'Радио / Подкаст (Broadcast)',
+    labelEn: 'Radio / Podcast (Broadcast)',
+    detail: 'Бархатный низ +4 дБ, плотный компрессор 55%, де-эссер 35%, HPF 80 Гц',
+    detailEn: 'Warm +4 dB lows, 55% broadcast compressor, 35% de-esser, 80 Hz HPF',
+    inputGainDb: 4,
+    gateThresholdDb: -6,
+    noiseSuppression: true,
+    echoCancellation: false,
+    compressor: 55,
+    deesser: 35,
+    warmthDb: 4,
+    presenceDb: 1.5,
+    airDb: 2,
+    hpfHz: 80,
+    voiceFx: 'none',
+  },
+  {
+    id: 'studio',
+    label: 'Студийный (GoXLR стиль)',
+    labelEn: 'Studio (GoXLR Style)',
+    detail: 'Сбалансированный голос: компрессор 40%, теплота +2, чёткость +2.5, воздух +2 дБ',
+    detailEn: 'Balanced voice: 40% compressor, +2 warmth, +2.5 presence, +2 dB air',
+    inputGainDb: 3,
+    gateThresholdDb: -8,
+    noiseSuppression: true,
+    echoCancellation: false,
+    compressor: 40,
+    deesser: 30,
+    warmthDb: 2,
+    presenceDb: 2.5,
+    airDb: 2,
+    hpfHz: 80,
+    voiceFx: 'none',
+  },
+  {
+    id: 'esports',
+    label: 'Киберспорт / Колл-ауты',
+    labelEn: 'Esports / Clear Comms',
+    detail: 'Срез бубнежа 120 Гц, чёткость +4 дБ, гейт от механики и компрессор 45%',
+    detailEn: '120 Hz rumble cut, +4 dB presence, keyboard gate & 45% compressor',
+    inputGainDb: 5,
+    gateThresholdDb: 4,
+    noiseSuppression: true,
+    echoCancellation: true,
+    compressor: 45,
+    deesser: 25,
+    warmthDb: -2,
+    presenceDb: 4,
+    airDb: 1.5,
+    hpfHz: 120,
+    voiceFx: 'none',
   },
   {
     id: 'discord',
     label: 'Игровой чат (Discord)',
     labelEn: 'Game Chat (Discord)',
-    detail: '+3 дБ, гейт -6 дБ, шумодав и подавление эха',
-    detailEn: '+3 dB, gate -6 dB, noise suppression & echo cancellation',
+    detail: '+3 дБ, мягкий гейт -6 дБ, компрессор 25%, шумодав и подавление эха',
+    detailEn: '+3 dB, soft -6 dB gate, 25% compressor, noise & echo reduction',
     inputGainDb: 3,
     gateThresholdDb: -6,
     noiseSuppression: true,
     echoCancellation: true,
-  },
-  {
-    id: 'stream',
-    label: 'Стрим / Подкаст',
-    labelEn: 'Stream / Podcast',
-    detail: '+6 дБ плотный голос, мягкий гейт -10 дБ, шумодав',
-    detailEn: '+6 dB punchy voice, soft gate -10 dB, noise suppression',
-    inputGainDb: 6,
-    gateThresholdDb: -10,
-    noiseSuppression: true,
-    echoCancellation: false,
+    compressor: 25,
+    deesser: 15,
+    warmthDb: 1,
+    presenceDb: 1.5,
+    airDb: 0.5,
+    hpfHz: 80,
+    voiceFx: 'none',
   },
   {
     id: 'quiet',
     label: 'Тихий микрофон (+12 дБ)',
     labelEn: 'Quiet Mic (+12 dB)',
-    detail: 'Усиление тихого микрофона с отсечением фона',
-    detailEn: 'Boosts quiet microphones while cutting background noise',
+    detail: 'Мощное усиление +12 дБ, компрессор 50% и защита от фона',
+    detailEn: 'Strong +12 dB boost, 50% compressor & background suppression',
     inputGainDb: 12,
     gateThresholdDb: -4,
     noiseSuppression: true,
     echoCancellation: true,
+    compressor: 50,
+    deesser: 20,
+    warmthDb: 1.5,
+    presenceDb: 2,
+    airDb: 1,
+    hpfHz: 80,
+    voiceFx: 'none',
+  },
+  {
+    id: 'radio',
+    label: 'Рация (Walkie-Talkie)',
+    labelEn: 'Walkie-Talkie Radio',
+    detail: 'Полосовой фильтр 340–2850 Гц + лёгкий хруст для игр и RP',
+    detailEn: '340–2850 Hz bandpass filter + tactile grit for games & RP',
+    inputGainDb: 4,
+    gateThresholdDb: -2,
+    noiseSuppression: true,
+    echoCancellation: false,
+    compressor: 60,
+    deesser: 0,
+    warmthDb: -4,
+    presenceDb: 4,
+    airDb: -4,
+    hpfHz: 120,
+    voiceFx: 'radio',
+  },
+  {
+    id: 'megaphone',
+    label: 'Мегафон / Басс-буст (Мем)',
+    labelEn: 'Megaphone / Bass-Boost (Fun)',
+    detail: 'Фановый перегруз + плотный бас под безопасным лимитером для Discord',
+    detailEn: 'Fun overdrive + heavy bass under a safe limiter for Discord',
+    inputGainDb: 10,
+    gateThresholdDb: -4,
+    noiseSuppression: false,
+    echoCancellation: false,
+    compressor: 75,
+    deesser: 0,
+    warmthDb: 8,
+    presenceDb: 5,
+    airDb: 0,
+    hpfHz: 0,
+    voiceFx: 'megaphone',
   },
 ]
+
+const HPF_OPTIONS = [
+  { value: 0, label: 'Выкл', labelEn: 'Off' },
+  { value: 80, label: '80 Гц', labelEn: '80 Hz' },
+  { value: 120, label: '120 Гц', labelEn: '120 Hz' },
+]
+
+const FX_OPTIONS: Array<{ value: VoiceFxMode; label: string; labelEn: string }> = [
+  { value: 'none', label: 'Чистый', labelEn: 'Clean' },
+  { value: 'radio', label: 'Рация', labelEn: 'Radio' },
+  { value: 'megaphone', label: 'Мегафон', labelEn: 'Megaphone' },
+]
+
+function loadLocalUserMicPresets(): MicPreset[] {
+  try {
+    const raw = window.localStorage.getItem(USER_MIC_PRESETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.map((p: BackendUserMicPreset) => ({
+      id: p.id,
+      label: p.name,
+      labelEn: p.name,
+      detail: `Свой пресет · ${p.inputGainDb >= 0 ? '+' : ''}${p.inputGainDb} дБ · компр. ${Math.round(p.compressor ?? 0)}%`,
+      detailEn: `Custom preset · ${p.inputGainDb >= 0 ? '+' : ''}${p.inputGainDb} dB · comp ${Math.round(p.compressor ?? 0)}%`,
+      inputGainDb: p.inputGainDb ?? 0,
+      gateThresholdDb: p.gateThresholdDb ?? 0,
+      noiseSuppression: Boolean(p.noiseSuppression),
+      echoCancellation: Boolean(p.echoCancellation),
+      compressor: p.compressor ?? 0,
+      deesser: p.deesser ?? 0,
+      warmthDb: p.warmthDb ?? 0,
+      presenceDb: p.presenceDb ?? 0,
+      airDb: p.airDb ?? 0,
+      hpfHz: p.hpfHz ?? 0,
+      voiceFx: p.voiceFx === 'radio' || p.voiceFx === 'megaphone' ? p.voiceFx : 'none',
+      isUser: true,
+    }))
+  } catch {
+    return []
+  }
+}
+
+function toBackendPreset(p: MicPreset): BackendUserMicPreset {
+  return {
+    id: p.id,
+    name: p.label,
+    inputGainDb: p.inputGainDb,
+    gateThresholdDb: p.gateThresholdDb,
+    noiseSuppression: p.noiseSuppression,
+    echoCancellation: p.echoCancellation,
+    compressor: p.compressor,
+    deesser: p.deesser,
+    warmthDb: p.warmthDb,
+    presenceDb: p.presenceDb,
+    airDb: p.airDb,
+    hpfHz: p.hpfHz,
+    voiceFx: p.voiceFx,
+  }
+}
+
+/** Вычисляет точный порог гейта в dBFS (идентично формуле в `MicVoiceDsp` / `eqplus_apo.dll`). */
+function computeEffectiveGateDbfs(gateKnobDb: number, noiseSuppression: boolean): number | null {
+  const gateDb = gateKnobDb <= -23 ? -96 : Math.max(-72, Math.min(-14, -46 + gateKnobDb * 1.15))
+  const nsDb = noiseSuppression ? -38 : -96
+  const eff = Math.max(gateDb, nsDb)
+  return eff <= -70 ? null : eff
+}
 
 export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const t = useT()
   const mic = eq.mic
   const sim = useMeterSignal(mic.inputGainDb, 0, -24)
   const useLive = isTauriRuntime()
-  const [selectedPresetId, setSelectedPresetId] = useState(MIC_PRESETS[0].id)
+
+  const [userPresets, setUserPresets] = useState<MicPreset[]>(() => loadLocalUserMicPresets())
+  const [selectedPresetId, setSelectedPresetId] = useState(BUILTIN_MIC_PRESETS[0].id)
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null)
+  const [creatingPreset, setCreatingPreset] = useState(false)
+  const [draftPresetName, setDraftPresetName] = useState('')
+  const [exportedPath, setExportedPath] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState(false)
+
+  const [voiceTest, setVoiceTest] = useState<MicVoiceTestStatus>({
+    state: 'idle',
+    hasRecording: false,
+    progress: 0,
+    durationSec: 0,
+    error: null,
+  })
+
+  const allPresets = useMemo(() => [...BUILTIN_MIC_PRESETS, ...userPresets], [userPresets])
 
   useEffect(() => {
     void setMicCaptureActive(true)
     void eq.refreshMicApoStatus()
+
+    let mounted = true
+    if (isTauriRuntime()) {
+      void fetchMicPresetFiles().then((disk) => {
+        if (!mounted || disk.length === 0) return
+        const local = loadLocalUserMicPresets()
+        const map = new Map<string, MicPreset>()
+        for (const p of disk) {
+          map.set(p.id, {
+            id: p.id,
+            label: p.name,
+            labelEn: p.name,
+            detail: `Свой пресет · ${p.inputGainDb >= 0 ? '+' : ''}${p.inputGainDb} дБ · компр. ${Math.round(p.compressor ?? 0)}%`,
+            detailEn: `Custom preset · ${p.inputGainDb >= 0 ? '+' : ''}${p.inputGainDb} dB · comp ${Math.round(p.compressor ?? 0)}%`,
+            inputGainDb: p.inputGainDb ?? 0,
+            gateThresholdDb: p.gateThresholdDb ?? 0,
+            noiseSuppression: Boolean(p.noiseSuppression),
+            echoCancellation: Boolean(p.echoCancellation),
+            compressor: p.compressor ?? 0,
+            deesser: p.deesser ?? 0,
+            warmthDb: p.warmthDb ?? 0,
+            presenceDb: p.presenceDb ?? 0,
+            airDb: p.airDb ?? 0,
+            hpfHz: p.hpfHz ?? 0,
+            voiceFx: p.voiceFx === 'radio' || p.voiceFx === 'megaphone' ? p.voiceFx : 'none',
+            isUser: true,
+          })
+        }
+        for (const p of local) {
+          if (!map.has(p.id)) {
+            map.set(p.id, p)
+            void saveMicPresetFile(toBackendPreset(p))
+          }
+        }
+        const merged = Array.from(map.values())
+        setUserPresets(merged)
+        try {
+          window.localStorage.setItem(USER_MIC_PRESETS_KEY, JSON.stringify(merged.map(toBackendPreset)))
+        } catch {
+          // ignore
+        }
+      })
+    }
+
     return () => {
+      mounted = false
       void setMicCaptureActive(false)
+      void stopMicVoiceTest()
     }
   }, [eq.refreshMicApoStatus])
+
+  // Опрос статуса 5-секундной пробы голоса пока идёт запись или воспроизведение
+  useEffect(() => {
+    if (!isTauriRuntime()) return
+    const intervalMs = voiceTest.state === 'idle' ? 900 : 120
+    const timer = window.setInterval(() => {
+      void fetchMicVoiceTestStatus().then((st) => {
+        if (st) setVoiceTest(st)
+      })
+    }, intervalMs)
+    return () => window.clearInterval(timer)
+  }, [voiceTest.state])
 
   const left = useLive ? eq.telemetry.micLeftDb : sim.left
   const right = useLive ? eq.telemetry.micRightDb : sim.right
   const device = eq.inputDevices.find((d) => d.id === mic.deviceId) ?? eq.inputDevices[0]
-  const activePreset = MIC_PRESETS.find((p) => p.id === selectedPresetId) ?? MIC_PRESETS[0]
+  const activePreset = allPresets.find((p) => p.id === selectedPresetId) ?? BUILTIN_MIC_PRESETS[0]
   const isLinux = eq.backendName === 'linux-pipewire'
   const micApoActive = eq.micApoStatus.attachedToDevice || eq.micApoStatus.processingLive
   const micModeSuffix = eq.micApoStatus.attachedMode ? ` (${eq.micApoStatus.attachedMode})` : ''
+  const effectiveGateDbfs = computeEffectiveGateDbfs(mic.gateThresholdDb, mic.noiseSuppression)
 
-  const applySelectedPreset = () => {
+  const applyPreset = (preset: MicPreset) => {
     eq.setMic({
       ...mic,
-      inputGainDb: activePreset.inputGainDb,
-      gateThresholdDb: activePreset.gateThresholdDb,
-      noiseSuppression: activePreset.noiseSuppression,
-      echoCancellation: activePreset.echoCancellation,
+      inputGainDb: preset.inputGainDb,
+      gateThresholdDb: preset.gateThresholdDb,
+      noiseSuppression: preset.noiseSuppression,
+      echoCancellation: preset.echoCancellation,
+      compressor: preset.compressor,
+      deesser: preset.deesser,
+      warmthDb: preset.warmthDb,
+      presenceDb: preset.presenceDb,
+      airDb: preset.airDb,
+      hpfHz: preset.hpfHz,
+      voiceFx: preset.voiceFx,
     })
-    setAppliedPresetId(activePreset.id)
-    window.setTimeout(() => setAppliedPresetId(null), 2000)
+    setAppliedPresetId(preset.id)
+    window.setTimeout(() => setAppliedPresetId(null), 1800)
+  }
+
+  const handleSaveCustomPreset = () => {
+    const clean = draftPresetName.trim()
+    if (!clean) return
+    const nextPreset: MicPreset = {
+      id: `user-mic-${Date.now()}`,
+      label: clean,
+      labelEn: clean,
+      detail: `Свой пресет · ${mic.inputGainDb >= 0 ? '+' : ''}${mic.inputGainDb} дБ · компр. ${Math.round(mic.compressor)}%`,
+      detailEn: `Custom preset · ${mic.inputGainDb >= 0 ? '+' : ''}${mic.inputGainDb} dB · comp ${Math.round(mic.compressor)}%`,
+      inputGainDb: mic.inputGainDb,
+      gateThresholdDb: mic.gateThresholdDb,
+      noiseSuppression: mic.noiseSuppression,
+      echoCancellation: mic.echoCancellation,
+      compressor: mic.compressor,
+      deesser: mic.deesser,
+      warmthDb: mic.warmthDb,
+      presenceDb: mic.presenceDb,
+      airDb: mic.airDb,
+      hpfHz: mic.hpfHz,
+      voiceFx: mic.voiceFx,
+      isUser: true,
+    }
+    const updated = [...userPresets, nextPreset]
+    setUserPresets(updated)
+    setSelectedPresetId(nextPreset.id)
+    setDraftPresetName('')
+    setCreatingPreset(false)
+    try {
+      window.localStorage.setItem(USER_MIC_PRESETS_KEY, JSON.stringify(updated.map(toBackendPreset)))
+    } catch {
+      // ignore
+    }
+    void saveMicPresetFile(toBackendPreset(nextPreset))
+  }
+
+  const handleDeleteCustomPreset = (id: string) => {
+    const updated = userPresets.filter((p) => p.id !== id)
+    setUserPresets(updated)
+    if (selectedPresetId === id) setSelectedPresetId(BUILTIN_MIC_PRESETS[0].id)
+    try {
+      window.localStorage.setItem(USER_MIC_PRESETS_KEY, JSON.stringify(updated.map(toBackendPreset)))
+    } catch {
+      // ignore
+    }
+    void deleteMicPresetFile(id)
+  }
+
+  const handleExportCurrentMic = async () => {
+    const baseName = (activePreset.label || 'eqplus-mic').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+    const payload = JSON.stringify(
+      {
+        format: 'eqplus-mic-preset-v1',
+        name: activePreset.label,
+        ...mic,
+      },
+      null,
+      2,
+    )
+    const saved = await exportPresetToDownloads(`${baseName}_mic.json`, payload)
+    if (saved) {
+      setExportedPath(saved)
+      window.setTimeout(() => setExportedPath(null), 6000)
+    }
+  }
+
+  const handleResetMicKnobs = () => {
+    eq.setMic({
+      ...mic,
+      inputGainDb: 0,
+      gateThresholdDb: -24,
+      compressor: 0,
+      deesser: 0,
+      warmthDb: 0,
+      presenceDb: 0,
+      airDb: 0,
+      hpfHz: 0,
+      voiceFx: 'none',
+    })
+  }
+
+  const handleToggleVoiceRecord = async () => {
+    if (voiceTest.state === 'recording' || voiceTest.state === 'playing') {
+      await stopMicVoiceTest()
+      setVoiceTest((prev) => ({ ...prev, state: 'idle', progress: 0 }))
+    } else {
+      try {
+        setVoiceTest((prev) => ({ ...prev, state: 'recording', progress: 0, error: null }))
+        await startMicVoiceTest()
+      } catch (err) {
+        setVoiceTest((prev) => ({
+          ...prev,
+          state: 'idle',
+          error: typeof err === 'string' ? err : t('Ошибка записи микрофона', 'Mic recording error'),
+        }))
+      }
+    }
+  }
+
+  const handlePlayVoiceTest = async () => {
+    try {
+      setVoiceTest((prev) => ({ ...prev, state: 'playing', progress: 0, error: null }))
+      await playMicVoiceTest()
+    } catch (err) {
+      setVoiceTest((prev) => ({
+        ...prev,
+        state: 'idle',
+        error: typeof err === 'string' ? err : t('Ошибка воспроизведения', 'Playback error'),
+      }))
+    }
   }
 
   const toggles = [
@@ -122,7 +522,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
     {
       key: 'listenToDevice',
       label: t('Прослушивать микрофон', 'Listen to microphone'),
-      detail: t('Направлять сигнал микрофона на выбранный выход', 'Route microphone signal to the selected output device'),
+      detail: t('Направлять сигнал микрофона на выбранный выход в реальном времени', 'Route microphone signal to output in real time'),
     },
   ] as const
 
@@ -130,10 +530,10 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const formattedSpec = rawFormat.replace(/кГц/g, t('кГц', 'kHz')).replace(/бит/g, t('бит', 'bit'))
 
   return (
-    <div className="flex h-full min-h-[560px] flex-col gap-4 p-5">
+    <div className="flex h-full min-h-[600px] flex-col gap-3.5 overflow-y-auto p-5">
       <PageHeader
         title={t('Микрофон', 'Microphone')}
-        description={`${t('Системная обработка входа для Discord, OBS и игр', 'System-wide input processing for Discord, OBS & games')} · ${formattedSpec}`}
+        description={`${t('Студийная системная обработка входа для Discord, OBS и игр', 'Studio system-wide input processing for Discord, OBS & games')} · ${formattedSpec}`}
         actions={
           <SelectField
             label={t('Устройство ввода', 'Input device')}
@@ -155,14 +555,12 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             ? t('Системный микрофон PipeWire (Discord / OBS / Игры)', 'PipeWire System Microphone (Discord / OBS / Games)')
             : t('Системная обработка микрофона EQPlus Mic APO (Discord / OBS / Игры)', 'EQPlus Mic APO System Processing (Discord / OBS / Games)')
         }
-        bodyClassName="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5"
+        bodyClassName="flex flex-wrap items-center justify-between gap-4 px-5 py-3"
         actions={
           <span
             className={cn(
               'border px-2 py-0.5 font-pixel text-[11px] uppercase',
-              micApoActive
-                ? 'border-ok/50 bg-ok/15 text-ok'
-                : 'border-warn/50 bg-warn/10 text-warn',
+              micApoActive ? 'border-ok/50 bg-ok/15 text-ok' : 'border-warn/50 bg-warn/10 text-warn',
             )}
           >
             {eq.micApoStatus.processingLive
@@ -173,16 +571,16 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           </span>
         }
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-fg/75">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm text-fg/75">
           <p className="text-[14px] font-semibold text-accent">
             {isLinux
               ? t(
-                  'Создаёт виртуальный микрофон «EQPlus Microphone» (PipeWire) с фильтром гула и усилением.',
-                  'Creates a virtual "EQPlus Microphone" (PipeWire) with rumble filter and gain boost.',
+                  'Создаёт виртуальный микрофон «EQPlus Microphone» (PipeWire) с фильтром гула, 3-полосным EQ и усилением.',
+                  'Creates a virtual "EQPlus Microphone" (PipeWire) with rumble filter, 3-band EQ, and gain boost.',
                 )
               : t(
-                  'Применяет усиление (+24 дБ), гейт, фильтр шума и лимитер прямо к микрофону Windows во всех программах.',
-                  'Applies gain (+24 dB), noise gate, rumble filter, and limiter directly to your Windows microphone across all apps.',
+                  'Применяет усиление (+24 дБ), компрессор, де-эссер, 3-полосный EQ, гейт и эффекты прямо в Windows.',
+                  'Applies gain (+24 dB), compressor, de-esser, 3-band EQ, gate, and voice FX directly across Windows.',
                 )}
             <span className="group relative ml-2 inline-flex align-middle">
               <button
@@ -199,20 +597,20 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 <p className="text-fg/80">
                   {isLinux
                     ? t(
-                        'EQPlus создаёт виртуальный источник «EQPlus Microphone» в PipeWire с фильтром низких частот 85 Гц и усилением. Выберите его в Discord, OBS или игре.',
-                        'EQPlus creates a virtual "EQPlus Microphone" source in PipeWire with an 85 Hz rumble filter and gain. Select it in Discord, OBS, or your game.',
+                        'EQPlus создаёт виртуальный источник «EQPlus Microphone» в PipeWire с фильтром гула, EQ голоса и усилением. Выберите его в Discord, OBS или игре.',
+                        'EQPlus creates a virtual "EQPlus Microphone" source in PipeWire with rumble cut, voice EQ, and gain. Select it in Discord, OBS, or your game.',
                       )
                     : t(
-                        'Модуль встраивается прямо в драйвер выбранного микрофона Windows и обрабатывает голос в реальном времени (усиление, гейт, срез гула 85 Гц и лимитер) для Discord, OBS, Telegram и игр без VB-Cable.',
-                        'The module attaches directly to your selected Windows microphone driver and processes voice in real time (gain, gate, 85 Hz rumble cut, and limiter) for Discord, OBS, Telegram, and games without VB-Cable.',
+                        'Модуль встраивается прямо в драйвер выбранного микрофона Windows и обрабатывает голос в реальном времени (компрессор, де-эссер, 3-полосный EQ, гейт, эффекты и лимитер) для Discord, OBS, Telegram и игр без VB-Cable.',
+                        'The module attaches directly to your Windows microphone driver and processes voice in real time (compressor, de-esser, 3-band EQ, gate, FX, and limiter) for Discord, OBS, Telegram, and games without VB-Cable.',
                       )}
                 </p>
                 {!isLinux && (
                   <p className="mt-1.5 text-fg/80">
                     <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
                     {t(
-                      'после обновлений Windows, переустановки аудиодрайвера или при подключении нового USB-микрофона.',
-                      'after Windows updates, audio driver updates, or when plugging in a new USB microphone.',
+                      'после обновлений EQPlus (если обновился драйвер), обновлений Windows или подключения нового USB-микрофона.',
+                      'after EQPlus driver updates, Windows updates, or plugging in a new USB microphone.',
                     )}
                   </p>
                 )}
@@ -287,8 +685,8 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 </h2>
                 <p className="text-sm leading-relaxed text-muted">
                   {t(
-                    'После отключения усиление (+24 дБ), гейт и шумоподавление перестанут работать в Discord, OBS и играх. Вернуть модуль можно в любой момент кнопкой «Активировать».',
-                    'Once disabled, gain (+24 dB), noise gate, and noise suppression will stop processing in Discord, OBS, and games. You can re-enable it anytime by clicking "Activate".',
+                    'После отключения усиление, компрессор, EQ, гейт и эффекты перестанут работать в Discord, OBS и играх. Вернуть модуль можно в любой момент кнопкой «Активировать».',
+                    'Once disabled, gain, compressor, EQ, gate, and FX will stop processing in Discord, OBS, and games. You can re-enable it anytime by clicking "Activate".',
                   )}
                 </p>
               </div>
@@ -298,8 +696,8 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               <div>
                 <span className="font-semibold text-accent-soft">{t('Совет:', 'Tip:')}</span>{' '}
                 {t(
-                  'если вы просто хотите вернуть чистый звук без удаления драйвера — выберите пресет «Стандартный (чистый)» (0 дБ, без гейта и шумодава).',
-                  'if you only want clean sound without uninstalling the driver — select the "Default (Clean)" preset (0 dB, gate and noise suppression off).',
+                  'если вы просто хотите вернуть чистый звук без удаления драйвера — выберите пресет «Стандартный (чистый)».',
+                  'if you only want clean sound without uninstalling the driver — select the "Default (Clean)" preset.',
                 )}
               </div>
             </div>
@@ -328,63 +726,285 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         </div>
       )}
 
-      <Panel title={t('Пресеты микрофона', 'Microphone presets')} bodyClassName="flex flex-wrap items-end justify-between gap-4 px-5 py-3.5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-end gap-4">
-          <SelectField
-            label={t('Профиль обработки', 'Processing profile')}
-            value={selectedPresetId}
-            onChange={setSelectedPresetId}
-            options={MIC_PRESETS.map((p) => ({ value: p.id, label: t(p.label, p.labelEn) }))}
-            className="w-72"
-          />
-          <span className="pb-2 text-xs leading-tight text-fg/65">{t(activePreset.detail, activePreset.detailEn)}</span>
+      <Panel
+        title={t('Пресеты микрофона', 'Microphone presets')}
+        bodyClassName="flex flex-col gap-2.5 px-5 py-3"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-end gap-2.5">
+            {creatingPreset ? (
+              <div className="flex flex-col gap-1">
+                <span className="font-pixel text-[10px] uppercase tracking-wider text-muted">
+                  {t('Новый пресет микрофона', 'New mic preset')}
+                </span>
+                <div className="flex h-9 items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={draftPresetName}
+                    onChange={(e) => setDraftPresetName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveCustomPreset()
+                      if (e.key === 'Escape') {
+                        setCreatingPreset(false)
+                        setDraftPresetName('')
+                      }
+                    }}
+                    placeholder={t('Например, Мой голос...', 'e.g. My Voice...')}
+                    className="h-9 w-52 rounded-md border border-accent/70 bg-raised px-2.5 text-sm text-fg outline-none placeholder:text-muted"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomPreset}
+                    title={t('Сохранить пресет', 'Save preset')}
+                    className="flex h-9 w-9 items-center justify-center rounded-md border border-ok/50 bg-ok/15 text-ok hover:bg-ok/25"
+                  >
+                    <Check className="size-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingPreset(false)
+                      setDraftPresetName('')
+                    }}
+                    title={t('Отмена', 'Cancel')}
+                    className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-muted hover:text-fg"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <SelectField
+                  label={t('Профиль обработки', 'Processing profile')}
+                  value={selectedPresetId}
+                  onChange={setSelectedPresetId}
+                  options={allPresets.map((p) => ({
+                    value: p.id,
+                    label: t(p.label, p.labelEn),
+                    star: Boolean(p.isUser),
+                    featured: p.id === 'broadcast' || p.id === 'studio',
+                  }))}
+                  className="w-72"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCreatingPreset(true)}
+                  title={t('Сохранить текущие настройки микрофона как свой пресет', 'Save current mic settings as a custom preset')}
+                  className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent hover:border-accent hover:text-fg"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                </button>
+                {activePreset.isUser && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomPreset(activePreset.id)}
+                    title={t('Удалить выбранный свой пресет', 'Delete selected custom preset')}
+                    className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot hover:border-hot"
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </button>
+                )}
+                {isTauriRuntime() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExportCurrentMic()}
+                    title={t('Экспортировать текущие настройки микрофона в Загрузки (.json)', 'Export current mic settings to Downloads (.json)')}
+                    className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent hover:border-accent hover:text-fg"
+                  >
+                    <Download className="size-4" aria-hidden="true" />
+                  </button>
+                )}
+                <span className="pb-2 text-xs leading-tight text-fg/65">{t(activePreset.detail, activePreset.detailEn)}</span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => applyPreset(activePreset)}
+            className="btn-pixel flex h-9 shrink-0 items-center gap-2 border border-accent bg-accent px-4 font-pixel text-xs uppercase text-base"
+          >
+            {appliedPresetId === activePreset.id ? (
+              <>
+                <Check className="size-3.5" aria-hidden="true" />
+                {t('Установлен', 'Applied')}
+              </>
+            ) : (
+              <>
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                {t('Установить пресет', 'Apply preset')}
+              </>
+            )}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={applySelectedPreset}
-          className="btn-pixel flex h-9 shrink-0 items-center gap-2 border border-accent bg-accent px-4 font-pixel text-xs uppercase text-base"
-        >
-          {appliedPresetId === activePreset.id ? (
-            <>
-              <Check className="size-3.5" aria-hidden="true" />
-              {t('Установлен', 'Applied')}
-            </>
-          ) : (
-            <>
-              <Sparkles className="size-3.5" aria-hidden="true" />
-              {t('Установить пресет', 'Apply preset')}
-            </>
-          )}
-        </button>
+        {exportedPath && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-ok/40 bg-ok/10 px-3 py-1.5 text-xs text-ok">
+            <span className="min-w-0 truncate">
+              {t('Пресет микрофона сохранён:', 'Mic preset saved:')} <span className="font-mono">{exportedPath}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void openPath(exportedPath.replace(/[/\\][^/\\]+$/, ''))}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-ok/50 bg-ok/15 px-2 py-0.5 text-[11px] font-semibold text-ok hover:bg-ok/25"
+            >
+              <FolderOpen className="size-3" aria-hidden="true" />
+              {t('Открыть папку', 'Open folder')}
+            </button>
+          </div>
+        )}
       </Panel>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_14rem] gap-4">
-        <div className="flex flex-col gap-4">
-          <Panel title={t('Входной каскад', 'Input stage')} bodyClassName="flex gap-10 px-6 py-5">
-            <Knob
-              label={t('Усиление входа', 'Input gain')}
-              value={mic.inputGainDb}
-              min={-24}
-              max={24}
-              defaultValue={0}
-              onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
-            />
-            <Knob
-              label={t('Порог гейта', 'Gate threshold')}
-              value={mic.gateThresholdDb}
-              min={-24}
-              max={24}
-              defaultValue={0}
-              onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
-            />
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_15rem] gap-3.5">
+        <div className="flex flex-col gap-3.5">
+          <Panel
+            title={t('Входной каскад и тон голоса', 'Input stage & voice tone')}
+            actions={
+              <button
+                type="button"
+                onClick={handleResetMicKnobs}
+                className="inline-flex items-center gap-1 rounded border border-line bg-raised px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-accent/50 hover:text-fg"
+              >
+                <RotateCcw className="size-3" aria-hidden="true" />
+                {t('Сброс', 'Reset')}
+              </button>
+            }
+            bodyClassName="flex flex-wrap items-center justify-between gap-y-4 gap-x-4 px-5 py-4"
+          >
+            <div className="flex flex-wrap items-center gap-5">
+              <Knob
+                label={t('Усиление', 'Gain')}
+                size={60}
+                value={mic.inputGainDb}
+                min={-24}
+                max={24}
+                defaultValue={0}
+                onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
+              />
+              <Knob
+                label={t('Порог гейта', 'Noise Gate')}
+                size={60}
+                value={mic.gateThresholdDb}
+                min={-24}
+                max={24}
+                defaultValue={-6}
+                onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
+              />
+              <Knob
+                label={t('Компрессор', 'Compressor')}
+                size={60}
+                value={mic.compressor}
+                min={0}
+                max={100}
+                step={5}
+                defaultValue={0}
+                formatValue={(v) => `${Math.round(v)}%`}
+                onChange={(compressor) => eq.setMic({ ...mic, compressor })}
+              />
+              <Knob
+                label={t('Де-эссер', 'De-Esser')}
+                size={60}
+                value={mic.deesser}
+                min={0}
+                max={100}
+                step={5}
+                defaultValue={0}
+                formatValue={(v) => `${Math.round(v)}%`}
+                onChange={(deesser) => eq.setMic({ ...mic, deesser })}
+              />
+            </div>
+
+            <div className="hidden h-16 w-px bg-line xl:block" aria-hidden="true" />
+
+            <div className="flex flex-wrap items-center gap-5">
+              <Knob
+                label={t('Теплота', 'Warmth')}
+                size={60}
+                value={mic.warmthDb}
+                min={-12}
+                max={12}
+                defaultValue={0}
+                onChange={(warmthDb) => eq.setMic({ ...mic, warmthDb })}
+              />
+              <Knob
+                label={t('Чёткость', 'Presence')}
+                size={60}
+                value={mic.presenceDb}
+                min={-12}
+                max={12}
+                defaultValue={0}
+                onChange={(presenceDb) => eq.setMic({ ...mic, presenceDb })}
+              />
+              <Knob
+                label={t('Воздух', 'Air')}
+                size={60}
+                value={mic.airDb}
+                min={-12}
+                max={12}
+                defaultValue={0}
+                onChange={(airDb) => eq.setMic({ ...mic, airDb })}
+              />
+            </div>
           </Panel>
-          <Panel title={t('Обработка', 'Processing')} bodyClassName="flex flex-col">
+
+          <Panel title={t('Обработка и эффекты', 'Processing & effects')} bodyClassName="flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                  {t('Срез гула (HPF):', 'Rumble cut (HPF):')}
+                </span>
+                <div className="inline-flex rounded border border-line bg-base p-0.5">
+                  {HPF_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => eq.setMic({ ...mic, hpfHz: opt.value })}
+                      className={cn(
+                        'rounded-sm px-2.5 py-1 font-pixel text-[11px] uppercase transition-colors',
+                        mic.hpfHz === opt.value
+                          ? 'bg-accent text-base'
+                          : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      {t(opt.label, opt.labelEn)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                  {t('Голосовой эффект:', 'Voice FX:')}
+                </span>
+                <div className="inline-flex rounded border border-line bg-base p-0.5">
+                  {FX_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => eq.setMic({ ...mic, voiceFx: opt.value })}
+                      className={cn(
+                        'rounded-sm px-2.5 py-1 font-pixel text-[11px] uppercase transition-colors',
+                        mic.voiceFx === opt.value
+                          ? opt.value === 'none'
+                            ? 'bg-accent text-base'
+                            : 'bg-warn text-base'
+                          : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      {t(opt.label, opt.labelEn)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             {toggles.map((item) => (
-              <div key={item.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 last:border-b-0">
+              <div key={item.key} className="flex items-center justify-between gap-4 border-b border-line px-4 py-2.5 last:border-b-0">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[15px] font-medium text-fg">{item.label}</span>
-                  <span className="text-[14px] leading-tight text-fg/65">{item.detail}</span>
+                  <span className="text-[14px] font-medium text-fg">{item.label}</span>
+                  <span className="text-[12px] leading-tight text-fg/65">{item.detail}</span>
                 </div>
                 <Switch
                   checked={mic[item.key]}
@@ -395,9 +1015,84 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             ))}
           </Panel>
         </div>
-        <Panel title={t('Уровень входа', 'Input level')} bodyClassName="flex justify-center gap-3 py-5">
-          <LevelMeter label="L" level={left} peak={left} />
-          <LevelMeter label="R" level={right} peak={right} />
+
+        <Panel
+          title={t('Уровень и тест', 'Level & voice test')}
+          bodyClassName="flex flex-col justify-between gap-3 px-4 py-4"
+        >
+          <div className="flex min-h-[180px] flex-1 flex-col items-center gap-2">
+            <div className="flex min-h-0 flex-1 justify-center gap-4">
+              <LevelMeter label="L" level={left} peak={left} gateThresholdDb={effectiveGateDbfs} />
+              <LevelMeter label="R" level={right} peak={right} gateThresholdDb={effectiveGateDbfs} />
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-muted">
+              <span className="inline-block h-[2px] w-3 bg-warn" aria-hidden="true" />
+              <span>
+                {effectiveGateDbfs !== null
+                  ? `${t('Гейт', 'Gate')}: ${effectiveGateDbfs.toFixed(0)} ${t('дБ', 'dB')}`
+                  : t('Гейт выкл', 'Gate off')}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 border-t border-line pt-3">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-pixel uppercase tracking-wider text-muted">
+                {t('Тест голоса (5 сек)', 'Voice check (5s)')}
+              </span>
+              {voiceTest.state !== 'idle' && (
+                <span className={cn('font-mono text-[11px]', voiceTest.state === 'recording' ? 'text-hot' : 'text-accent-soft')}>
+                  {Math.round(voiceTest.progress * 100)}%
+                </span>
+              )}
+            </div>
+
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised">
+              <div
+                className={cn(
+                  'h-full transition-[width] duration-100',
+                  voiceTest.state === 'recording' ? 'bg-hot' : 'bg-accent',
+                )}
+                style={{ width: `${Math.round((voiceTest.state === 'idle' ? 0 : voiceTest.progress) * 100)}%` }}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleToggleVoiceRecord()}
+              className={cn(
+                'flex h-8 w-full items-center justify-center gap-1.5 rounded border font-pixel text-[11px] uppercase transition-colors',
+                voiceTest.state === 'recording'
+                  ? 'border-hot bg-hot/20 text-hot'
+                  : 'border-accent/50 bg-accent/15 text-accent-soft hover:bg-accent/25',
+              )}
+            >
+              {voiceTest.state === 'recording' || voiceTest.state === 'playing' ? (
+                <>
+                  <Square className="size-3 fill-current" aria-hidden="true" />
+                  {voiceTest.state === 'recording' ? t('Стоп записи', 'Stop recording') : t('Стоп', 'Stop')}
+                </>
+              ) : (
+                <>
+                  <Mic className="size-3.5" aria-hidden="true" />
+                  {t('Записать пробу', 'Record sample')}
+                </>
+              )}
+            </button>
+
+            {voiceTest.hasRecording && voiceTest.state === 'idle' && (
+              <button
+                type="button"
+                onClick={() => void handlePlayVoiceTest()}
+                className="flex h-8 w-full items-center justify-center gap-1.5 rounded border border-line bg-raised font-pixel text-[11px] uppercase text-fg transition-colors hover:border-accent/60 hover:text-accent-soft"
+              >
+                <Play className="size-3 fill-current" aria-hidden="true" />
+                {t(`Повторить (${voiceTest.durationSec.toFixed(1)}с)`, `Replay (${voiceTest.durationSec.toFixed(1)}s)`)}
+              </button>
+            )}
+
+            {voiceTest.error && <span className="text-[11px] text-hot">{voiceTest.error}</span>}
+          </div>
         </Panel>
       </div>
     </div>
