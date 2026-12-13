@@ -484,17 +484,34 @@ public static class EqPlusRegOwner {{
     }}
   }}
 
-  # Detect whether device already has non-EQPlus OEM SFX/MFX APOs (e.g., Realtek, Dolby, Nahimic)
+  # Detect whether device has a real third-party OEM SFX/MFX APO (ignore Microsoft inbox HTE GUIDs)
   Clean-EqPlusEntries
   $origProps = Get-ItemProperty -Path $fxFullPath -ErrorAction SilentlyContinue
-  $hasOemMfxOrSfx = [bool]($origProps.$mfxCompositeName -or $origProps.$mfxSingleName -or $origProps.$sfxCompositeName -or $origProps.$sfxSingleName)
+  $msInboxGuids = @(
+    '{{62dc1a93-ae24-464c-a43e-452f824c4250}}',
+    '{{637c490d-eee3-4c0a-973f-371958802da2}}',
+    '{{5860E1C5-F95C-4a7a-8EC8-8AEF24F379A1}}',
+    '{{13AB3EBD-137E-4903-9D89-60BE8277FD17}}',
+    '{{00000000-0000-0000-0000-000000000000}}'
+  )
+  $oemCandidates = @()
+  foreach ($propName in @($mfxCompositeName, $mfxSingleName, $sfxCompositeName, $sfxSingleName)) {{
+    if ($origProps.$propName) {{
+      foreach ($g in @($origProps.$propName)) {{
+        if ($g -and ($msInboxGuids -notcontains $g.ToString())) {{
+          $oemCandidates += $g
+        }}
+      }}
+    }}
+  }}
+  $hasOemMfxOrSfx = ($oemCandidates.Count -gt 0)
 
   if ($reqMode -eq 'auto') {{
     if ($hasOemMfxOrSfx) {{
       $candidates = @('mfx', 'efx', 'gfx')
     }} else {{
       # External USB studio interfaces (Arturia MiniFuse 1, Focusrite, Audient, USB DACs, Bluetooth, HDMI)
-      # work best via EFX or classic PostMix GFX when no OEM MFX driver exists.
+      # work best via EFX or classic PostMix GFX (keeps Windows 11 GetMixFormat healthy on 44.1/48 kHz).
       $candidates = @('efx', 'gfx', 'mfx')
     }}
   }} else {{
@@ -658,8 +675,12 @@ Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\R
     foreach ($fn in $multiNames) {{
       if ($props.$fn -and ($props.$fn -contains $clsid)) {{
         $filtered = @($props.$fn | Where-Object {{ $_ -ine $clsid }})
-        if ($filtered.Count -gt 0) {{
+        if ($filtered.Count -gt 1) {{
           Set-ItemProperty -Path $fx -Name $fn -Value ([string[]]$filtered)
+        }} elseif ($filtered.Count -eq 1) {{
+          $singleKey = if ($fn -eq '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14') {{ '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6' }} else {{ '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7' }}
+          New-ItemProperty -Path $fx -Name $singleKey -PropertyType String -Value ([string]$filtered[0]) -Force | Out-Null
+          Remove-ItemProperty -Path $fx -Name $fn
         }} else {{
           Remove-ItemProperty -Path $fx -Name $fn
         }}
@@ -1042,8 +1063,12 @@ Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\C
     foreach ($fn in $multiNames) {{
       if ($props.$fn -and ($props.$fn -contains $clsid)) {{
         $filtered = @($props.$fn | Where-Object {{ $_ -ine $clsid }})
-        if ($filtered.Count -gt 0) {{
+        if ($filtered.Count -gt 1) {{
           Set-ItemProperty -Path $fx -Name $fn -Value ([string[]]$filtered)
+        }} elseif ($filtered.Count -eq 1) {{
+          $singleKey = if ($fn -eq '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14') {{ '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6' }} else {{ '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7' }}
+          New-ItemProperty -Path $fx -Name $singleKey -PropertyType String -Value ([string]$filtered[0]) -Force | Out-Null
+          Remove-ItemProperty -Path $fx -Name $fn
         }} else {{
           Remove-ItemProperty -Path $fx -Name $fn
         }}
