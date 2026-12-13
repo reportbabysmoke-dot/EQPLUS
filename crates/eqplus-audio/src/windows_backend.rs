@@ -2082,6 +2082,53 @@ pub fn probe_silent_stream(device_id: &str) {
     }
 }
 
+/// Тихо открывает WASAPI-поток захвата на 280 мс, чтобы `audiodg.exe`
+/// сразу инициализировал `CLSID_EQPlusMicAPO` и записал `mic_apo_status.bin`.
+pub fn probe_silent_mic_stream(device_id: &str) {
+    let _com = ComGuard::init();
+    unsafe {
+        let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+            return;
+        };
+        let device = if !device_id.is_empty() {
+            let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+            enumerator
+                .GetDevice(PCWSTR(wide.as_ptr()))
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok())
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        } else {
+            enumerator
+                .GetDefaultAudioEndpoint(eCapture, eMultimedia)
+                .ok()
+                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+        };
+        let Some(device) = device else { return; };
+        let Ok(client) = device.Activate::<IAudioClient>(CLSCTX_ALL, None) else { return; };
+        let Ok(fmt_ptr) = client.GetMixFormat() else { return; };
+        if client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1_000_000, 0, fmt_ptr, None).is_err() {
+            CoTaskMemFree(Some(fmt_ptr as *const _));
+            return;
+        }
+        CoTaskMemFree(Some(fmt_ptr as *const _));
+        let Ok(capture) = client.GetService::<IAudioCaptureClient>() else { return; };
+        if client.Start().is_ok() {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(35));
+                while let Ok(pkt) = capture.GetNextPacketSize() {
+                    if pkt == 0 { break; }
+                    let mut p = std::ptr::null_mut();
+                    let mut n = 0u32;
+                    let mut f = 0u32;
+                    if capture.GetBuffer(&mut p, &mut n, &mut f, None, None).is_err() { break; }
+                    let _ = capture.ReleaseBuffer(n);
+                }
+            }
+            let _ = client.Stop();
+        }
+    }
+}
+
 /// Записывает короткую пробу голоса (до `max_sec` сек) с активного микрофона Windows через WASAPI.
 pub fn capture_mic_voice_clip(
     mic_device_id: &str,

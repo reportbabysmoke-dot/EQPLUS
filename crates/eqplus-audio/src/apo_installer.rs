@@ -874,21 +874,35 @@ pub fn install_mic_apo(device_id: &str, mic_settings: &MicSettings) -> Result<St
     }
 
     let _ = write_live_mic_dsp_config(mic_settings, true);
+    let exe_path = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
 
     let temp_dir = eqplus_core::app_temp_dir();
     let _ = fs::create_dir_all(&temp_dir);
     let script_path = temp_dir.join("eqplus_install_mic_apo.ps1");
+    let log_path = temp_dir.join("eqplus_install_mic_apo.log");
+    let result_path = temp_dir.join("eqplus_install_mic_apo_result.txt");
+    let _ = fs::remove_file(&result_path);
 
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
+$log = '{log_path}'
+$resultFile = '{result_path}'
+Start-Transcript -Path $log -Force | Out-Null
+
+try {{
 $clsid = '{clsid}'
 $dllSrc = '{dll_src}'
 $guid = '{guid}'
+$devId = '{dev_id}'
+$exePath = '{exe_path}'
 $pf = if ($env:ProgramFiles) {{ $env:ProgramFiles }} else {{ 'C:\Program Files' }}
 $pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
 $targetDir = Join-Path $pf 'EQPlus\drivers'
 $dllDst = Join-Path $targetDir 'eqplus_apo.dll'
 $dataDir = Join-Path $pd 'EQPLUS'
+$hbPath = Join-Path $dataDir 'mic_apo_status.bin'
 
 New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
@@ -897,7 +911,9 @@ Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
 Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 600
 
-Copy-Item -Force -Path $dllSrc -Destination $dllDst
+if ([System.IO.Path]::GetFullPath($src = $dllSrc) -ine [System.IO.Path]::GetFullPath($dllDst)) {{
+    Copy-Item -Force -Path $dllSrc -Destination $dllDst
+}}
 & icacls $dllDst /grant '*S-1-1-0:(RX)' /grant '*S-1-5-32-545:(RX)' /grant '*S-1-5-19:(RX)' /grant 'NT SERVICE\AudioSrv:(RX)' /grant '*S-1-15-2-1:(RX)' | Out-Null
 & icacls $dataDir /grant '*S-1-1-0:(OI)(CI)M' /grant '*S-1-5-32-545:(OI)(CI)M' /grant '*S-1-5-19:(OI)(CI)F' /grant 'NT SERVICE\AudioSrv:(OI)(CI)F' /grant '*S-1-15-2-1:(OI)(CI)M' /T | Out-Null
 
@@ -927,7 +943,10 @@ Set-ItemProperty -Path $apoKey -Name 'APOInterface2' -Value '{{0E5ED805-ABA6-49C
 Set-ItemProperty -Path $apoKey -Name 'APOInterface3' -Value '{{5FA00F27-ADD6-499A-8A9D-6B98521FA75B}}'
 Set-ItemProperty -Path $apoKey -Name 'APOInterface4' -Value '{{BAFE99D2-7436-44CE-9E0E-4D89AFBFFF56}}'
 
-# Разрешаем владельцу Administrators запись в FxProperties Capture-устройства
+$audioKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio'
+New-Item -Path $audioKey -Force | Out-Null
+New-ItemProperty -Path $audioKey -Name 'DisableProtectedAudioDG' -PropertyType DWord -Value 1 -Force | Out-Null
+
 $fxRegSubkey = "SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\$guid\FxProperties"
 $fxPath = "HKLM:\$fxRegSubkey"
 if (!(Test-Path $fxPath)) {{ New-Item -Path $fxPath -Force | Out-Null }}
@@ -977,38 +996,135 @@ public static class MicRegAcl {{
 Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
 try {{ [MicRegAcl]::Grant($fxRegSubkey) }} catch {{}}
 
-$mfxMulti = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14'
-$mfxModes = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},6'
-$props = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
-$existing = @()
-if ($props -and $props.$mfxMulti) {{
-    $existing = @($props.$mfxMulti | Where-Object {{ $_ -and ($_ -ine $clsid) }})
-}}
-$newList = @($existing + $clsid)
-New-ItemProperty -Path $fxPath -Name $mfxMulti -PropertyType MultiString -Value ([string[]]$newList) -Force | Out-Null
-
-# Включаем режим Default Processing Mode для Capture MFX, если не задан
-$defaultMode = '{{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}}'
-$existingModes = @()
-if ($props -and $props.$mfxModes) {{
-    $existingModes = @($props.$mfxModes)
-}}
-if ($existingModes -notcontains $defaultMode) {{
-    $existingModes = @($existingModes + $defaultMode)
-    New-ItemProperty -Path $fxPath -Name $mfxModes -PropertyType MultiString -Value ([string[]]$existingModes) -Force | Out-Null
-}}
-
-# Включаем аудиоэффекты (DisableProtectedAudioDG = 0, AudioEffects = enabled)
+$sfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},5'
+$mfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6'
+$efxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7'
+$sfxMulti  = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},13'
+$mfxMulti  = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14'
+$efxMulti  = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15'
+$sfxModes  = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},5'
+$mfxModes  = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},6'
+$efxModes  = '{{d3993a3f-99c2-4402-b5ec-a92a0367664b}},7'
 $disableFxKey = '{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5'
-New-ItemProperty -Path $fxPath -Name $disableFxKey -PropertyType DWord -Value 0 -Force | Out-Null
 
-Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
-Start-Service -Name Audiosrv -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 1200
+$allModes = @(
+    '{{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}}',
+    '{{4780004E-7133-41D8-8C74-660DADD2C0EE}}',
+    '{{B26FEB0D-EC94-477C-9494-D1AB8E753F6E}}',
+    '{{98951333-B9CD-48B1-A0A3-FF40682D73F7}}',
+    '{{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}}'
+)
+
+function Clean-MicEqPlus {{
+    $p = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
+    foreach ($pair in @(@($sfxMulti, $sfxSingle), @($mfxMulti, $mfxSingle), @($efxMulti, $efxSingle))) {{
+        $fn = $pair[0]; $sn = $pair[1]
+        if ($p.$fn) {{
+            $filtered = @($p.$fn | Where-Object {{ $_ -and ($_ -ine $clsid) }})
+            if ($filtered.Count -gt 1) {{
+                Set-ItemProperty -Path $fxPath -Name $fn -Value ([string[]]$filtered)
+            }} elseif ($filtered.Count -eq 1) {{
+                New-ItemProperty -Path $fxPath -Name $sn -PropertyType String -Value ([string]$filtered[0]) -Force | Out-Null
+                Remove-ItemProperty -Path $fxPath -Name $fn -ErrorAction SilentlyContinue
+            }} else {{
+                Remove-ItemProperty -Path $fxPath -Name $fn -ErrorAction SilentlyContinue
+            }}
+        }}
+        if ($p.$sn -and ($p.$sn -ieq $clsid)) {{
+            Remove-ItemProperty -Path $fxPath -Name $sn -ErrorAction SilentlyContinue
+        }}
+    }}
+    $p2 = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
+    if (!$p2.$efxMulti -and !$p2.$efxSingle) {{ Remove-ItemProperty -Path $fxPath -Name $efxModes -ErrorAction SilentlyContinue }}
+}}
+
+function Apply-MicMode([string]$m) {{
+    Clean-MicEqPlus
+    New-ItemProperty -Path $fxPath -Name $disableFxKey -PropertyType DWord -Value 0 -Force | Out-Null
+    $p = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
+    if ($m -eq 'efx') {{
+        $list = @()
+        if ($p.$efxMulti) {{ $list += @($p.$efxMulti) }}
+        elseif ($p.$efxSingle) {{ $list += @($p.$efxSingle); Remove-ItemProperty -Path $fxPath -Name $efxSingle -ErrorAction SilentlyContinue }}
+        if (!($list -contains $clsid)) {{ $list += $clsid }}
+        New-ItemProperty -Path $fxPath -Name $efxMulti -PropertyType MultiString -Value ([string[]]$list) -Force | Out-Null
+        $modes = @(); if ($p.$efxModes) {{ $modes += @($p.$efxModes) }}
+        foreach ($gm in $allModes) {{ if (!($modes -contains $gm)) {{ $modes += $gm }} }}
+        New-ItemProperty -Path $fxPath -Name $efxModes -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
+    }} elseif ($m -eq 'sfx') {{
+        $list = @()
+        if ($p.$sfxMulti) {{ $list += @($p.$sfxMulti) }}
+        elseif ($p.$sfxSingle) {{ $list += @($p.$sfxSingle); Remove-ItemProperty -Path $fxPath -Name $sfxSingle -ErrorAction SilentlyContinue }}
+        if (!($list -contains $clsid)) {{ $list += $clsid }}
+        New-ItemProperty -Path $fxPath -Name $sfxMulti -PropertyType MultiString -Value ([string[]]$list) -Force | Out-Null
+        $modes = @(); if ($p.$sfxModes) {{ $modes += @($p.$sfxModes) }}
+        foreach ($gm in $allModes) {{ if (!($modes -contains $gm)) {{ $modes += $gm }} }}
+        New-ItemProperty -Path $fxPath -Name $sfxModes -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
+    }} else {{
+        $list = @()
+        if ($p.$mfxMulti) {{ $list += @($p.$mfxMulti) }}
+        elseif ($p.$mfxSingle) {{ $list += @($p.$mfxSingle); Remove-ItemProperty -Path $fxPath -Name $mfxSingle -ErrorAction SilentlyContinue }}
+        if (!($list -contains $clsid)) {{ $list += $clsid }}
+        New-ItemProperty -Path $fxPath -Name $mfxMulti -PropertyType MultiString -Value ([string[]]$list) -Force | Out-Null
+        $modes = @(); if ($p.$mfxModes) {{ $modes += @($p.$mfxModes) }}
+        foreach ($gm in $allModes) {{ if (!($modes -contains $gm)) {{ $modes += $gm }} }}
+        New-ItemProperty -Path $fxPath -Name $mfxModes -PropertyType MultiString -Value ([string[]]$modes) -Force | Out-Null
+    }}
+}}
+
+$candidates = @('efx', 'sfx', 'mfx')
+$chosenMode = 'efx'
+$verifiedLive = $false
+
+foreach ($cand in $candidates) {{
+    Write-Output "Trying Mic APO mode: $cand"
+    Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    Remove-Item -Path $hbPath -Force -ErrorAction SilentlyContinue
+
+    Apply-MicMode $cand
+
+    Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
+    Start-Service -Name Audiosrv
+    Start-Sleep -Milliseconds 900
+
+    if ($exePath -and (Test-Path $exePath)) {{
+        Start-Process -FilePath $exePath -ArgumentList '--probe-mic', $devId -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 350
+    }}
+
+    if (Test-Path $hbPath) {{
+        $chosenMode = $cand
+        $verifiedLive = $true
+        Write-Output "Mic APO mode $cand VERIFIED LIVE via heartbeat!"
+        break
+    }}
+}}
+
+if (-not $verifiedLive) {{
+    Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    Apply-MicMode 'efx'
+    Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
+    Start-Service -Name Audiosrv
+    Start-Sleep -Milliseconds 800
+    $chosenMode = 'efx'
+}}
+
+Set-Content -Path $resultFile -Value "OK|$($chosenMode.ToUpper())|$verifiedLive" -Encoding UTF8
+}} finally {{
+    Stop-Transcript | Out-Null
+}}
 "#,
+        log_path = log_path.display().to_string().replace('\'', "''"),
+        result_path = result_path.display().to_string().replace('\'', "''"),
         clsid = EQPLUS_MIC_APO_CLSID,
         dll_src = dll_src.display().to_string().replace('\'', "''"),
         guid = device_guid.replace('\'', "''"),
+        dev_id = device_id.replace('\'', "''"),
+        exe_path = exe_path.replace('\'', "''"),
     );
 
     fs::write(&script_path, script).map_err(|e| format!("Ошибка записи скрипта микрофона: {e}"))?;
@@ -1026,7 +1142,22 @@ Start-Sleep -Milliseconds 1200
     if !status.success() {
         return Err("Установка системной обработки микрофона отменена или завершилась с ошибкой.".to_string());
     }
-    Ok("Системная обработка микрофона (EQPLUS Mic APO) активирована для Discord, OBS и игр.".to_string())
+
+    let result_text = fs::read_to_string(&result_path).unwrap_or_default();
+    let _ = fs::remove_file(&result_path);
+    let parts: Vec<&str> = result_text.trim().split('|').collect();
+    let mode_label = parts.get(1).copied().unwrap_or("EFX");
+    let live_ok = parts.get(2).copied() == Some("True");
+
+    if live_ok {
+        Ok(format!(
+            "Системная обработка микрофона (режим {mode_label}) активирована и проверена! Эффекты работают в OBS, Discord и играх."
+        ))
+    } else {
+        Ok(format!(
+            "Mic APO подключён в режиме {mode_label}. Выберите этот микрофон в OBS/Discord (не ASIO) и проверьте «Улучшения звука» в Windows."
+        ))
+    }
 }
 
 #[cfg(not(windows))]

@@ -76,6 +76,13 @@ pub fn probe_silent_stream(device_id: &str) {
     let _ = device_id;
 }
 
+pub fn probe_silent_mic_stream(device_id: &str) {
+    #[cfg(windows)]
+    windows_backend::probe_silent_mic_stream(device_id);
+    #[cfg(not(windows))]
+    let _ = device_id;
+}
+
 /// Потокобезопасный дескриптор живого аудиодвижка EQPLUS, разделяемый с командами Tauri.
 pub struct AudioEngine {
     settings: Arc<Mutex<EqSettings>>,

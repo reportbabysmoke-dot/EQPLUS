@@ -1471,11 +1471,16 @@ pub fn run() {
         }
     }
 
-    // Вспомогательный тихий WASAPI-пробник для автопроверки режимов APO (вызывается из установщика APO)
+    // Вспомогательные тихие WASAPI-пробники для автопроверки режимов APO (вызываются из установщика APO)
     let raw_args: Vec<String> = std::env::args().collect();
     if let Some(pos) = raw_args.iter().position(|a| a == "--probe-audio") {
         let dev_id = raw_args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
         eqplus_audio::probe_silent_stream(dev_id);
+        return;
+    }
+    if let Some(pos) = raw_args.iter().position(|a| a == "--probe-mic") {
+        let dev_id = raw_args.get(pos + 1).map(|s| s.as_str()).unwrap_or("");
+        eqplus_audio::probe_silent_mic_stream(dev_id);
         return;
     }
 
