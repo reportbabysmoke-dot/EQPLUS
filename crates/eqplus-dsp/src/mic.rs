@@ -274,9 +274,9 @@ impl MicVoiceDsp {
             mono_mode: 0,
             mono_l2r: 0.0,
             mono_r2l: 0.0,
-            mono_atk: (-1.0 / (sr * 0.010)).exp(),
+            mono_atk: (-1.0 / (sr * 0.008)).exp(),
             mono_rel: (-1.0 / (sr * 1.500)).exp(),
-            mono_blend: (-1.0 / (sr * 0.035)).exp(),
+            mono_blend: (-1.0 / (sr * 0.012)).exp(),
 
             gate_atk: (-1.0 / (sr * 0.003)).exp(),
             gate_rel: (-1.0 / (sr * 0.080)).exp(),
@@ -379,12 +379,17 @@ impl MicVoiceDsp {
                 self.in_env_l = cl * self.in_env_l + (1.0 - cl) * al;
                 self.in_env_r = cr * self.in_env_r + (1.0 - cr) * ar;
 
-                let active_thresh = 0.0004_f32;
-                if self.in_env_l > active_thresh && self.in_env_r < self.in_env_l * 0.08 {
+                // Порог реальной речи (~ -52 dBFS), чтобы собственный шум пустого преампа Focusrite (-65..-55 dBFS)
+                // не воспринимался как второй активный канал стерео-микрофона.
+                let voice_thresh = 0.0025_f32;
+                if self.in_env_l > voice_thresh && self.in_env_r < self.in_env_l * 0.28 {
                     self.mono_mode = 1;
-                } else if self.in_env_r > active_thresh && self.in_env_l < self.in_env_r * 0.08 {
+                } else if self.in_env_r > voice_thresh && self.in_env_l < self.in_env_r * 0.28 {
                     self.mono_mode = 2;
-                } else if self.in_env_l > active_thresh && self.in_env_r > active_thresh {
+                } else if self.in_env_l > voice_thresh
+                    && self.in_env_r > voice_thresh
+                    && self.in_env_l.min(self.in_env_r) > self.in_env_l.max(self.in_env_r) * 0.45
+                {
                     self.mono_mode = 0;
                 }
 
