@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <vector>
 
 // Уникальный CLSID для объекта обработки звука EQPLUS APO (Вывод / Render):
 // {E9A15C10-4D2B-4E8A-9F71-52B8E0742026}
@@ -26,11 +27,13 @@ static const wchar_t* LIVE_CONFIG_PATH     = L"C:\\ProgramData\\EQPLUS\\live_dsp
 static const wchar_t* LIVE_MIC_CONFIG_PATH = L"C:\\ProgramData\\EQPLUS\\live_mic_dsp.bin";
 static const wchar_t* HEARTBEAT_PATH       = L"C:\\ProgramData\\EQPLUS\\apo_status.bin";
 static const wchar_t* MIC_HEARTBEAT_PATH   = L"C:\\ProgramData\\EQPLUS\\mic_apo_status.bin";
+static const wchar_t* SOUNDBOARD_CLIP_PATH = L"C:\\ProgramData\\EQPLUS\\soundboard_clip.bin";
 static const wchar_t* TRACE_LOG_PATH       = L"C:\\ProgramData\\EQPLUS\\apo_trace.log";
 
 static const uint32_t LIVE_DSP_MAGIC   = 0x45515031u; // "EQP1"
 static const uint32_t LIVE_MIC_MAGIC   = 0x45514D31u; // "EQM1"
 static const uint32_t APO_STATUS_MAGIC = 0x45515331u; // "EQS1"
+static const uint32_t SOUNDBOARD_MAGIC = 0x45515342u; // "EQSB"
 
 static void appendTrace(const char* /*msg*/) {
     // Отключено в релизной сборке, чтобы избежать лишнего дискового ввода-вывода внутри audiodg.exe.
@@ -98,6 +101,18 @@ struct ApoHeartbeat {
 };
 static_assert(sizeof(ApoHeartbeat) == 32, "ApoHeartbeat ABI mismatch");
 
+struct SoundboardClipHeader {
+    uint32_t magic;
+    uint32_t trigger_id;
+    uint32_t sample_rate;
+    uint32_t channels;
+    uint32_t frame_count;
+    float gain;
+    uint32_t stop_flag;
+    uint32_t _pad;
+};
+static_assert(sizeof(SoundboardClipHeader) == 32, "SoundboardClipHeader ABI mismatch");
+
 struct EqPlusApoHandle;
 struct EqPlusMicApoHandle;
 extern "C" {
@@ -110,6 +125,9 @@ extern "C" {
     void eqplus_mic_dsp_destroy(EqPlusMicApoHandle* handle);
     void eqplus_mic_dsp_update(EqPlusMicApoHandle* handle, const LiveMicDspConfig* cfg);
     void eqplus_mic_dsp_process(EqPlusMicApoHandle* handle, float* samples, uint32_t frames, uint32_t channels);
+    void eqplus_mic_sb_play(EqPlusMicApoHandle* handle, const float* samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, float gain);
+    void eqplus_mic_sb_stop(EqPlusMicApoHandle* handle);
+    uint32_t eqplus_mic_sb_is_playing(EqPlusMicApoHandle* handle);
 }
 
 static std::atomic<long> g_dllRefCount{0};
@@ -285,6 +303,8 @@ public:
         , m_sampleRate(48000.0f)
         , m_channels(2)
         , m_lastVersion(0)
+        , m_lastSbTriggerId(0)
+        , m_sbInitialized(false)
         , m_lastConfigPollMs(0)
         , m_lastHeartbeatMs(0)
         , m_framesProcessed(0)
@@ -538,7 +558,8 @@ public:
             pollLiveConfig(false);
         }
 
-        if (inConn->u32BufferFlags == BUFFER_SILENT || frames == 0) {
+        const bool sbPlaying = m_isMic && m_micDsp && (eqplus_mic_sb_is_playing(m_micDsp) != 0);
+        if ((inConn->u32BufferFlags == BUFFER_SILENT && !sbPlaying) || frames == 0) {
             outConn->u32BufferFlags = BUFFER_SILENT;
             if (outConn->pBuffer && frames > 0) {
                 std::memset(
@@ -562,9 +583,11 @@ public:
         outConn->u32BufferFlags = BUFFER_VALID;
         float* inBuf  = reinterpret_cast<float*>(inConn->pBuffer);
         float* outBuf = reinterpret_cast<float*>(outConn->pBuffer);
-        if (!inBuf || !outBuf) return;
+        if (!outBuf) return;
 
-        if (inBuf != outBuf) {
+        if (inConn->u32BufferFlags == BUFFER_SILENT || !inBuf) {
+            std::memset(outBuf, 0, static_cast<size_t>(frames) * m_channels * sizeof(float));
+        } else if (inBuf != outBuf) {
             std::memcpy(outBuf, inBuf, static_cast<size_t>(frames) * m_channels * sizeof(float));
         }
 
@@ -678,6 +701,7 @@ private:
                     eqplus_mic_dsp_update(m_micDsp, &cfg);
                 }
             }
+            pollSoundboardClip(force);
             return;
         }
 
@@ -703,6 +727,66 @@ private:
                 m_lastVersion = cfg.version;
                 eqplus_dsp_update(m_dsp, &cfg);
             }
+        }
+    }
+
+    void pollSoundboardClip(bool ignoreExisting) {
+        if (!m_isMic || !m_micDsp) return;
+        HANDLE hFile = CreateFileW(
+            SOUNDBOARD_CLIP_PATH,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr
+        );
+        if (hFile == INVALID_HANDLE_VALUE) {
+            if (ignoreExisting) m_sbInitialized = true;
+            return;
+        }
+
+        SoundboardClipHeader hdr{};
+        DWORD bytesRead = 0;
+        BOOL ok = ReadFile(hFile, &hdr, sizeof(hdr), &bytesRead, nullptr);
+        if (!ok || bytesRead != sizeof(hdr) || hdr.magic != SOUNDBOARD_MAGIC) {
+            CloseHandle(hFile);
+            return;
+        }
+
+        if (!m_sbInitialized || ignoreExisting) {
+            m_lastSbTriggerId = hdr.trigger_id;
+            m_sbInitialized = true;
+            CloseHandle(hFile);
+            return;
+        }
+
+        if (hdr.trigger_id == m_lastSbTriggerId) {
+            CloseHandle(hFile);
+            return;
+        }
+        m_lastSbTriggerId = hdr.trigger_id;
+
+        if (hdr.stop_flag != 0 || hdr.frame_count == 0) {
+            CloseHandle(hFile);
+            eqplus_mic_sb_stop(m_micDsp);
+            return;
+        }
+
+        const uint32_t ch = (hdr.channels == 2) ? 2u : 1u;
+        const uint32_t maxFrames = 48000u * 60u;
+        const uint32_t frames = (hdr.frame_count > maxFrames) ? maxFrames : hdr.frame_count;
+        const size_t totalSamples = static_cast<size_t>(frames) * ch;
+        const DWORD expectedBytes = static_cast<DWORD>(totalSamples * sizeof(float));
+
+        m_sbScratch.resize(totalSamples);
+        DWORD payloadRead = 0;
+        BOOL readOk = ReadFile(hFile, m_sbScratch.data(), expectedBytes, &payloadRead, nullptr);
+        CloseHandle(hFile);
+
+        if (readOk && payloadRead >= ch * sizeof(float)) {
+            const uint32_t gotFrames = static_cast<uint32_t>(payloadRead / (ch * sizeof(float)));
+            eqplus_mic_sb_play(m_micDsp, m_sbScratch.data(), gotFrames, hdr.sample_rate, ch, hdr.gain);
         }
     }
 
@@ -742,6 +826,9 @@ private:
     float               m_sampleRate;
     uint32_t            m_channels;
     uint32_t            m_lastVersion;
+    uint32_t            m_lastSbTriggerId;
+    bool                m_sbInitialized;
+    std::vector<float>  m_sbScratch;
     uint64_t            m_lastConfigPollMs;
     uint64_t            m_lastHeartbeatMs;
     uint64_t            m_framesProcessed;

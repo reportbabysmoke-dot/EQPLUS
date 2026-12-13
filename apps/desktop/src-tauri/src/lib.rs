@@ -1,12 +1,14 @@
 mod debug_log;
 
 use eqplus_audio::apo_installer::NativeApoStatus;
+use eqplus_audio::soundboard;
 use eqplus_audio::AudioEngine;
 use eqplus_core::ipc::shared_data_dir;
 use eqplus_core::{
     app_data_root, app_temp_dir, ensure_app_directories, load_persisted_state, logs_dir,
     presets_dir, save_persisted_state, settings_dir, AppPreferences, AudioDeviceInfo, EqSettings,
-    InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, TelemetrySnapshot,
+    InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, SoundboardState,
+    TelemetrySnapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -18,6 +20,8 @@ use tauri_plugin_updater::UpdaterExt;
 struct AppState {
     engine: AudioEngine,
     persisted: Mutex<PersistedState>,
+    soundboard: Mutex<SoundboardState>,
+    sb_hotkeys: Mutex<Vec<String>>,
     tray_mixer_shown_at: Mutex<Option<std::time::Instant>>,
     tray_mixer_hidden_at: Mutex<Option<std::time::Instant>>,
 }
@@ -1457,6 +1461,277 @@ fn show_startup_error_box(err_text: &str) {
     eprintln!("EQPlus startup error: {err_text}");
 }
 
+fn is_reserved_global_hotkey(combo: &str) -> bool {
+    matches!(
+        combo.trim().to_ascii_lowercase().as_str(),
+        "ctrl+shift+m" | "ctrl+shift+s" | "ctrl+shift+e"
+    )
+}
+
+fn trigger_soundboard_pad_inner(app: &tauri::AppHandle, pad_id: &str) -> Result<u32, String> {
+    let st = app.state::<AppState>();
+    let (pad, master_volume, play_locally) = {
+        let guard = st
+            .soundboard
+            .lock()
+            .map_err(|_| "Не удалось получить доступ к саундборду".to_string())?;
+        let pad = guard
+            .pads
+            .iter()
+            .find(|p| p.id == pad_id)
+            .cloned()
+            .ok_or_else(|| "Звук не найден".to_string())?;
+        (pad, guard.master_volume, guard.play_locally)
+    };
+    let out_dev = st
+        .persisted
+        .lock()
+        .ok()
+        .map(|g| g.selected_device_id.clone())
+        .filter(|s| !s.is_empty());
+
+    let duration_ms = soundboard::play_soundboard_pad(&pad, master_volume, play_locally, out_dev)?;
+    let _ = app.emit(
+        "soundboard-triggered",
+        serde_json::json!({ "padId": pad.id, "durationMs": duration_ms, "stopped": false }),
+    );
+    Ok(duration_ms)
+}
+
+#[cfg(desktop)]
+fn sync_soundboard_hotkeys(app: &tauri::AppHandle) {
+    let st = app.state::<AppState>();
+    // Сначала снимаем все ранее зарегистрированные хоткеи саундборда
+    let prev_keys: Vec<String> = st
+        .sb_hotkeys
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default();
+    for combo in prev_keys {
+        if let Ok(sc) = combo.parse::<Shortcut>() {
+            let _ = app.global_shortcut().unregister(sc);
+        }
+    }
+
+    let snapshot = match st.soundboard.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => return,
+    };
+
+    let mut registered: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    // Глобальный хоткей остановки саундборда
+    let stop_combo = snapshot.stop_hotkey.trim().to_ascii_lowercase();
+    if !stop_combo.is_empty() && !is_reserved_global_hotkey(&stop_combo) {
+        if let Ok(sc) = stop_combo.parse::<Shortcut>() {
+            let res = app.global_shortcut().on_shortcut(sc, move |app_handle, _s, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                soundboard::stop_soundboard();
+                let _ = app_handle.emit(
+                    "soundboard-triggered",
+                    serde_json::json!({ "padId": serde_json::Value::Null, "durationMs": 0, "stopped": true }),
+                );
+            });
+            if res.is_ok() {
+                seen.insert(stop_combo.clone());
+                registered.push(stop_combo);
+            }
+        }
+    }
+
+    // Глобальные хоткеи для каждого пада
+    for pad in &snapshot.pads {
+        let combo = pad.hotkey.trim().to_ascii_lowercase();
+        if combo.is_empty() || is_reserved_global_hotkey(&combo) || seen.contains(&combo) {
+            continue;
+        }
+        if let Ok(sc) = combo.parse::<Shortcut>() {
+            let pid = pad.id.clone();
+            let res = app.global_shortcut().on_shortcut(sc, move |app_handle, _s, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                let _ = trigger_soundboard_pad_inner(app_handle, &pid);
+            });
+            if res.is_ok() {
+                seen.insert(combo.clone());
+                registered.push(combo);
+            } else {
+                debug_log::log_line(
+                    "WARN",
+                    "soundboard",
+                    &format!("hotkey {combo} unavailable for pad {}", pad.name),
+                );
+            }
+        }
+    }
+
+    if let Ok(mut guard) = st.sb_hotkeys.lock() {
+        *guard = registered;
+    };
+}
+
+#[cfg(not(desktop))]
+fn sync_soundboard_hotkeys(_app: &tauri::AppHandle) {}
+
+#[tauri::command]
+fn get_soundboard_state(state: State<'_, AppState>) -> SoundboardState {
+    state
+        .soundboard
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_soundboard_state(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    next: SoundboardState,
+) -> Result<SoundboardState, String> {
+    let mut sanitized = next;
+    sanitized.master_volume = sanitized.master_volume.clamp(0.0, 150.0);
+    for pad in &mut sanitized.pads {
+        pad.volume = pad.volume.clamp(0.0, 150.0);
+    }
+    soundboard::save_soundboard_state(&sanitized)?;
+    if let Ok(mut guard) = state.soundboard.lock() {
+        *guard = sanitized.clone();
+    }
+    sync_soundboard_hotkeys(&app);
+    Ok(sanitized)
+}
+
+#[tauri::command]
+async fn pick_and_add_soundboard_pads(
+    app: tauri::AppHandle,
+) -> Result<SoundboardState, String> {
+    #[cfg(windows)]
+    let picked_paths: Vec<String> = tauri::async_runtime::spawn_blocking(|| {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps_script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = 'Выберите аудиофайлы для саундборда'
+$dlg.Filter = 'Аудиофайлы (*.mp3;*.wav;*.ogg;*.flac;*.m4a)|*.mp3;*.wav;*.ogg;*.flac;*.m4a|Все файлы (*.*)|*.*'
+$dlg.Multiselect = $true
+$top = New-Object System.Windows.Forms.Form
+$top.TopMost = $true
+$top.WindowState = 'Minimized'
+$top.ShowInTaskbar = $false
+if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
+    $dlg.FileNames | ForEach-Object { Write-Output $_ }
+}
+$top.Dispose()
+"#;
+        let output = Command::new("powershell")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["-NoProfile", "-STA", "-Command", ps_script])
+            .output()
+            .map_err(|e| format!("Не удалось открыть диалог выбора файлов: {e}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let paths: Vec<String> = stdout
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        Ok::<Vec<String>, String>(paths)
+    })
+    .await
+    .map_err(|e| format!("Ошибка потока диалога: {e}"))??;
+
+    #[cfg(not(windows))]
+    let picked_paths: Vec<String> = Vec::new();
+
+    if picked_paths.is_empty() {
+        let st = app.state::<AppState>();
+        return Ok(st.soundboard.lock().map(|g| g.clone()).unwrap_or_default());
+    }
+
+    let added_pads = tauri::async_runtime::spawn_blocking(move || {
+        let mut added = Vec::new();
+        let mut first_err: Option<String> = None;
+        for p in picked_paths {
+            match soundboard::add_soundboard_pad_from_file(&p) {
+                Ok(pad) => added.push(pad),
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                }
+            }
+        }
+        if added.is_empty() {
+            if let Some(err) = first_err {
+                return Err(err);
+            }
+        }
+        Ok::<Vec<eqplus_core::SoundboardPad>, String>(added)
+    })
+    .await
+    .map_err(|e| format!("Ошибка декодирования файла: {e}"))??;
+
+    let st = app.state::<AppState>();
+    let updated = {
+        let mut guard = st
+            .soundboard
+            .lock()
+            .map_err(|_| "Не удалось заблокировать саундборд".to_string())?;
+        guard.pads.extend(added_pads);
+        soundboard::save_soundboard_state(&guard)?;
+        guard.clone()
+    };
+    sync_soundboard_hotkeys(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn delete_soundboard_pad(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    pad_id: String,
+) -> Result<SoundboardState, String> {
+    let mut removed_path: Option<String> = None;
+    let updated = {
+        let mut guard = state
+            .soundboard
+            .lock()
+            .map_err(|_| "Не удалось заблокировать саундборд".to_string())?;
+        if let Some(pos) = guard.pads.iter().position(|p| p.id == pad_id) {
+            removed_path = Some(guard.pads[pos].file_path.clone());
+            guard.pads.remove(pos);
+        }
+        soundboard::save_soundboard_state(&guard)?;
+        guard.clone()
+    };
+    if let Some(path) = removed_path {
+        soundboard::remove_soundboard_pad_file(&path);
+    }
+    sync_soundboard_hotkeys(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn play_soundboard_pad(app: tauri::AppHandle, pad_id: String) -> Result<u32, String> {
+    trigger_soundboard_pad_inner(&app, &pad_id)
+}
+
+#[tauri::command]
+fn stop_soundboard(app: tauri::AppHandle) {
+    soundboard::stop_soundboard();
+    let _ = app.emit(
+        "soundboard-triggered",
+        serde_json::json!({ "padId": serde_json::Value::Null, "durationMs": 0, "stopped": true }),
+    );
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // На Arch/Wayland/NVIDIA WebKitGTK часто показывает пустое окно при включённом DMABUF —
@@ -1529,12 +1804,16 @@ pub fn run() {
         persisted.mic.clone(),
     );
 
+    let initial_soundboard = soundboard::load_soundboard_state();
+
     let run_result = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState {
             engine,
             persisted: Mutex::new(persisted),
+            soundboard: Mutex::new(initial_soundboard),
+            sb_hotkeys: Mutex::new(Vec::new()),
             tray_mixer_shown_at: Mutex::new(None),
             tray_mixer_hidden_at: Mutex::new(None),
         })
@@ -1596,6 +1875,7 @@ pub fn run() {
                 register_hotkey("ctrl+shift+m", "mic-mute");
                 register_hotkey("ctrl+shift+s", "toggle-streamer");
                 register_hotkey("ctrl+shift+e", "toggle-eq");
+                sync_soundboard_hotkeys(app.handle());
             }
 
             let st_ref = app.state::<AppState>();
@@ -1921,6 +2201,12 @@ pub fn run() {
             stop_mic_voice_test,
             play_mic_voice_test,
             get_mic_voice_test_status,
+            get_soundboard_state,
+            save_soundboard_state,
+            pick_and_add_soundboard_pads,
+            delete_soundboard_pad,
+            play_soundboard_pad,
+            stop_soundboard,
             get_about_info,
             check_for_update,
             install_update,

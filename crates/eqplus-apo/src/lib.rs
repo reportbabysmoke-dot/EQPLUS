@@ -130,3 +130,43 @@ pub unsafe extern "C" fn eqplus_mic_dsp_process(
         (*handle).dsp.process_interleaved(slice, frames as usize, channels as usize);
     }));
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn eqplus_mic_sb_play(
+    handle: *mut EqPlusMicApoHandle,
+    samples: *const f32,
+    frame_count: u32,
+    sample_rate: u32,
+    channels: u32,
+    gain: f32,
+) {
+    if handle.is_null() || samples.is_null() || frame_count == 0 || channels == 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let ch = (channels as usize).clamp(1, 2);
+        let total = (frame_count as usize).saturating_mul(ch);
+        let slice = std::slice::from_raw_parts(samples, total);
+        (*handle)
+            .dsp
+            .play_soundboard(slice, frame_count as usize, sample_rate, ch, gain);
+    }));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn eqplus_mic_sb_stop(handle: *mut EqPlusMicApoHandle) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        (*handle).dsp.stop_soundboard();
+    }));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn eqplus_mic_sb_is_playing(handle: *mut EqPlusMicApoHandle) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| u32::from((*handle).dsp.is_soundboard_playing()))).unwrap_or(0)
+}

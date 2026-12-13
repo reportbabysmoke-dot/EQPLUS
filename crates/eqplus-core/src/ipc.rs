@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub const LIVE_DSP_MAGIC: u32 = 0x4551_5031; // "EQP1"
 pub const LIVE_MIC_MAGIC: u32 = 0x4551_4D31; // "EQM1"
 pub const APO_STATUS_MAGIC: u32 = 0x4551_5331; // "EQS1"
+pub const SOUNDBOARD_MAGIC: u32 = 0x4551_5342; // "EQSB"
 pub const EQPLUS_APO_CLSID: &str = "{E9A15C10-4D2B-4E8A-9F71-52B8E0742026}";
 pub const EQPLUS_MIC_APO_CLSID: &str = "{E9A15C11-4D2B-4E8A-9F71-52B8E0742026}";
 
 static CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
 static MIC_CONFIG_VERSION: AtomicU32 = AtomicU32::new(1);
+static SOUNDBOARD_TRIGGER_ID: AtomicU32 = AtomicU32::new(1);
 
 /// Фиксированная C-совместимая бинарная структура, записываемая `eqplus by rbs.exe`
 /// и считываемая в реальном времени модулем `eqplus_apo.dll` внутри Windows `audiodg.exe`.
@@ -144,6 +146,97 @@ pub fn mic_apo_heartbeat_path() -> PathBuf {
     shared_data_dir().join("mic_apo_status.bin")
 }
 
+pub fn soundboard_clip_path() -> PathBuf {
+    shared_data_dir().join("soundboard_clip.bin")
+}
+
+/// Заголовок бинарного IPC-файла саундборда (`C:\ProgramData\EQPLUS\soundboard_clip.bin`).
+/// Размер ровно 32 байта — должен совпадать с `SoundboardClipHeader` в `eqplus_apo.cpp`.
+/// Сразу после заголовка идут `frame_count * channels` сэмплов в формате `f32` (little-endian).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct SoundboardClipHeader {
+    pub magic: u32,
+    pub trigger_id: u32,
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub frame_count: u32,
+    pub gain: f32,
+    pub stop_flag: u32,
+    pub _pad: u32,
+}
+
+impl SoundboardClipHeader {
+    pub fn to_bytes(&self) -> [u8; std::mem::size_of::<Self>()] {
+        unsafe { std::mem::transmute_copy(self) }
+    }
+}
+
+fn next_soundboard_trigger_id() -> u32 {
+    let seq = SOUNDBOARD_TRIGGER_ID.fetch_add(1, Ordering::SeqCst);
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_millis() & 0x00FF_FFFF) as u32)
+        .unwrap_or(0);
+    let id = (ms << 8) ^ seq;
+    if id == 0 { 1 } else { id }
+}
+
+/// Записывает PCM-клип саундборда в `C:\ProgramData\EQPLUS\soundboard_clip.bin` для подмешивания в микрофон через `eqplus_apo.dll`.
+pub fn write_soundboard_clip(samples: &[f32], sample_rate: u32, channels: u32, gain: f32) -> u32 {
+    let dir = shared_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = soundboard_clip_path();
+    let tmp_path = dir.join("soundboard_clip.tmp");
+    let ch = channels.clamp(1, 2);
+    let max_frames = (sample_rate.max(8000) as usize).saturating_mul(60); // до 60 сек
+    let frames = (samples.len() / ch as usize).min(max_frames);
+    let usable_samples = frames * ch as usize;
+
+    let trigger_id = next_soundboard_trigger_id();
+    let hdr = SoundboardClipHeader {
+        magic: SOUNDBOARD_MAGIC,
+        trigger_id,
+        sample_rate: sample_rate.max(8000),
+        channels: ch,
+        frame_count: frames as u32,
+        gain: gain.clamp(0.0, 2.5),
+        stop_flag: 0,
+        _pad: 0,
+    };
+
+    let mut raw = Vec::with_capacity(32 + usable_samples * 4);
+    raw.extend_from_slice(&hdr.to_bytes());
+    for &s in &samples[..usable_samples] {
+        raw.extend_from_slice(&s.to_le_bytes());
+    }
+    if fs::write(&tmp_path, &raw).is_ok() && fs::rename(&tmp_path, &path).is_ok() {
+        return trigger_id;
+    }
+    let _ = fs::write(&path, &raw);
+    trigger_id
+}
+
+/// Останавливает воспроизведение саундборда в `eqplus_apo.dll`.
+pub fn write_soundboard_stop() -> u32 {
+    let dir = shared_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = soundboard_clip_path();
+    let trigger_id = next_soundboard_trigger_id();
+    let hdr = SoundboardClipHeader {
+        magic: SOUNDBOARD_MAGIC,
+        trigger_id,
+        sample_rate: 48_000,
+        channels: 1,
+        frame_count: 0,
+        gain: 0.0,
+        stop_flag: 1,
+        _pad: 0,
+    };
+    let _ = fs::write(&path, hdr.to_bytes());
+    trigger_id
+}
+
 /// C-совместимая структура живой конфигурации обработки микрофона для `eqplus_apo.dll` (`CLSID_EQPlusMicAPO`).
 /// Размер ровно 80 байт — должен совпадать с `LiveMicDspConfig` в `eqplus_apo.cpp`.
 #[repr(C)]
@@ -274,6 +367,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<LiveDspConfig>(), 80);
         assert_eq!(std::mem::size_of::<LiveMicDspConfig>(), 80);
         assert_eq!(std::mem::size_of::<ApoHeartbeat>(), 32);
+        assert_eq!(std::mem::size_of::<SoundboardClipHeader>(), 32);
     }
 
     #[test]

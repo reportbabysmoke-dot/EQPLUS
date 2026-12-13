@@ -368,6 +368,79 @@ impl ReverbChannelState {
     }
 }
 
+/// Плеер саундборда в реальном времени (линейный ресемплер 44.1/48/96 кГц без аллокаций в аудио-потоке).
+#[derive(Default)]
+struct SoundboardPlayer {
+    samples: Vec<f32>,
+    src_rate: f64,
+    src_channels: usize,
+    frame_count: usize,
+    pos: f64,
+    gain: f32,
+    playing: bool,
+}
+
+impl SoundboardPlayer {
+    fn load_clip(&mut self, data: &[f32], frame_count: usize, src_rate: u32, src_channels: usize, gain: f32) {
+        let ch = src_channels.clamp(1, 2);
+        let max_avail = data.len() / ch;
+        let frames = frame_count.min(max_avail);
+        if frames == 0 {
+            self.playing = false;
+            return;
+        }
+        self.samples.clear();
+        self.samples.extend_from_slice(&data[..frames * ch]);
+        self.src_rate = (src_rate.max(8000)) as f64;
+        self.src_channels = ch;
+        self.frame_count = frames;
+        self.pos = 0.0;
+        self.gain = gain.clamp(0.0, 2.5);
+        self.playing = true;
+    }
+
+    fn stop(&mut self) {
+        self.playing = false;
+        self.pos = 0.0;
+    }
+
+    #[inline]
+    fn next_frame(&mut self, dst_rate: f64) -> Option<(f32, f32)> {
+        if !self.playing || self.frame_count == 0 {
+            return None;
+        }
+        let idx = self.pos as usize;
+        if idx >= self.frame_count {
+            self.playing = false;
+            return None;
+        }
+        let frac = (self.pos - (idx as f64)) as f32;
+        let next_idx = (idx + 1).min(self.frame_count - 1);
+        let ch = self.src_channels;
+
+        let (l, r) = if ch == 1 {
+            let s0 = self.samples[idx];
+            let s1 = self.samples[next_idx];
+            let v = (s0 + (s1 - s0) * frac) * self.gain;
+            (v, v)
+        } else {
+            let b0 = idx * 2;
+            let b1 = next_idx * 2;
+            let l0 = self.samples[b0];
+            let r0 = self.samples[b0 + 1];
+            let l1 = self.samples[b1];
+            let r1 = self.samples[b1 + 1];
+            (
+                (l0 + (l1 - l0) * frac) * self.gain,
+                (r0 + (r1 - r0) * frac) * self.gain,
+            )
+        };
+
+        self.pos += self.src_rate / dst_rate.max(8000.0);
+        Some((if l.is_finite() { l } else { 0.0 }, if r.is_finite() { r } else { 0.0 }))
+    }
+}
+
 /// Студийный DSP-процессор микрофона в реальном времени (без аллокаций в `process_interleaved`).
 /// Используется одновременно в системном Windows APO (`eqplus_apo.dll`) и в 5-сек предпрослушке голоса.
 pub struct MicVoiceDsp {
@@ -402,6 +475,7 @@ pub struct MicVoiceDsp {
     pitch: Vec<PitchChannelState>,
     delay: Vec<DelayChannelState>,
     reverb: Vec<ReverbChannelState>,
+    soundboard: SoundboardPlayer,
 
     // Детекторы огибающих
     gate_env: f32,
@@ -470,6 +544,7 @@ impl MicVoiceDsp {
             reverb: (0..channels.clamp(1, 8))
                 .map(|i| ReverbChannelState::new(sr, if i % 2 == 1 { 23 } else { 0 }))
                 .collect(),
+            soundboard: SoundboardPlayer::default(),
 
             gate_env: 0.0,
             gate_gain: 1.0,
@@ -500,6 +575,18 @@ impl MicVoiceDsp {
     pub fn update_from_settings(&mut self, mic: &MicSettings, enabled: bool) {
         let cfg = LiveMicDspConfig::from_settings(mic, enabled);
         self.update(&cfg);
+    }
+
+    pub fn play_soundboard(&mut self, data: &[f32], frame_count: usize, src_rate: u32, src_channels: usize, gain: f32) {
+        self.soundboard.load_clip(data, frame_count, src_rate, src_channels, gain);
+    }
+
+    pub fn stop_soundboard(&mut self) {
+        self.soundboard.stop();
+    }
+
+    pub fn is_soundboard_playing(&self) -> bool {
+        self.soundboard.playing
     }
 
     pub fn update(&mut self, cfg: &LiveMicDspConfig) {
@@ -763,8 +850,9 @@ impl MicVoiceDsp {
                 comp_total = self.comp_gain * comp_makeup_lin;
             }
 
-            // 5. Итоговое усиление + Делей + Реверб + мягкий защитный лимитер (-0.8 dBFS ceiling)
+            // 5. Итоговое усиление + Делей + Реверб + Саундборд + мягкий защитный лимитер (-0.8 dBFS ceiling)
             let total_gain = self.input_gain_lin * self.gate_gain * comp_total;
+            let sb_sample = self.soundboard.next_frame(self.sample_rate as f64);
             for ch in 0..channels {
                 let mut s = buf[base + ch] * total_gain;
                 if delay_active {
@@ -772,6 +860,9 @@ impl MicVoiceDsp {
                 }
                 if reverb_active {
                     s = self.reverb[ch].process(s, self.reverb_mix);
+                }
+                if let Some((sb_l, sb_r)) = sb_sample {
+                    s += if ch % 2 == 0 { sb_l } else { sb_r };
                 }
                 let a = s.abs();
                 if a > 0.85 {

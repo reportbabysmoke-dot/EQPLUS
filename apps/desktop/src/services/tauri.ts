@@ -421,3 +421,50 @@ export async function fetchMicVoiceTestStatus(): Promise<MicVoiceTestStatus | nu
   if (!isTauriRuntime()) return null
   return invoke<MicVoiceTestStatus>('get_mic_voice_test_status')
 }
+
+export type SoundboardPad = {
+  id: string
+  name: string
+  filePath: string
+  volume: number
+  hotkey: string
+  durationMs: number
+  builtin: boolean
+}
+
+export type SoundboardState = {
+  masterVolume: number
+  playLocally: boolean
+  stopHotkey: string
+  pads: SoundboardPad[]
+}
+
+export async function fetchSoundboardState(): Promise<SoundboardState | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<SoundboardState>('get_soundboard_state')
+}
+
+export async function saveSoundboardState(next: SoundboardState): Promise<SoundboardState | null> {
+  if (!isTauriRuntime()) return next
+  return invoke<SoundboardState>('save_soundboard_state', { next })
+}
+
+export async function pickAndAddSoundboardPads(): Promise<SoundboardState | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<SoundboardState>('pick_and_add_soundboard_pads')
+}
+
+export async function deleteSoundboardPad(padId: string): Promise<SoundboardState | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<SoundboardState>('delete_soundboard_pad', { padId })
+}
+
+export async function playSoundboardPad(padId: string): Promise<number> {
+  if (!isTauriRuntime()) return 800
+  return invoke<number>('play_soundboard_pad', { padId })
+}
+
+export async function stopSoundboard(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('stop_soundboard')
+}

@@ -20,6 +20,7 @@ import { DevicesView } from './views/devices-view'
 import { EqualizerView } from './views/equalizer-view'
 import { MicrophoneView } from './views/microphone-view'
 import { MixerView } from './views/mixer-view'
+import { SoundboardView } from './views/soundboard-view'
 import { TrayMixerView } from './views/tray-mixer-view'
 
 export function App() {
@@ -321,6 +322,9 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
       } else if (key === '4') {
         e.preventDefault()
         setView('microphone')
+      } else if (key === '5') {
+        e.preventDefault()
+        setView('soundboard')
       } else if (key === ',' || key === 'б') {
         e.preventDefault()
         handleOpenSettings()
@@ -369,6 +373,7 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
           {view === 'mixer' && <MixerView eq={eq} />}
           {view === 'devices' && <DevicesView eq={eq} />}
           {view === 'microphone' && <MicrophoneView eq={eq} />}
+          {view === 'soundboard' && <SoundboardView eq={eq} onOpenMic={() => setView('microphone')} />}
         </main>
       </div>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} eq={eq} />

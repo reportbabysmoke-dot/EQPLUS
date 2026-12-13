@@ -312,6 +312,92 @@ pub fn backups_dir() -> Option<PathBuf> {
     app_data_root().map(|d| d.join("backups"))
 }
 
+/// Папка сохранённых звуков саундборда (`%APPDATA%\EQPlus\soundboard`).
+pub fn soundboard_dir() -> Option<PathBuf> {
+    app_data_root().map(|d| d.join("soundboard"))
+}
+
+/// Путь к конфигурации пэдов саундборда (`%APPDATA%\EQPlus\settings\soundboard.json`).
+pub fn soundboard_config_path() -> Option<PathBuf> {
+    settings_dir().map(|d| d.join("soundboard.json"))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundboardPad {
+    pub id: String,
+    pub name: String,
+    /// Путь к аудиофайлу или встроенный ID вида "builtin:beep"
+    pub file_path: String,
+    /// Громкость конкретного звука (0..=150%)
+    pub volume: f32,
+    /// Глобальная горячая клавиша (например "Ctrl+Shift+1" или "")
+    #[serde(default)]
+    pub hotkey: String,
+    /// Длительность клипа в миллисекундах
+    #[serde(default)]
+    pub duration_ms: u32,
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundboardState {
+    pub master_volume: f32,
+    pub play_locally: bool,
+    pub stop_hotkey: String,
+    pub pads: Vec<SoundboardPad>,
+}
+
+impl Default for SoundboardState {
+    fn default() -> Self {
+        Self {
+            master_volume: 100.0,
+            play_locally: true,
+            stop_hotkey: "Ctrl+Shift+0".to_string(),
+            pads: vec![
+                SoundboardPad {
+                    id: "builtin-beep".to_string(),
+                    name: "Цензура (Бип)".to_string(),
+                    file_path: "builtin:beep".to_string(),
+                    volume: 85.0,
+                    hotkey: String::new(),
+                    duration_ms: 650,
+                    builtin: true,
+                },
+                SoundboardPad {
+                    id: "builtin-ding".to_string(),
+                    name: "Звонок (Динь)".to_string(),
+                    file_path: "builtin:ding".to_string(),
+                    volume: 95.0,
+                    hotkey: String::new(),
+                    duration_ms: 900,
+                    builtin: true,
+                },
+                SoundboardPad {
+                    id: "builtin-horn".to_string(),
+                    name: "Горн (Airhorn)".to_string(),
+                    file_path: "builtin:horn".to_string(),
+                    volume: 80.0,
+                    hotkey: String::new(),
+                    duration_ms: 1100,
+                    builtin: true,
+                },
+                SoundboardPad {
+                    id: "builtin-boom".to_string(),
+                    name: "Эпик (Буум)".to_string(),
+                    file_path: "builtin:boom".to_string(),
+                    volume: 95.0,
+                    hotkey: String::new(),
+                    duration_ms: 1300,
+                    builtin: true,
+                },
+            ],
+        }
+    }
+}
+
 /// Корневая папка локальных данных (`%LOCALAPPDATA%\EQPlus`).
 pub fn local_data_root() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("EQPlus"))

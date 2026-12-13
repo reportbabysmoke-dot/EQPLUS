@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, Download, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { AudioWaveform, Download, Grid2x2, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
 import { useT } from '../../lib/i18n'
@@ -19,13 +19,14 @@ type ZoomWindow = Window & {
   __EQPLUS_SET_ZOOM__?: (z: number) => void
 }
 
-export type ViewId = 'equalizer' | 'mixer' | 'devices' | 'microphone'
+export type ViewId = 'equalizer' | 'mixer' | 'devices' | 'microphone' | 'soundboard'
 
 export const NAV_ITEMS: { id: ViewId; label: string; labelEn: string; icon: LucideIcon }[] = [
   { id: 'equalizer', label: 'Эквалайзер', labelEn: 'Equalizer', icon: SlidersHorizontal },
   { id: 'mixer', label: 'Микшер', labelEn: 'Mixer', icon: SlidersVertical },
   { id: 'devices', label: 'Устройства', labelEn: 'Devices', icon: Speaker },
   { id: 'microphone', label: 'Микрофон', labelEn: 'Microphone', icon: Mic },
+  { id: 'soundboard', label: 'Саундборд', labelEn: 'Soundboard', icon: Grid2x2 },
 ]
 
 type SidebarProps = {

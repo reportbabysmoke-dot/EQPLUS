@@ -1,5 +1,6 @@
 pub mod apo_bridge;
 pub mod apo_installer;
+pub mod soundboard;
 
 #[cfg(windows)]
 mod windows_backend;
