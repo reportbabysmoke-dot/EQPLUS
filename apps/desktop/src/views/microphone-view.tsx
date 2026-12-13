@@ -646,6 +646,15 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                     'Click "Activate" and approve UAC — EQPlus will attach Mic APO to your selected microphone without VB-Cable.',
                   )}
           </span>
+          {micApoActive && eq.micApoStatus.dllOutdated && (
+            <span className="mt-1 inline-flex items-center gap-1.5 rounded border border-warn/50 bg-warn/12 px-2.5 py-1 text-xs font-medium text-warn">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+              {t(
+                'Доступна новая версия драйвера EQPlus — нажмите «Обновить драйвер», чтобы заработали новые эффекты и исправления.',
+                'A newer EQPlus driver is available — click "Update driver" to enable the latest effects and fixes.',
+              )}
+            </span>
+          )}
           {eq.micApoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.micApoMessage}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -653,13 +662,20 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             type="button"
             disabled={eq.micApoBusy}
             onClick={() => void eq.installMicApo()}
-            className="btn-pixel flex h-9 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
+            className={cn(
+              'btn-pixel flex h-9 items-center gap-2 border px-3 font-pixel text-xs uppercase text-base disabled:opacity-50',
+              micApoActive && eq.micApoStatus.dllOutdated
+                ? 'border-warn bg-warn'
+                : 'border-accent bg-accent',
+            )}
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
             {eq.micApoBusy
               ? t('Установка...', 'Installing...')
               : micApoActive
-                ? t('Переустановить', 'Reinstall')
+                ? eq.micApoStatus.dllOutdated
+                  ? t('Обновить драйвер', 'Update driver')
+                  : t('Переустановить', 'Reinstall')
                 : t('Активировать', 'Activate')}
           </button>
           {micApoActive && (

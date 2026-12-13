@@ -170,6 +170,7 @@ export type ApoInstallMode = 'auto' | 'efx' | 'gfx' | 'mfx'
 export type NativeApoStatus = {
   dllBundled: boolean
   dllInstalled: boolean
+  dllOutdated?: boolean
   attachedToDevice: boolean
   attachedMode: string
   processingLive: boolean

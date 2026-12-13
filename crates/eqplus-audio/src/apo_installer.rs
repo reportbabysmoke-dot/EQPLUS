@@ -12,6 +12,7 @@ use std::path::PathBuf;
 pub struct NativeApoStatus {
     pub dll_bundled: bool,
     pub dll_installed: bool,
+    pub dll_outdated: bool,
     pub attached_to_device: bool,
     pub attached_mode: String,
     pub processing_live: bool,
@@ -170,6 +171,34 @@ pub fn is_apo_attached_to_guid(device_guid: &str) -> bool {
     !detect_attached_apo_mode(device_guid).is_empty()
 }
 
+/// Проверяет, отличается ли установленная в `%ProgramFiles%\EQPlus\drivers\eqplus_apo.dll`
+/// версия драйвера от свежей DLL, поставляемой вместе с текущей версией программы.
+#[cfg(windows)]
+pub fn is_installed_apo_dll_outdated() -> bool {
+    let installed = installed_apo_dll_path();
+    if !installed.is_file() {
+        return false;
+    }
+    let Some(bundled) = locate_bundled_apo_dll() else {
+        return false;
+    };
+    if let (Ok(c_b), Ok(c_i)) = (std::fs::canonicalize(&bundled), std::fs::canonicalize(&installed)) {
+        if c_b == c_i {
+            return false;
+        }
+    }
+    let (Ok(meta_b), Ok(meta_i)) = (std::fs::metadata(&bundled), std::fs::metadata(&installed)) else {
+        return false;
+    };
+    if meta_b.len() != meta_i.len() {
+        return true;
+    }
+    match (std::fs::read(&bundled), std::fs::read(&installed)) {
+        (Ok(bytes_b), Ok(bytes_i)) => bytes_b != bytes_i,
+        _ => false,
+    }
+}
+
 #[cfg(windows)]
 pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
     let device_guid = extract_device_guid(device_id);
@@ -179,6 +208,7 @@ pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
             .join("EQPlus")
             .join("eqplus_apo.dll")
             .is_file();
+    let dll_outdated = dll_installed && is_installed_apo_dll_outdated();
     let attached_mode = detect_attached_apo_mode(&device_guid);
     let attached_to_device = !attached_mode.is_empty();
     let (processing_live, active_sample_rate, active_channels) = match read_apo_heartbeat() {
@@ -189,6 +219,7 @@ pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
     NativeApoStatus {
         dll_bundled,
         dll_installed,
+        dll_outdated,
         attached_to_device,
         attached_mode,
         processing_live,
@@ -205,6 +236,7 @@ pub fn get_native_apo_status(device_id: &str) -> NativeApoStatus {
     NativeApoStatus {
         dll_bundled: available,
         dll_installed: available,
+        dll_outdated: false,
         attached_to_device: running,
         attached_mode: if running { "PipeWire".into() } else { String::new() },
         processing_live: running,
@@ -825,6 +857,7 @@ pub fn get_mic_apo_status(device_id: &str) -> NativeApoStatus {
     let device_guid = extract_device_guid(device_id);
     let dll_bundled = locate_bundled_apo_dll().is_some();
     let dll_installed = installed_apo_dll_path().is_file();
+    let dll_outdated = dll_installed && is_installed_apo_dll_outdated();
     let attached_mode = detect_attached_mic_apo_mode(&device_guid);
     let attached_to_device = !attached_mode.is_empty();
     let (processing_live, active_sample_rate, active_channels) = match read_mic_apo_heartbeat() {
@@ -835,6 +868,7 @@ pub fn get_mic_apo_status(device_id: &str) -> NativeApoStatus {
     NativeApoStatus {
         dll_bundled,
         dll_installed,
+        dll_outdated,
         attached_to_device,
         attached_mode,
         processing_live,
@@ -851,6 +885,7 @@ pub fn get_mic_apo_status(device_id: &str) -> NativeApoStatus {
     NativeApoStatus {
         dll_bundled: available,
         dll_installed: available,
+        dll_outdated: false,
         attached_to_device: running,
         attached_mode: if running { "PipeWire".into() } else { String::new() },
         processing_live: running,

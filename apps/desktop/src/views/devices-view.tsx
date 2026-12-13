@@ -196,6 +196,14 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </span>
             </div>
           )}
+          {apoActive && eq.apoStatus.dllOutdated && (
+            <span className="mt-1 inline-flex items-center gap-1.5 rounded border border-warn/50 bg-warn/12 px-2.5 py-1 text-xs font-medium text-warn">
+              {t(
+                'Доступна новая версия системного драйвера EQPlus — нажмите «Обновить драйвер», чтобы применить исправления.',
+                'A newer EQPlus system driver is available — click "Update driver" to apply the latest fixes.',
+              )}
+            </span>
+          )}
           {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -203,13 +211,20 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
             type="button"
             disabled={eq.apoBusy}
             onClick={() => void eq.installApo(apoMode)}
-            className="btn-pixel flex h-9 items-center gap-2 border border-accent bg-accent px-3 font-pixel text-xs uppercase text-base disabled:opacity-50"
+            className={cn(
+              'btn-pixel flex h-9 items-center gap-2 border px-3 font-pixel text-xs uppercase text-base disabled:opacity-50',
+              apoActive && eq.apoStatus.dllOutdated
+                ? 'border-warn bg-warn'
+                : 'border-accent bg-accent',
+            )}
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
             {eq.apoBusy
               ? t('Проверка...', 'Checking...')
               : apoActive
-                ? t('Переустановить', 'Reinstall')
+                ? eq.apoStatus.dllOutdated
+                  ? t('Обновить драйвер', 'Update driver')
+                  : t('Переустановить', 'Reinstall')
                 : t('Активировать', 'Activate')}
           </button>
           {apoActive && (
