@@ -44,6 +44,7 @@ export type BackendMixerChannel = {
 }
 
 export type VoiceFxMode = 'none' | 'radio' | 'megaphone'
+export type MicChannelMode = 'auto' | 'mono' | 'stereo'
 
 export type BackendMicSettings = {
   deviceId: string
@@ -59,6 +60,7 @@ export type BackendMicSettings = {
   airDb: number
   hpfHz: number
   voiceFx: VoiceFxMode
+  channelMode: MicChannelMode
 }
 
 export type BackendPreferences = {

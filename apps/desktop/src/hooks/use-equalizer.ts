@@ -95,6 +95,7 @@ const DEFAULT_MIC: BackendMicSettings = {
   airDb: 0,
   hpfHz: 0,
   voiceFx: 'none',
+  channelMode: 'auto',
 }
 
 const DEFAULT_TELEMETRY: TelemetrySnapshot = {
@@ -198,6 +199,7 @@ export function useEqualizer() {
           ...DEFAULT_MIC,
           ...st.mic,
           voiceFx: st.mic.voiceFx === 'radio' || st.mic.voiceFx === 'megaphone' ? st.mic.voiceFx : 'none',
+          channelMode: st.mic.channelMode === 'mono' || st.mic.channelMode === 'stereo' ? st.mic.channelMode : 'auto',
           deviceId: resolvedMic,
         })
         if (payload.backend) setBackendName(payload.backend)

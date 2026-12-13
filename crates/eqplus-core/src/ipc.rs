@@ -164,7 +164,8 @@ pub struct LiveMicDspConfig {
     pub hpf_hz: f32,
     /// 0 = Чистый, 1 = Рация (Walkie-Talkie), 2 = Мегафон / Басс-буст
     pub voice_fx_mode: u32,
-    pub _pad0: u32,
+    /// 0 = Авто (Auto Dual-Mono), 1 = Принудительно Моно (L+R), 2 = Стерео (как есть)
+    pub channel_mode: u32,
     pub _pad1: u32,
 }
 
@@ -174,6 +175,11 @@ impl LiveMicDspConfig {
         let voice_fx_mode = match mic.voice_fx.as_str() {
             "radio" => 1,
             "megaphone" => 2,
+            _ => 0,
+        };
+        let channel_mode = match mic.channel_mode.as_str() {
+            "mono" => 1,
+            "stereo" => 2,
             _ => 0,
         };
         Self {
@@ -191,7 +197,7 @@ impl LiveMicDspConfig {
             air_db: mic.air_db.clamp(-12.0, 12.0),
             hpf_hz: f32::from(mic.hpf_hz.min(250)),
             voice_fx_mode,
-            _pad0: 0,
+            channel_mode,
             _pad1: 0,
         }
     }

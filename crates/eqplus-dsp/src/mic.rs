@@ -190,6 +190,8 @@ pub struct MicVoiceDsp {
     comp_amount: f32,
     deess_amount: f32,
     voice_fx_mode: u32,
+    /// 0 = Авто (Auto Dual-Mono), 1 = Принудительно Моно (L+R в оба уха), 2 = Стерео (как есть)
+    channel_mode: u32,
     hpf_active: bool,
 
     c_hpf: BiquadCoeffs,
@@ -247,6 +249,7 @@ impl MicVoiceDsp {
             comp_amount: 0.0,
             deess_amount: 0.0,
             voice_fx_mode: 0,
+            channel_mode: 0,
             hpf_active: true,
 
             c_hpf: high_pass_coeffs(sr, 85.0, 0.7071),
@@ -308,6 +311,7 @@ impl MicVoiceDsp {
         self.comp_amount = (cfg.compressor.clamp(0.0, 100.0)) / 100.0;
         self.deess_amount = (cfg.deesser.clamp(0.0, 100.0)) / 100.0;
         self.voice_fx_mode = cfg.voice_fx_mode;
+        self.channel_mode = cfg.channel_mode;
 
         // Порог гейта теперь работает независимо: за очистку фона во время речи отвечает нейросеть RNNoise.
         let gate_thresh_db = if cfg.gate_threshold_db <= -23.0 {
@@ -367,8 +371,7 @@ impl MicVoiceDsp {
             let mut frame_peak = 0.0_f32;
             let mut sib_peak = 0.0_f32;
 
-            // 0. Авто-моно для 2-входовых аудиоинтерфейсов (Focusrite Analogue 1+2, Behringer, Steinberg и др.):
-            // если один канал активен, а второй пустой (>22 дБ тише), дублируем активный канал в оба уха.
+            // 0. Управление каналами входа (Авто / Моно / Стерео) для 2-входовых аудиоинтерфейсов (Focusrite 1+2 и др.)
             if channels == 2 {
                 let raw_l = if buf[base].is_finite() { buf[base] } else { 0.0 };
                 let raw_r = if buf[base + 1].is_finite() { buf[base + 1] } else { 0.0 };
@@ -379,27 +382,49 @@ impl MicVoiceDsp {
                 self.in_env_l = cl * self.in_env_l + (1.0 - cl) * al;
                 self.in_env_r = cr * self.in_env_r + (1.0 - cr) * ar;
 
-                // Порог реальной речи (~ -52 dBFS), чтобы собственный шум пустого преампа Focusrite (-65..-55 dBFS)
-                // не воспринимался как второй активный канал стерео-микрофона.
-                let voice_thresh = 0.0025_f32;
-                if self.in_env_l > voice_thresh && self.in_env_r < self.in_env_l * 0.28 {
-                    self.mono_mode = 1;
-                } else if self.in_env_r > voice_thresh && self.in_env_l < self.in_env_r * 0.28 {
-                    self.mono_mode = 2;
-                } else if self.in_env_l > voice_thresh
-                    && self.in_env_r > voice_thresh
-                    && self.in_env_l.min(self.in_env_r) > self.in_env_l.max(self.in_env_r) * 0.45
-                {
-                    self.mono_mode = 0;
+                match self.channel_mode {
+                    2 => {
+                        // Принудительное Стерео (как есть)
+                        buf[base] = raw_l;
+                        buf[base + 1] = raw_r;
+                    }
+                    1 => {
+                        // Принудительное Моно (в оба уха):
+                        // если активен только один вход — дублируем его без потери -6 дБ; если оба — усредняем (L+R)*0.5.
+                        let mono = if self.in_env_l > self.in_env_r * 3.0 {
+                            raw_l
+                        } else if self.in_env_r > self.in_env_l * 3.0 {
+                            raw_r
+                        } else {
+                            (raw_l + raw_r) * 0.5
+                        };
+                        buf[base] = mono;
+                        buf[base + 1] = mono;
+                    }
+                    _ => {
+                        // Авто-моно: порог реальной речи (~ -52 dBFS), чтобы собственный шум пустого преампа Focusrite
+                        // не воспринимался как второй активный канал стерео-микрофона.
+                        let voice_thresh = 0.0025_f32;
+                        if self.in_env_l > voice_thresh && self.in_env_r < self.in_env_l * 0.28 {
+                            self.mono_mode = 1;
+                        } else if self.in_env_r > voice_thresh && self.in_env_l < self.in_env_r * 0.28 {
+                            self.mono_mode = 2;
+                        } else if self.in_env_l > voice_thresh
+                            && self.in_env_r > voice_thresh
+                            && self.in_env_l.min(self.in_env_r) > self.in_env_l.max(self.in_env_r) * 0.45
+                        {
+                            self.mono_mode = 0;
+                        }
+
+                        let target_l2r = if self.mono_mode == 1 { 1.0_f32 } else { 0.0_f32 };
+                        let target_r2l = if self.mono_mode == 2 { 1.0_f32 } else { 0.0_f32 };
+                        self.mono_l2r = self.mono_blend * self.mono_l2r + (1.0 - self.mono_blend) * target_l2r;
+                        self.mono_r2l = self.mono_blend * self.mono_r2l + (1.0 - self.mono_blend) * target_r2l;
+
+                        buf[base] = raw_l * (1.0 - self.mono_r2l) + raw_r * self.mono_r2l;
+                        buf[base + 1] = raw_r * (1.0 - self.mono_l2r) + raw_l * self.mono_l2r;
+                    }
                 }
-
-                let target_l2r = if self.mono_mode == 1 { 1.0_f32 } else { 0.0_f32 };
-                let target_r2l = if self.mono_mode == 2 { 1.0_f32 } else { 0.0_f32 };
-                self.mono_l2r = self.mono_blend * self.mono_l2r + (1.0 - self.mono_blend) * target_l2r;
-                self.mono_r2l = self.mono_blend * self.mono_r2l + (1.0 - self.mono_blend) * target_r2l;
-
-                buf[base] = raw_l * (1.0 - self.mono_r2l) + raw_r * self.mono_r2l;
-                buf[base + 1] = raw_r * (1.0 - self.mono_l2r) + raw_l * self.mono_l2r;
             }
 
             // 1. HPF -> AI-шумоподавление (RNNoise) -> 3-полосный EQ голоса + сайдчейн де-эссера

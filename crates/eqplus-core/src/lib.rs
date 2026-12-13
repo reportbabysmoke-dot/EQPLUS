@@ -141,10 +141,17 @@ pub struct MicSettings {
     /// Голосовой эффект: "none" | "radio" | "megaphone"
     #[serde(default = "default_voice_fx")]
     pub voice_fx: String,
+    /// Режим каналов входа: "auto" | "mono" | "stereo"
+    #[serde(default = "default_channel_mode")]
+    pub channel_mode: String,
 }
 
 fn default_voice_fx() -> String {
     "none".to_string()
+}
+
+fn default_channel_mode() -> String {
+    "auto".to_string()
 }
 
 impl Default for MicSettings {
@@ -163,6 +170,7 @@ impl Default for MicSettings {
             air_db: 0.0,
             hpf_hz: 0,
             voice_fx: default_voice_fx(),
+            channel_mode: default_channel_mode(),
         }
     }
 }

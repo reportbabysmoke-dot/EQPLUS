@@ -32,6 +32,7 @@ import {
   startMicVoiceTest,
   stopMicVoiceTest,
   type BackendUserMicPreset,
+  type MicChannelMode,
   type MicVoiceTestStatus,
   type VoiceFxMode,
 } from '../services/tauri'
@@ -221,6 +222,12 @@ const FX_OPTIONS: Array<{ value: VoiceFxMode; label: string; labelEn: string }> 
   { value: 'none', label: 'Чистый', labelEn: 'Clean' },
   { value: 'radio', label: 'Рация', labelEn: 'Radio' },
   { value: 'megaphone', label: 'Мегафон', labelEn: 'Megaphone' },
+]
+
+const CHANNEL_MODE_OPTIONS: Array<{ value: MicChannelMode; label: string; labelEn: string }> = [
+  { value: 'auto', label: 'Авто', labelEn: 'Auto' },
+  { value: 'mono', label: 'Моно (L+R)', labelEn: 'Mono (L+R)' },
+  { value: 'stereo', label: 'Стерео', labelEn: 'Stereo' },
 ]
 
 function loadLocalUserMicPresets(): MicPreset[] {
@@ -1020,6 +1027,36 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                           ? opt.value === 'none'
                             ? 'bg-accent text-base'
                             : 'bg-warn text-base'
+                          : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      {t(opt.label, opt.labelEn)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                  {t('Каналы входа:', 'Input channels:')}
+                </span>
+                <div className="inline-flex rounded border border-line bg-base p-0.5">
+                  {CHANNEL_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => eq.setMic({ ...mic, channelMode: opt.value })}
+                      title={
+                        opt.value === 'mono'
+                          ? t('Принудительно сводить микрофон по центру в оба уха (для Focusrite 1+2 и др.)', 'Force mic centered in both ears')
+                          : opt.value === 'stereo'
+                            ? t('Оставить левый и правый каналы раздельно', 'Keep left and right channels separate')
+                            : t('Автоматически дублировать 1-канальный микрофон в оба уха', 'Automatically mirror single-channel mic to both ears')
+                      }
+                      className={cn(
+                        'rounded-sm px-2.5 py-1 font-pixel text-[11px] uppercase transition-colors',
+                        (mic.channelMode ?? 'auto') === opt.value
+                          ? 'bg-accent text-base'
                           : 'text-muted hover:text-fg',
                       )}
                     >
