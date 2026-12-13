@@ -749,13 +749,15 @@ pub fn detect_attached_mic_apo_mode(device_guid: &str) -> String {
     );
     let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
 
-    let keys_to_check: [(&str, &str); 6] = [
+    let keys_to_check: [(&str, &str); 8] = [
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},14", "MFX"),
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15", "EFX"),
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13", "SFX"),
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},6", "MFX"),
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},7", "EFX"),
         ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5", "SFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},1", "LFX"),
+        ("{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},2", "GFX"),
     ];
 
     unsafe {
@@ -996,6 +998,9 @@ public static class MicRegAcl {{
 Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
 try {{ [MicRegAcl]::Grant($fxRegSubkey) }} catch {{}}
 
+$assocKey  = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},0'
+$lfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},1'
+$gfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},2'
 $sfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},5'
 $mfxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6'
 $efxSingle = '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7'
@@ -1034,6 +1039,11 @@ function Clean-MicEqPlus {{
             Remove-ItemProperty -Path $fxPath -Name $sn -ErrorAction SilentlyContinue
         }}
     }}
+    foreach ($legacyKey in @($lfxSingle, $gfxSingle)) {{
+        if ($p.$legacyKey -and ($p.$legacyKey -ieq $clsid)) {{
+            Remove-ItemProperty -Path $fxPath -Name $legacyKey -ErrorAction SilentlyContinue
+        }}
+    }}
     $p2 = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
     if (!$p2.$efxMulti -and !$p2.$efxSingle) {{ Remove-ItemProperty -Path $fxPath -Name $efxModes -ErrorAction SilentlyContinue }}
 }}
@@ -1042,7 +1052,13 @@ function Apply-MicMode([string]$m) {{
     Clean-MicEqPlus
     New-ItemProperty -Path $fxPath -Name $disableFxKey -PropertyType DWord -Value 0 -Force | Out-Null
     $p = Get-ItemProperty -Path $fxPath -ErrorAction SilentlyContinue
-    if ($m -eq 'efx') {{
+    if ($m -eq 'lfx') {{
+        New-ItemProperty -Path $fxPath -Name $assocKey -PropertyType String -Value '{{00000000-0000-0000-0000-000000000000}}' -Force | Out-Null
+        New-ItemProperty -Path $fxPath -Name $lfxSingle -PropertyType String -Value $clsid -Force | Out-Null
+    }} elseif ($m -eq 'gfx') {{
+        New-ItemProperty -Path $fxPath -Name $assocKey -PropertyType String -Value '{{00000000-0000-0000-0000-000000000000}}' -Force | Out-Null
+        New-ItemProperty -Path $fxPath -Name $gfxSingle -PropertyType String -Value $clsid -Force | Out-Null
+    }} elseif ($m -eq 'efx') {{
         $list = @()
         if ($p.$efxMulti) {{ $list += @($p.$efxMulti) }}
         elseif ($p.$efxSingle) {{ $list += @($p.$efxSingle); Remove-ItemProperty -Path $fxPath -Name $efxSingle -ErrorAction SilentlyContinue }}
@@ -1072,7 +1088,7 @@ function Apply-MicMode([string]$m) {{
     }}
 }}
 
-$candidates = @('efx', 'sfx', 'mfx')
+$candidates = @('efx', 'lfx', 'gfx', 'sfx', 'mfx')
 $chosenMode = 'efx'
 $verifiedLive = $false
 
@@ -1089,12 +1105,35 @@ foreach ($cand in $candidates) {{
     Start-Service -Name Audiosrv
     Start-Sleep -Milliseconds 900
 
+    $probeStartUtc = [DateTime]::UtcNow
+    $beforeFrames = -1L
+    if (Test-Path $hbPath) {{
+        try {{
+            $hbBytes = [System.IO.File]::ReadAllBytes($hbPath)
+            if ($hbBytes.Length -ge 24) {{ $beforeFrames = [BitConverter]::ToInt64($hbBytes, 16) }}
+        }} catch {{}}
+    }}
+
     if ($exePath -and (Test-Path $exePath)) {{
         Start-Process -FilePath $exePath -ArgumentList '--probe-mic', $devId -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 350
     }}
 
+    $hbUpdatedByProbe = $false
     if (Test-Path $hbPath) {{
+        try {{
+            $hbInfo = Get-Item $hbPath -ErrorAction SilentlyContinue
+            $hbBytes = [System.IO.File]::ReadAllBytes($hbPath)
+            $afterFrames = if ($hbBytes.Length -ge 24) {{ [BitConverter]::ToInt64($hbBytes, 16) }} else {{ 0L }}
+            if ($beforeFrames -lt 0) {{
+                $hbUpdatedByProbe = $true
+            }} elseif ($hbInfo.LastWriteTimeUtc -gt $probeStartUtc.AddMilliseconds(-50) -and $afterFrames -ne $beforeFrames) {{
+                $hbUpdatedByProbe = $true
+            }}
+        }} catch {{}}
+    }}
+
+    if ($hbUpdatedByProbe) {{
         $chosenMode = $cand
         $verifiedLive = $true
         Write-Output "Mic APO mode $cand VERIFIED LIVE via heartbeat!"
@@ -1181,7 +1220,7 @@ pub fn uninstall_mic_apo() -> Result<String, String> {
 $clsid = '{clsid}'
 $pd = if ($env:ProgramData) {{ $env:ProgramData }} else {{ 'C:\ProgramData' }}
 $multiNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},14', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},15', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},13')
-$singleNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},5')
+$singleNames = @('{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},1', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},2', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},6', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},7', '{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},5')
 
 Stop-Service -Name Audiosrv -Force
 Stop-Process -Name audiodg -Force

@@ -2092,11 +2092,7 @@ pub fn probe_silent_mic_stream(device_id: &str) {
         };
         let device = if !device_id.is_empty() {
             let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
-            enumerator
-                .GetDevice(PCWSTR(wide.as_ptr()))
-                .ok()
-                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok())
-                .or_else(|| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
+            enumerator.GetDevice(PCWSTR(wide.as_ptr())).ok()
         } else {
             enumerator
                 .GetDefaultAudioEndpoint(eCapture, eMultimedia)
