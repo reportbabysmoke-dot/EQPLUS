@@ -413,21 +413,39 @@ public static class EqPlusRegOwner {{
     '{{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}}'
   )
 
+  # Capture original non-EQPlus GFX (,2) so switching modes never destroys Microsoft/OEM ,2
+  $preProps = Get-ItemProperty -Path $fxFullPath -ErrorAction SilentlyContinue
+  $origGfx = $null
+  if ($preProps.$gfxSingleName -and ($preProps.$gfxSingleName -ine $clsid)) {{
+    $origGfx = [string]$preProps.$gfxSingleName
+  }}
+
   function Clean-EqPlusEntries {{
     $p = Get-ItemProperty -Path $fxFullPath -ErrorAction SilentlyContinue
     foreach ($fn in @($mfxCompositeName, $efxCompositeName)) {{
       if ($p.$fn) {{
         $filtered = @($p.$fn | Where-Object {{ $_ -ine $clsid }})
-        if ($filtered.Count -gt 0) {{
+        if ($filtered.Count -gt 1) {{
           Set-ItemProperty -Path $fxFullPath -Name $fn -Value ([string[]]$filtered)
+        }} elseif ($filtered.Count -eq 1) {{
+          $singleKey = if ($fn -eq $mfxCompositeName) {{ $mfxSingleName }} else {{ $efxSingleName }}
+          New-ItemProperty -Path $fxFullPath -Name $singleKey -PropertyType String -Value ([string]$filtered[0]) -Force | Out-Null
+          Remove-ItemProperty -Path $fxFullPath -Name $fn -ErrorAction SilentlyContinue
         }} else {{
           Remove-ItemProperty -Path $fxFullPath -Name $fn -ErrorAction SilentlyContinue
         }}
       }}
     }}
-    foreach ($sn in @($mfxSingleName, $efxSingleName, $gfxSingleName)) {{
+    foreach ($sn in @($mfxSingleName, $efxSingleName)) {{
       if ($p.$sn -and ($p.$sn -ieq $clsid)) {{
         Remove-ItemProperty -Path $fxFullPath -Name $sn -ErrorAction SilentlyContinue
+      }}
+    }}
+    if ($p.$gfxSingleName -and ($p.$gfxSingleName -ieq $clsid)) {{
+      if ($origGfx) {{
+        New-ItemProperty -Path $fxFullPath -Name $gfxSingleName -PropertyType String -Value $origGfx -Force | Out-Null
+      }} else {{
+        Remove-ItemProperty -Path $fxFullPath -Name $gfxSingleName -ErrorAction SilentlyContinue
       }}
     }}
     # Remove orphaned mode lists if no MFX/EFX APOs remain (critical so GFX is not ignored on USB interfaces!)
@@ -484,34 +502,16 @@ public static class EqPlusRegOwner {{
     }}
   }}
 
-  # Detect whether device has a real third-party OEM SFX/MFX APO (ignore Microsoft inbox HTE GUIDs)
+  # Devices with existing MFX/SFX keys (including Windows 11 MS HTE on MiniFuse 1) require MFX first;
+  # clean endpoints without MFX/SFX (or EFX-native USB DACs/BT/HDMI) try EFX -> GFX -> MFX.
   Clean-EqPlusEntries
   $origProps = Get-ItemProperty -Path $fxFullPath -ErrorAction SilentlyContinue
-  $msInboxGuids = @(
-    '{{62dc1a93-ae24-464c-a43e-452f824c4250}}',
-    '{{637c490d-eee3-4c0a-973f-371958802da2}}',
-    '{{5860E1C5-F95C-4a7a-8EC8-8AEF24F379A1}}',
-    '{{13AB3EBD-137E-4903-9D89-60BE8277FD17}}',
-    '{{00000000-0000-0000-0000-000000000000}}'
-  )
-  $oemCandidates = @()
-  foreach ($propName in @($mfxCompositeName, $mfxSingleName, $sfxCompositeName, $sfxSingleName)) {{
-    if ($origProps.$propName) {{
-      foreach ($g in @($origProps.$propName)) {{
-        if ($g -and ($msInboxGuids -notcontains $g.ToString())) {{
-          $oemCandidates += $g
-        }}
-      }}
-    }}
-  }}
-  $hasOemMfxOrSfx = ($oemCandidates.Count -gt 0)
+  $hasAnyMfxOrSfx = [bool]($origProps.$mfxCompositeName -or $origProps.$mfxSingleName -or $origProps.$sfxCompositeName -or $origProps.$sfxSingleName)
 
   if ($reqMode -eq 'auto') {{
-    if ($hasOemMfxOrSfx) {{
+    if ($hasAnyMfxOrSfx) {{
       $candidates = @('mfx', 'efx', 'gfx')
     }} else {{
-      # External USB studio interfaces (Arturia MiniFuse 1, Focusrite, Audient, USB DACs, Bluetooth, HDMI)
-      # work best via EFX or classic PostMix GFX (keeps Windows 11 GetMixFormat healthy on 44.1/48 kHz).
       $candidates = @('efx', 'gfx', 'mfx')
     }}
   }} else {{
@@ -553,7 +553,7 @@ public static class EqPlusRegOwner {{
   # If auto mode tried all candidates and none woke up yet (e.g. device temporarily unplugged or needs reboot),
   # keep the best default for that hardware class (EFX for clean USB interfaces, MFX for OEM HDA)
   if (-not $verifiedLive -and $reqMode -eq 'auto') {{
-    $fallbackMode = if ($hasOemMfxOrSfx) {{ 'mfx' }} else {{ 'efx' }}
+    $fallbackMode = if ($hasAnyMfxOrSfx) {{ 'mfx' }} else {{ 'efx' }}
     if ($chosenMode -ne $fallbackMode) {{
       Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
       Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
