@@ -911,7 +911,7 @@ Stop-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
 Stop-Process -Name audiodg -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 600
 
-if ([System.IO.Path]::GetFullPath($src = $dllSrc) -ine [System.IO.Path]::GetFullPath($dllDst)) {{
+if ([System.IO.Path]::GetFullPath($dllSrc) -ine [System.IO.Path]::GetFullPath($dllDst)) {{
     Copy-Item -Force -Path $dllSrc -Destination $dllDst
 }}
 & icacls $dllDst /grant '*S-1-1-0:(RX)' /grant '*S-1-5-32-545:(RX)' /grant '*S-1-5-19:(RX)' /grant 'NT SERVICE\AudioSrv:(RX)' /grant '*S-1-15-2-1:(RX)' | Out-Null
