@@ -342,3 +342,8 @@ export async function deleteUserPresetFile(id: string): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('delete_user_preset_file', { id })
 }
+
+export async function exportPresetToDownloads(filename: string, content: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<string>('export_preset_to_downloads', { filename, content })
+}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Check, Download, FileUp, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
+import { Check, Download, FileUp, FolderOpen, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
 import { useT } from '../../lib/i18n'
 import {
@@ -8,6 +8,7 @@ import {
   parseImportedPreset,
   triggerTextDownload,
 } from '../../lib/preset-io'
+import { exportPresetToDownloads, isTauriRuntime, openPath } from '../../services/tauri'
 import { maskDeviceName, useStreamerSettings } from '../../lib/streamer'
 import { cn } from '../../lib/cn'
 import { SelectField } from '../ui/select-field'
@@ -24,6 +25,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
   const [importText, setImportText] = useState('')
   const [importName, setImportName] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
+  const [exportedPath, setExportedPath] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const presetOptions = [
@@ -61,6 +63,24 @@ export function EqToolbar({ eq }: EqToolbarProps) {
     setImportText('')
     setImportName('')
     setIoOpen(false)
+  }
+
+  const handleExportFile = async (filename: string, content: string, mime: string) => {
+    setImportError(null)
+    if (isTauriRuntime()) {
+      try {
+        const saved = await exportPresetToDownloads(filename, content)
+        if (saved) {
+          setExportedPath(saved)
+          return
+        }
+      } catch (err) {
+        setImportError(typeof err === 'string' ? err : t('Не удалось сохранить файл', 'Failed to save file'))
+        return
+      }
+    }
+    triggerTextDownload(filename, content, mime)
+    setExportedPath(filename)
   }
 
   const handleFilePick = (file: File | undefined) => {
@@ -164,6 +184,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 type="button"
                 onClick={() => {
                   setImportError(null)
+                  setExportedPath(null)
                   setIoOpen(true)
                 }}
                 title={t('Импорт / Экспорт пресетов (AutoEQ .txt / EQPlus .json)', 'Import / Export presets (AutoEQ .txt / EQPlus .json)')}
@@ -325,9 +346,9 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    const safeName = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
-                    triggerTextDownload(
-                      `${safeName}.json`,
+                    const base = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+                    void handleExportFile(
+                      `${base}.json`,
                       exportPresetToJson(eq.presetName || 'Custom', eq.settings.bands, eq.outputGain),
                       'application/json;charset=utf-8',
                     )
@@ -340,10 +361,11 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    const safeName = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
-                    triggerTextDownload(
-                      `${safeName}_AutoEQ.txt`,
+                    const base = (eq.presetName || 'eqplus-preset').replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+                    void handleExportFile(
+                      `${base}_AutoEQ.txt`,
                       exportPresetToAutoEqTxt(eq.presetName || 'Custom', eq.settings.bands, eq.outputGain),
+                      'text/plain;charset=utf-8',
                     )
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded border border-line bg-raised px-3 text-xs text-fg hover:border-accent/60"
@@ -353,6 +375,27 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 </button>
               </div>
             </div>
+
+            {exportedPath && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-ok/40 bg-ok/10 px-3 py-2 text-xs text-ok">
+                <span className="min-w-0 truncate">
+                  {t('Сохранено в Загрузки:', 'Saved to Downloads:')} <span className="font-mono">{exportedPath}</span>
+                </span>
+                {isTauriRuntime() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dir = exportedPath.replace(/[/\\][^/\\]+$/, '')
+                      void openPath(dir || exportedPath)
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-ok/50 bg-ok/15 px-2 py-0.5 text-[11px] font-semibold text-ok hover:bg-ok/25"
+                  >
+                    <FolderOpen className="size-3" aria-hidden="true" />
+                    {t('Открыть папку', 'Open folder')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

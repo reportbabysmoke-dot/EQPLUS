@@ -423,6 +423,39 @@ fn delete_user_preset_file(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn export_preset_to_downloads(
+    app_handle: tauri::AppHandle,
+    filename: String,
+    content: String,
+) -> Result<String, String> {
+    let base_dir = app_handle
+        .path()
+        .download_dir()
+        .ok()
+        .or_else(presets_dir)
+        .ok_or_else(|| "Не удалось определить папку Загрузки".to_string())?;
+    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
+    let safe_name: String = filename
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let final_name = if safe_name.trim_matches('.').is_empty() {
+        "eqplus-preset.json".to_string()
+    } else {
+        safe_name
+    };
+    let file_path = base_dir.join(final_name);
+    std::fs::write(&file_path, content).map_err(|e| e.to_string())?;
+    Ok(file_path.display().to_string())
+}
+
+#[tauri::command]
 fn install_eqplus_apo(app: State<'_, AppState>, mode: Option<String>) -> Result<String, String> {
     let mode_str = mode.as_deref().unwrap_or("auto");
     let res = app.engine.install_native_apo(mode_str);
@@ -1780,6 +1813,7 @@ pub fn run() {
             list_user_preset_files,
             save_user_preset_file,
             delete_user_preset_file,
+            export_preset_to_downloads,
             get_about_info,
             check_for_update,
             install_update,
