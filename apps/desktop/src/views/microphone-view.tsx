@@ -511,8 +511,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const toggles = [
     {
       key: 'noiseSuppression',
-      label: t('Шумоподавление', 'Noise suppression'),
-      detail: t('Убирает шум вентиляторов, клавиатуры и фона комнаты', 'Removes fan, keyboard, and room background noise'),
+      label: t('AI-шумоподавление (RNNoise)', 'AI noise suppression (RNNoise)'),
+      detail: t(
+        'Нейросеть в реальном времени вырезает шум кулеров, фона комнаты и клики прямо во время речи',
+        'Real-time neural network removes fan, room noise, and clicks during speech',
+      ),
     },
     {
       key: 'echoCancellation',

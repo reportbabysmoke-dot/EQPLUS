@@ -1,7 +1,100 @@
 use crate::BiquadCoeffs;
 use eqplus_core::ipc::LiveMicDspConfig;
 use eqplus_core::MicSettings;
+use nnnoiseless::DenoiseState;
 use std::f32::consts::PI;
+
+const RNN_FRAME: usize = DenoiseState::FRAME_SIZE; // 480 сэмплов (10 мс при 48 кГц)
+const RNN_RING_SIZE: usize = 2048;
+const RNN_RING_MASK: usize = RNN_RING_SIZE - 1;
+const RNN_SCALE: f32 = 32768.0;
+const RNN_INV_SCALE: f32 = 1.0 / 32768.0;
+
+/// Канальное состояние нейросетевого шумоподавления RNNoise (`nnnoiseless`) без аллокаций в аудио-потоке.
+/// Поддерживает инвариант `in_len + out_count == 480`, поэтому работает при любом размере буфера WASAPI (128/441/480/512...).
+struct RnnChannelState {
+    state: Box<DenoiseState<'static>>,
+    in_buf: [f32; RNN_FRAME],
+    out_tmp: [f32; RNN_FRAME],
+    in_len: usize,
+    out_ring: Box<[f32; RNN_RING_SIZE]>,
+    out_r: usize,
+    out_w: usize,
+    out_count: usize,
+    vad_hold_frames: u32,
+    vad_gain: f32,
+}
+
+impl RnnChannelState {
+    fn new() -> Self {
+        Self {
+            state: DenoiseState::new(),
+            in_buf: [0.0; RNN_FRAME],
+            out_tmp: [0.0; RNN_FRAME],
+            in_len: 0,
+            out_ring: Box::new([0.0; RNN_RING_SIZE]),
+            out_r: 0,
+            out_w: RNN_FRAME,
+            out_count: RNN_FRAME,
+            vad_hold_frames: 0,
+            vad_gain: 1.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.in_len = 0;
+        self.in_buf.fill(0.0);
+        self.out_ring[..RNN_FRAME].fill(0.0);
+        self.out_r = 0;
+        self.out_w = RNN_FRAME;
+        self.out_count = RNN_FRAME;
+        self.vad_hold_frames = 0;
+        self.vad_gain = 1.0;
+    }
+
+    #[inline]
+    fn process_sample(&mut self, x: f32) -> f32 {
+        self.in_buf[self.in_len] = (x * RNN_SCALE).clamp(-32768.0, 32767.0);
+        self.in_len += 1;
+
+        if self.in_len == RNN_FRAME {
+            let vad = self.state.process_frame(&mut self.out_tmp, &self.in_buf);
+            // Мягкий VAD-хвост (200 мс удержания речи, как в студийных плагинах RNNoise),
+            // чтобы не резать окончания слов, но полностью убирать остаточный шум в паузах.
+            if vad >= 0.30 {
+                self.vad_hold_frames = 20;
+            } else if self.vad_hold_frames > 0 {
+                self.vad_hold_frames -= 1;
+            }
+            let target_gain = if self.vad_hold_frames > 0 { 1.0_f32 } else { 0.08_f32 };
+            let prev_gain = self.vad_gain;
+            let next_gain = if target_gain > prev_gain {
+                prev_gain + (target_gain - prev_gain) * 0.65
+            } else {
+                prev_gain + (target_gain - prev_gain) * 0.25
+            };
+            self.vad_gain = next_gain;
+            let gain_step = (next_gain - prev_gain) / (RNN_FRAME as f32);
+
+            for (idx, &s) in self.out_tmp.iter().enumerate() {
+                let g = prev_gain + gain_step * (idx as f32);
+                self.out_ring[self.out_w] = if s.is_finite() { s * RNN_INV_SCALE * g } else { 0.0 };
+                self.out_w = (self.out_w + 1) & RNN_RING_MASK;
+            }
+            self.out_count += RNN_FRAME;
+            self.in_len = 0;
+        }
+
+        if self.out_count > 0 {
+            let y = self.out_ring[self.out_r];
+            self.out_r = (self.out_r + 1) & RNN_RING_MASK;
+            self.out_count -= 1;
+            y
+        } else {
+            x
+        }
+    }
+}
 
 #[derive(Default, Clone, Copy)]
 struct BiquadState {
@@ -111,6 +204,7 @@ pub struct MicVoiceDsp {
     c_mega_mid: BiquadCoeffs,
 
     ch_filters: Vec<MicChannelFilters>,
+    rnn: Vec<RnnChannelState>,
 
     // Детекторы огибающих
     gate_env: f32,
@@ -156,6 +250,7 @@ impl MicVoiceDsp {
             c_mega_mid: BiquadCoeffs::peaking(sr, 1750.0, 7.5, 1.1),
 
             ch_filters: vec![MicChannelFilters::default(); channels.clamp(1, 8)],
+            rnn: (0..channels.clamp(1, 2)).map(|_| RnnChannelState::new()).collect(),
 
             gate_env: 0.0,
             gate_gain: 1.0,
@@ -181,26 +276,31 @@ impl MicVoiceDsp {
 
     pub fn update(&mut self, cfg: &LiveMicDspConfig) {
         let sr = self.sample_rate;
+        let was_ns = self.noise_suppression;
         self.enabled = cfg.enabled != 0;
         self.noise_suppression = cfg.noise_suppression != 0;
+        if self.noise_suppression && !was_ns {
+            for r in &mut self.rnn {
+                r.reset();
+            }
+        }
         self.input_gain_lin = 10.0_f32.powf(cfg.input_gain_db.clamp(-24.0, 24.0) / 20.0);
         self.comp_amount = (cfg.compressor.clamp(0.0, 100.0)) / 100.0;
         self.deess_amount = (cfg.deesser.clamp(0.0, 100.0)) / 100.0;
         self.voice_fx_mode = cfg.voice_fx_mode;
 
+        // Порог гейта теперь работает независимо: за очистку фона во время речи отвечает нейросеть RNNoise.
         let gate_thresh_db = if cfg.gate_threshold_db <= -23.0 {
             -96.0
         } else {
             (-46.0 + cfg.gate_threshold_db * 1.15).clamp(-72.0, -14.0)
         };
-        let ns_floor_db = if self.noise_suppression { -38.0 } else { -96.0 };
-        let eff_db = gate_thresh_db.max(ns_floor_db);
-        self.gate_thresh_lin = 10.0_f32.powf(eff_db / 20.0);
+        self.gate_thresh_lin = 10.0_f32.powf(gate_thresh_db / 20.0);
 
         let eff_hpf = if cfg.hpf_hz >= 20.0 {
             cfg.hpf_hz.clamp(40.0, 220.0)
         } else if self.noise_suppression {
-            85.0
+            80.0
         } else {
             0.0
         };
@@ -223,8 +323,13 @@ impl MicVoiceDsp {
         if self.ch_filters.len() < channels {
             self.ch_filters.resize(channels, MicChannelFilters::default());
         }
+        let rnn_channels = channels.min(2);
+        while self.rnn.len() < rnn_channels {
+            self.rnn.push(RnnChannelState::new());
+        }
+        let rnn_active = self.noise_suppression && self.sample_rate >= 32000.0 && self.sample_rate <= 96000.0;
 
-        let floor_gain = if self.noise_suppression { 0.04_f32 } else { 0.015_f32 };
+        let floor_gain = 0.015_f32;
         let gate_active = self.gate_thresh_lin > 0.00003;
 
         // Параметры оптического компрессора по ручке 0..100%
@@ -242,7 +347,7 @@ impl MicVoiceDsp {
             let mut frame_peak = 0.0_f32;
             let mut sib_peak = 0.0_f32;
 
-            // 1. HPF + 3-полосный EQ голоса + сайдчейн де-эссера
+            // 1. HPF -> AI-шумоподавление (RNNoise) -> 3-полосный EQ голоса + сайдчейн де-эссера
             for ch in 0..channels {
                 let mut x = buf[base + ch];
                 if !x.is_finite() {
@@ -251,6 +356,9 @@ impl MicVoiceDsp {
                 let flt = &mut self.ch_filters[ch];
                 if self.hpf_active {
                     x = flt.hpf.process(self.c_hpf, x);
+                }
+                if rnn_active && ch < rnn_channels {
+                    x = self.rnn[ch].process_sample(x);
                 }
                 x = flt.warmth.process(self.c_warmth, x);
                 x = flt.presence.process(self.c_presence, x);
@@ -354,5 +462,58 @@ impl MicVoiceDsp {
                 buf[base + ch] = s.clamp(-0.98, 0.98);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rnnoise_suppresses_steady_noise_and_handles_arbitrary_buffers() {
+        let mut dsp = MicVoiceDsp::new(48_000.0, 2);
+        let mut mic = MicSettings::default();
+        mic.noise_suppression = true;
+        mic.gate_threshold_db = -24.0; // отключаем гейт, чтобы проверить именно нейросеть
+        mic.compressor = 0.0;
+        mic.deesser = 0.0;
+        mic.input_gain_db = 0.0;
+        dsp.update_from_settings(&mic, true);
+
+        // Генерируем 60 блоков по 441 фрейм (~550 мс, не кратно 480) со стабильным фоновым шумом
+        let mut seed: u32 = 0x1234_5678;
+        let mut input_rms_acc = 0.0_f64;
+        let mut output_rms_acc = 0.0_f64;
+        let mut measured_samples = 0usize;
+
+        for block in 0..60 {
+            let mut buf = vec![0.0_f32; 441 * 2];
+            for s in &mut buf {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let rnd = ((seed >> 9) as f32 / (1u32 << 23) as f32) * 2.0 - 1.0;
+                *s = rnd * 0.02;
+            }
+            if block >= 30 {
+                for &s in &buf {
+                    input_rms_acc += (s as f64) * (s as f64);
+                }
+            }
+            dsp.process_interleaved(&mut buf, 441, 2);
+            assert!(buf.iter().all(|s| s.is_finite()));
+            if block >= 30 {
+                for &s in &buf {
+                    output_rms_acc += (s as f64) * (s as f64);
+                }
+                measured_samples += buf.len();
+            }
+        }
+
+        let in_rms = (input_rms_acc / measured_samples as f64).sqrt();
+        let out_rms = (output_rms_acc / measured_samples as f64).sqrt();
+        eprintln!("RNNoise test: in_rms={in_rms:.5}, out_rms={out_rms:.5}, ratio={:.3}", out_rms / in_rms);
+        assert!(
+            out_rms < in_rms * 0.85,
+            "RNNoise должен подавлять стационарный шум: in={in_rms:.5}, out={out_rms:.5}"
+        );
     }
 }

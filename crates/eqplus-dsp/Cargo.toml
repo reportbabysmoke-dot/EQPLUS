@@ -5,4 +5,5 @@ edition.workspace = true
 
 [dependencies]
 eqplus-core = { path = "../eqplus-core" }
+nnnoiseless = { version = "0.5", default-features = false }
 rustfft.workspace = true
