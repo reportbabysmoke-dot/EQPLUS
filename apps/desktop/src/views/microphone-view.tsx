@@ -481,6 +481,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       airDb: 0,
       hpfHz: 0,
       voiceFx: 'none',
+      pitchSemitones: 0,
+      delayMix: 0,
+      reverbMix: 0,
     })
   }
 
@@ -1065,6 +1068,50 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6 border-b border-line px-4 py-3">
+              <div className="flex flex-col gap-0.5 pr-2">
+                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                  {t('Тон и пространство', 'Pitch & Space')}
+                </span>
+                <span className="text-[11px] text-fg/55">
+                  {t('Работает в реальном времени в OBS, Discord, TG и играх', 'Real-time in OBS, Discord, TG & games')}
+                </span>
+              </div>
+              <Knob
+                label={t('Питч', 'Pitch')}
+                size={56}
+                value={mic.pitchSemitones ?? 0}
+                min={-12}
+                max={12}
+                step={0.5}
+                defaultValue={0}
+                formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} ${t('ст', 'st')}`}
+                onChange={(pitchSemitones) => eq.setMic({ ...mic, pitchSemitones })}
+              />
+              <Knob
+                label={t('Делей', 'Delay')}
+                size={56}
+                value={mic.delayMix ?? 0}
+                min={0}
+                max={100}
+                step={5}
+                defaultValue={0}
+                formatValue={(v) => `${Math.round(v)}%`}
+                onChange={(delayMix) => eq.setMic({ ...mic, delayMix })}
+              />
+              <Knob
+                label={t('Реверб', 'Reverb')}
+                size={56}
+                value={mic.reverbMix ?? 0}
+                min={0}
+                max={100}
+                step={5}
+                defaultValue={0}
+                formatValue={(v) => `${Math.round(v)}%`}
+                onChange={(reverbMix) => eq.setMic({ ...mic, reverbMix })}
+              />
             </div>
 
             {toggles.map((item) => (

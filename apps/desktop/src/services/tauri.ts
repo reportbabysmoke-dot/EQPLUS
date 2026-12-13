@@ -61,6 +61,9 @@ export type BackendMicSettings = {
   hpfHz: number
   voiceFx: VoiceFxMode
   channelMode: MicChannelMode
+  pitchSemitones: number
+  delayMix: number
+  reverbMix: number
 }
 
 export type BackendPreferences = {

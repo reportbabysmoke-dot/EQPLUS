@@ -96,6 +96,9 @@ const DEFAULT_MIC: BackendMicSettings = {
   hpfHz: 0,
   voiceFx: 'none',
   channelMode: 'auto',
+  pitchSemitones: 0,
+  delayMix: 0,
+  reverbMix: 0,
 }
 
 const DEFAULT_TELEMETRY: TelemetrySnapshot = {
@@ -200,6 +203,9 @@ export function useEqualizer() {
           ...st.mic,
           voiceFx: st.mic.voiceFx === 'radio' || st.mic.voiceFx === 'megaphone' ? st.mic.voiceFx : 'none',
           channelMode: st.mic.channelMode === 'mono' || st.mic.channelMode === 'stereo' ? st.mic.channelMode : 'auto',
+          pitchSemitones: typeof st.mic.pitchSemitones === 'number' ? st.mic.pitchSemitones : 0,
+          delayMix: typeof st.mic.delayMix === 'number' ? st.mic.delayMix : 0,
+          reverbMix: typeof st.mic.reverbMix === 'number' ? st.mic.reverbMix : 0,
           deviceId: resolvedMic,
         })
         if (payload.backend) setBackendName(payload.backend)

@@ -179,6 +179,195 @@ struct MicChannelFilters {
     fx_mid: BiquadState,
 }
 
+const PITCH_BUF_SIZE: usize = 4096;
+const PITCH_BUF_MASK: usize = PITCH_BUF_SIZE - 1;
+
+/// Гранулярный dual-tap pitch-shifter в реальном времени (без аллокаций).
+struct PitchChannelState {
+    buf: Box<[f32; PITCH_BUF_SIZE]>,
+    write_pos: usize,
+    phase: f32,
+    window_len: f32,
+}
+
+impl PitchChannelState {
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            buf: Box::new([0.0; PITCH_BUF_SIZE]),
+            write_pos: 0,
+            phase: 0.0,
+            window_len: (sample_rate * 0.045).clamp(512.0, 2400.0),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.buf.fill(0.0);
+        self.phase = 0.0;
+    }
+
+    #[inline]
+    fn read_frac(&self, delay: f32) -> f32 {
+        let d = delay.clamp(1.0, (PITCH_BUF_SIZE - 4) as f32);
+        let idx0_f = (self.write_pos as f32) - d;
+        let idx0 = (idx0_f.floor() as isize).rem_euclid(PITCH_BUF_SIZE as isize) as usize;
+        let idx1 = (idx0 + 1) & PITCH_BUF_MASK;
+        let frac = idx0_f - idx0_f.floor();
+        self.buf[idx0] * (1.0 - frac) + self.buf[idx1] * frac
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32, semitones: f32) -> f32 {
+        self.buf[self.write_pos] = x;
+        let ratio = 2.0_f32.powf(semitones / 12.0);
+        let phase_inc = (1.0 - ratio) / self.window_len;
+        self.phase = (self.phase + phase_inc).rem_euclid(1.0);
+
+        let p1 = self.phase;
+        let p2 = (p1 + 0.5).rem_euclid(1.0);
+
+        let d1 = p1 * self.window_len + 8.0;
+        let d2 = p2 * self.window_len + 8.0;
+
+        // Хэнн-окно: w1 + w2 == 1.0 для любой фазы с разницей 0.5
+        let w1 = 0.5 - 0.5 * (2.0 * PI * p1).cos();
+        let w2 = 1.0 - w1;
+
+        let y = self.read_frac(d1) * w1 + self.read_frac(d2) * w2;
+        self.write_pos = (self.write_pos + 1) & PITCH_BUF_MASK;
+        if y.is_finite() { y } else { x }
+    }
+}
+
+const DELAY_BUF_SIZE: usize = 32768;
+const DELAY_BUF_MASK: usize = DELAY_BUF_SIZE - 1;
+
+/// Студийный делей / эхо (~280 мс) с тёплым LPF-смягчением хвоста.
+struct DelayChannelState {
+    buf: Box<[f32; DELAY_BUF_SIZE]>,
+    pos: usize,
+    delay_samples: usize,
+    lp_state: f32,
+}
+
+impl DelayChannelState {
+    fn new(sample_rate: f32, extra_samples: usize) -> Self {
+        let base = ((sample_rate * 0.275) as usize).clamp(1024, DELAY_BUF_SIZE - 512);
+        Self {
+            buf: Box::new([0.0; DELAY_BUF_SIZE]),
+            pos: 0,
+            delay_samples: (base + extra_samples).min(DELAY_BUF_SIZE - 1),
+            lp_state: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32, mix: f32) -> f32 {
+        let read_idx = (self.pos + DELAY_BUF_SIZE - self.delay_samples) & DELAY_BUF_MASK;
+        let delayed = self.buf[read_idx];
+        // Тёплое затухание высоких в повторах
+        self.lp_state = self.lp_state * 0.45 + delayed * 0.55;
+        let fb = x + self.lp_state * 0.38;
+        self.buf[self.pos] = if fb.is_finite() { fb.clamp(-1.5, 1.5) } else { 0.0 };
+        self.pos = (self.pos + 1) & DELAY_BUF_MASK;
+        x + delayed * (mix * 0.65)
+    }
+}
+
+struct CombFilter {
+    buf: Vec<f32>,
+    idx: usize,
+    filter_store: f32,
+}
+
+impl CombFilter {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(8)],
+            idx: 0,
+            filter_store: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, input: f32, feedback: f32, damp: f32) -> f32 {
+        let out = self.buf[self.idx];
+        self.filter_store = out * (1.0 - damp) + self.filter_store * damp;
+        let next = input + self.filter_store * feedback;
+        self.buf[self.idx] = if next.is_finite() { next } else { 0.0 };
+        self.idx += 1;
+        if self.idx >= self.buf.len() {
+            self.idx = 0;
+        }
+        out
+    }
+}
+
+struct AllpassFilter {
+    buf: Vec<f32>,
+    idx: usize,
+}
+
+impl AllpassFilter {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(4)],
+            idx: 0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, input: f32) -> f32 {
+        let bufout = self.buf[self.idx];
+        let out = -input + bufout;
+        let next = input + bufout * 0.5;
+        self.buf[self.idx] = if next.is_finite() { next } else { 0.0 };
+        self.idx += 1;
+        if self.idx >= self.buf.len() {
+            self.idx = 0;
+        }
+        out
+    }
+}
+
+/// Шрёдер-Freeverb реверберация (4 comb + 2 allpass) с лёгким стерео-разнесением.
+struct ReverbChannelState {
+    combs: [CombFilter; 4],
+    allpasses: [AllpassFilter; 2],
+}
+
+impl ReverbChannelState {
+    fn new(sample_rate: f32, stereo_offset: usize) -> Self {
+        let scale = sample_rate / 44_100.0;
+        let c_lens = [1116, 1277, 1422, 1617];
+        let a_lens = [556, 225];
+        Self {
+            combs: [
+                CombFilter::new((c_lens[0] as f32 * scale) as usize + stereo_offset),
+                CombFilter::new((c_lens[1] as f32 * scale) as usize + stereo_offset),
+                CombFilter::new((c_lens[2] as f32 * scale) as usize + stereo_offset),
+                CombFilter::new((c_lens[3] as f32 * scale) as usize + stereo_offset),
+            ],
+            allpasses: [
+                AllpassFilter::new((a_lens[0] as f32 * scale) as usize + stereo_offset),
+                AllpassFilter::new((a_lens[1] as f32 * scale) as usize + stereo_offset),
+            ],
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32, mix: f32) -> f32 {
+        let scaled_in = x * 0.25;
+        let mut wet = 0.0_f32;
+        for c in &mut self.combs {
+            wet += c.process(scaled_in, 0.81, 0.34);
+        }
+        for a in &mut self.allpasses {
+            wet = a.process(wet);
+        }
+        x + wet * (mix * 0.72)
+    }
+}
+
 /// Студийный DSP-процессор микрофона в реальном времени (без аллокаций в `process_interleaved`).
 /// Используется одновременно в системном Windows APO (`eqplus_apo.dll`) и в 5-сек предпрослушке голоса.
 pub struct MicVoiceDsp {
@@ -192,6 +381,9 @@ pub struct MicVoiceDsp {
     voice_fx_mode: u32,
     /// 0 = Авто (Auto Dual-Mono), 1 = Принудительно Моно (L+R в оба уха), 2 = Стерео (как есть)
     channel_mode: u32,
+    pitch_semitones: f32,
+    delay_mix: f32,
+    reverb_mix: f32,
     hpf_active: bool,
 
     c_hpf: BiquadCoeffs,
@@ -207,6 +399,9 @@ pub struct MicVoiceDsp {
 
     ch_filters: Vec<MicChannelFilters>,
     rnn: Vec<RnnChannelState>,
+    pitch: Vec<PitchChannelState>,
+    delay: Vec<DelayChannelState>,
+    reverb: Vec<ReverbChannelState>,
 
     // Детекторы огибающих
     gate_env: f32,
@@ -250,6 +445,9 @@ impl MicVoiceDsp {
             deess_amount: 0.0,
             voice_fx_mode: 0,
             channel_mode: 0,
+            pitch_semitones: 0.0,
+            delay_mix: 0.0,
+            reverb_mix: 0.0,
             hpf_active: true,
 
             c_hpf: high_pass_coeffs(sr, 85.0, 0.7071),
@@ -265,6 +463,13 @@ impl MicVoiceDsp {
 
             ch_filters: vec![MicChannelFilters::default(); channels.clamp(1, 8)],
             rnn: (0..channels.clamp(1, 2)).map(|_| RnnChannelState::new()).collect(),
+            pitch: (0..channels.clamp(1, 8)).map(|_| PitchChannelState::new(sr)).collect(),
+            delay: (0..channels.clamp(1, 8))
+                .map(|i| DelayChannelState::new(sr, if i % 2 == 1 { 640 } else { 0 }))
+                .collect(),
+            reverb: (0..channels.clamp(1, 8))
+                .map(|i| ReverbChannelState::new(sr, if i % 2 == 1 { 23 } else { 0 }))
+                .collect(),
 
             gate_env: 0.0,
             gate_gain: 1.0,
@@ -312,6 +517,15 @@ impl MicVoiceDsp {
         self.deess_amount = (cfg.deesser.clamp(0.0, 100.0)) / 100.0;
         self.voice_fx_mode = cfg.voice_fx_mode;
         self.channel_mode = cfg.channel_mode;
+        let next_pitch = cfg.pitch_semitones.clamp(-12.0, 12.0);
+        if next_pitch.abs() >= 0.05 && self.pitch_semitones.abs() < 0.05 {
+            for p in &mut self.pitch {
+                p.reset();
+            }
+        }
+        self.pitch_semitones = next_pitch;
+        self.delay_mix = (cfg.delay_mix.clamp(0.0, 100.0)) / 100.0;
+        self.reverb_mix = (cfg.reverb_mix.clamp(0.0, 100.0)) / 100.0;
 
         // Порог гейта теперь работает независимо: за очистку фона во время речи отвечает нейросеть RNNoise.
         let gate_thresh_db = if cfg.gate_threshold_db <= -23.0 {
@@ -351,7 +565,21 @@ impl MicVoiceDsp {
         while self.rnn.len() < rnn_channels {
             self.rnn.push(RnnChannelState::new());
         }
+        while self.pitch.len() < channels {
+            self.pitch.push(PitchChannelState::new(self.sample_rate));
+        }
+        while self.delay.len() < channels {
+            let idx = self.delay.len();
+            self.delay.push(DelayChannelState::new(self.sample_rate, if idx % 2 == 1 { 640 } else { 0 }));
+        }
+        while self.reverb.len() < channels {
+            let idx = self.reverb.len();
+            self.reverb.push(ReverbChannelState::new(self.sample_rate, if idx % 2 == 1 { 23 } else { 0 }));
+        }
         let rnn_active = self.noise_suppression && self.sample_rate >= 32000.0 && self.sample_rate <= 96000.0;
+        let pitch_active = self.pitch_semitones.abs() >= 0.05;
+        let delay_active = self.delay_mix >= 0.005;
+        let reverb_active = self.reverb_mix >= 0.005;
 
         let floor_gain = 0.015_f32;
         let gate_active = self.gate_thresh_lin > 0.00003;
@@ -483,6 +711,12 @@ impl MicVoiceDsp {
                 frame_peak = frame_peak.max(x.abs());
             }
 
+            if pitch_active {
+                for ch in 0..channels {
+                    buf[base + ch] = self.pitch[ch].process(buf[base + ch], self.pitch_semitones);
+                }
+            }
+
             // 3. Плавный Noise Gate / Noise Suppression
             let gc = if frame_peak > self.gate_env {
                 self.gate_atk
@@ -529,10 +763,16 @@ impl MicVoiceDsp {
                 comp_total = self.comp_gain * comp_makeup_lin;
             }
 
-            // 5. Итоговое усиление + мягкий защитный лимитер (-0.8 dBFS ceiling)
+            // 5. Итоговое усиление + Делей + Реверб + мягкий защитный лимитер (-0.8 dBFS ceiling)
             let total_gain = self.input_gain_lin * self.gate_gain * comp_total;
             for ch in 0..channels {
                 let mut s = buf[base + ch] * total_gain;
+                if delay_active {
+                    s = self.delay[ch].process(s, self.delay_mix);
+                }
+                if reverb_active {
+                    s = self.reverb[ch].process(s, self.reverb_mix);
+                }
                 let a = s.abs();
                 if a > 0.85 {
                     let excess = (a - 0.85) / 0.11;
@@ -633,5 +873,34 @@ mod tests {
             (rms_r / rms_l) > 0.85,
             "Правый канал должен автоматически дублировать левый (L={rms_l:.4}, R={rms_r:.4})"
         );
+    }
+
+    #[test]
+    fn pitch_delay_reverb_generate_clean_finite_tails() {
+        let mut dsp = MicVoiceDsp::new(48_000.0, 2);
+        let mut mic = MicSettings::default();
+        mic.noise_suppression = false;
+        mic.gate_threshold_db = -24.0;
+        mic.pitch_semitones = 5.0;
+        mic.delay_mix = 60.0;
+        mic.reverb_mix = 65.0;
+        dsp.update_from_settings(&mic, true);
+
+        // Короткий импульс речи 100 мс, затем 400 мс тишины на входе — должны остаться хвосты делея и реверба
+        let total_frames = 24_000;
+        let mut buf = vec![0.0_f32; total_frames * 2];
+        for i in 0..4800 {
+            let s = (2.0 * PI * 220.0 * (i as f32) / 48_000.0).sin() * 0.35;
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        dsp.process_interleaved(&mut buf, total_frames, 2);
+
+        assert!(buf.iter().all(|s| s.is_finite() && s.abs() <= 0.99));
+        let tail_energy: f64 = buf[14_400 * 2..]
+            .iter()
+            .map(|&s| (s as f64) * (s as f64))
+            .sum();
+        assert!(tail_energy > 0.01, "Ожидался ненулевой хвост делея/реверба, energy={tail_energy}");
     }
 }

@@ -145,7 +145,7 @@ pub fn mic_apo_heartbeat_path() -> PathBuf {
 }
 
 /// C-совместимая структура живой конфигурации обработки микрофона для `eqplus_apo.dll` (`CLSID_EQPlusMicAPO`).
-/// Размер ровно 64 байта — должен совпадать с `LiveMicDspConfig` в `eqplus_apo.cpp`.
+/// Размер ровно 80 байт — должен совпадать с `LiveMicDspConfig` в `eqplus_apo.cpp`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct LiveMicDspConfig {
@@ -166,7 +166,11 @@ pub struct LiveMicDspConfig {
     pub voice_fx_mode: u32,
     /// 0 = Авто (Auto Dual-Mono), 1 = Принудительно Моно (L+R), 2 = Стерео (как есть)
     pub channel_mode: u32,
+    pub pitch_semitones: f32,
+    pub delay_mix: f32,
+    pub reverb_mix: f32,
     pub _pad1: u32,
+    pub _pad2: u32,
 }
 
 impl LiveMicDspConfig {
@@ -198,7 +202,11 @@ impl LiveMicDspConfig {
             hpf_hz: f32::from(mic.hpf_hz.min(250)),
             voice_fx_mode,
             channel_mode,
+            pitch_semitones: mic.pitch_semitones.clamp(-12.0, 12.0),
+            delay_mix: mic.delay_mix.clamp(0.0, 100.0),
+            reverb_mix: mic.reverb_mix.clamp(0.0, 100.0),
             _pad1: 0,
+            _pad2: 0,
         }
     }
 
@@ -264,7 +272,7 @@ mod tests {
     #[test]
     fn binary_ipc_abi_matches_cpp_apo() {
         assert_eq!(std::mem::size_of::<LiveDspConfig>(), 80);
-        assert_eq!(std::mem::size_of::<LiveMicDspConfig>(), 64);
+        assert_eq!(std::mem::size_of::<LiveMicDspConfig>(), 80);
         assert_eq!(std::mem::size_of::<ApoHeartbeat>(), 32);
     }
 

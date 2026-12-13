@@ -144,6 +144,15 @@ pub struct MicSettings {
     /// Режим каналов входа: "auto" | "mono" | "stereo"
     #[serde(default = "default_channel_mode")]
     pub channel_mode: String,
+    /// Питч голоса в полутонах (-12.0..=+12.0)
+    #[serde(default)]
+    pub pitch_semitones: f32,
+    /// Делей / эхо (0..=100%)
+    #[serde(default)]
+    pub delay_mix: f32,
+    /// Реверберация / объём помещения (0..=100%)
+    #[serde(default)]
+    pub reverb_mix: f32,
 }
 
 fn default_voice_fx() -> String {
@@ -171,6 +180,9 @@ impl Default for MicSettings {
             hpf_hz: 0,
             voice_fx: default_voice_fx(),
             channel_mode: default_channel_mode(),
+            pitch_semitones: 0.0,
+            delay_mix: 0.0,
+            reverb_mix: 0.0,
         }
     }
 }

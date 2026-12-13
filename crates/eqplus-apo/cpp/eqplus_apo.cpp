@@ -79,10 +79,14 @@ struct LiveMicDspConfig {
     float air_db;
     float hpf_hz;
     uint32_t voice_fx_mode;
-    uint32_t _pad0;
+    uint32_t channel_mode;
+    float pitch_semitones;
+    float delay_mix;
+    float reverb_mix;
     uint32_t _pad1;
+    uint32_t _pad2;
 };
-static_assert(sizeof(LiveMicDspConfig) == 64, "LiveMicDspConfig ABI mismatch");
+static_assert(sizeof(LiveMicDspConfig) == 80, "LiveMicDspConfig ABI mismatch");
 
 struct ApoHeartbeat {
     uint32_t magic;
