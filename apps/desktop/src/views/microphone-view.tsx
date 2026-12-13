@@ -889,7 +889,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 value={mic.gateThresholdDb}
                 min={-24}
                 max={24}
-                defaultValue={-6}
+                defaultValue={0}
                 onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
               />
               <Knob
