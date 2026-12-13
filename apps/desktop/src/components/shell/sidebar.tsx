@@ -106,14 +106,14 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
 
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
-      <div className="flex h-16 items-center gap-2.5 px-5">
-        <AudioWaveform className="size-6 shrink-0 text-accent" aria-hidden="true" />
+      <div className="flex h-16 items-center gap-3 px-5">
+        <AudioWaveform className="size-8 shrink-0 text-accent" strokeWidth={2.2} aria-hidden="true" />
         <span className="text-xl font-bold tracking-wide text-fg">
           EQ<span className="text-accent">Plus</span>
         </span>
       </div>
 
-      <nav aria-label={t('Навигация', 'Navigation')} className="flex flex-1 flex-col gap-1.5 px-3">
+      <nav aria-label={t('Навигация', 'Navigation')} className="flex flex-1 flex-col gap-1 px-3">
         {NAV_ITEMS.map(({ id, label, labelEn, icon: Icon }) => {
           const current = !settingsOpen && id === active
           return (
@@ -123,10 +123,10 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               onClick={() => onNavigate(id)}
               aria-current={current ? 'page' : undefined}
               className={cn(
-                'group relative flex h-10 items-center gap-2.5 rounded-lg border px-2.5 text-sm font-medium outline-none transition-all duration-150 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-accent/50',
+                'group relative flex h-10 items-center gap-3 rounded-lg border px-3.5 text-sm font-medium outline-none transition-all duration-150 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-accent/50',
                 current
-                  ? 'border-accent/45 bg-gradient-to-r from-accent/18 via-accent/10 to-raised/60 text-fg shadow-[0_0_18px_-9px_var(--color-accent)]'
-                  : 'border-line/65 bg-base/45 text-fg/80 hover:border-accent/40 hover:bg-raised/85 hover:text-fg',
+                  ? 'border-accent/30 bg-accent/14 text-fg'
+                  : 'border-transparent text-muted hover:bg-raised/75 hover:text-fg',
               )}
             >
               {current && (
@@ -135,32 +135,29 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
                   aria-hidden="true"
                 />
               )}
-              <span
+              <Icon
                 className={cn(
-                  'flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors duration-150',
-                  current
-                    ? 'border-accent/45 bg-accent/20 text-accent'
-                    : 'border-line/80 bg-raised text-muted group-hover:border-accent/35 group-hover:text-accent',
+                  'size-[18px] shrink-0 transition-colors duration-150',
+                  current ? 'text-accent' : 'text-muted group-hover:text-accent',
                 )}
-              >
-                <Icon className="size-3.5" aria-hidden="true" />
-              </span>
+                aria-hidden="true"
+              />
               <span className="truncate">{t(label, labelEn)}</span>
             </button>
           )
         })}
 
-        <div className="my-1 h-px bg-line/60" aria-hidden="true" />
+        <div className="my-1.5 h-px bg-line/60" aria-hidden="true" />
 
         <button
           type="button"
           onClick={onOpenSettings}
           aria-expanded={settingsOpen}
           className={cn(
-            'group relative flex h-10 items-center gap-2.5 rounded-lg border px-2.5 text-sm font-medium outline-none transition-all duration-150 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-accent/50',
+            'group relative flex h-10 items-center gap-3 rounded-lg border px-3.5 text-sm font-medium outline-none transition-all duration-150 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-accent/50',
             settingsOpen
-              ? 'border-accent/45 bg-gradient-to-r from-accent/18 via-accent/10 to-raised/60 text-fg shadow-[0_0_18px_-9px_var(--color-accent)]'
-              : 'border-line/65 bg-base/45 text-fg/80 hover:border-accent/40 hover:bg-raised/85 hover:text-fg',
+              ? 'border-accent/30 bg-accent/14 text-fg'
+              : 'border-transparent text-muted hover:bg-raised/75 hover:text-fg',
           )}
         >
           {settingsOpen && (
@@ -169,16 +166,13 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               aria-hidden="true"
             />
           )}
-          <span
+          <Settings
             className={cn(
-              'flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors duration-150',
-              settingsOpen
-                ? 'border-accent/45 bg-accent/20 text-accent'
-                : 'border-line/80 bg-raised text-muted group-hover:border-accent/35 group-hover:text-accent',
+              'size-[18px] shrink-0 transition-colors duration-150',
+              settingsOpen ? 'text-accent' : 'text-muted group-hover:text-accent',
             )}
-          >
-            <Settings className="size-3.5" aria-hidden="true" />
-          </span>
+            aria-hidden="true"
+          />
           <span className="truncate">{t('Настройки', 'Settings')}</span>
         </button>
       </nav>
