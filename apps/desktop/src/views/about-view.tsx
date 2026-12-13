@@ -160,8 +160,8 @@ export function AboutView() {
 
           <p className="font-normal text-[10pt] leading-tight text-fg/80">
             {t(
-              'EQPlus — современная улучшенная альтернатива Equalizer APO и EarTrumpet с собственным модулем Windows APO на Rust. Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100% с защитным лимитером, мини-микшер приложений в трее, автопереключение наушников и автопамять пресетов для каждого устройства.',
-              'EQPlus is a modern enhanced alternative to Equalizer APO and EarTrumpet with its own native Windows APO module written in Rust. It combines a 10-band equalizer, live frequency response curve and spectrum analyzer, bass boost, volume boost above 100% with a protective limiter, a tray mini-mixer for apps, automatic headphone switching, and per-device preset memory.',
+              'EQPlus — современная улучшенная альтернатива Equalizer APO и EarTrumpet с собственным модулем Windows APO на Rust. Объединяет 10-полосный эквалайзер, живую кривую АЧХ и спектр, усиление басов, разгон громкости выше 100% с защитным лимитером, системную обработку микрофона и голосовые эффекты в реальном времени (усиление, компрессор, де-эссер, 3-полосный EQ, гейт, срез гула, Рация и Мегафон для Discord, OBS и игр), мини-микшер приложений в трее, автопереключение наушников и автопрофили для игр и программ.',
+              'EQPlus is a modern enhanced alternative to Equalizer APO and EarTrumpet with its own native Windows APO module written in Rust. It combines a 10-band equalizer, live frequency response curve and spectrum analyzer, bass boost, volume boost above 100% with a protective limiter, system-wide microphone processing and real-time voice effects (gain, compressor, de-esser, 3-band EQ, gate, rumble cut, Radio and Megaphone for Discord, OBS & games), a tray mini-mixer for apps, automatic headphone switching, and game/app auto-profiles.',
             )}
           </p>
 

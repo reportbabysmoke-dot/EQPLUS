@@ -100,8 +100,8 @@ export function Knob({
   const tipInner = polar(c, size * 0.1, angle)
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <span className="text-sm text-muted">{label}</span>
+    <div className="flex w-[84px] shrink-0 flex-col items-center gap-2">
+      <span className="whitespace-nowrap text-sm text-muted">{label}</span>
       <div
         role="slider"
         tabIndex={disabled ? -1 : 0}
@@ -172,7 +172,12 @@ export function Knob({
           />
         </svg>
       </div>
-      <span className={cn('font-pixel text-sm', value === 0 ? 'text-muted' : 'text-accent-soft')}>
+      <span
+        className={cn(
+          'min-w-[68px] whitespace-nowrap text-center font-pixel text-sm tabular-nums',
+          value === 0 ? 'text-muted' : 'text-accent-soft',
+        )}
+      >
         {formatValue ? formatValue(value) : `${formatDb(value)} дБ`}
       </span>
     </div>
