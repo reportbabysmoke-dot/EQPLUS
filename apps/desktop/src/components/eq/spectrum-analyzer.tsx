@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { APPEARANCE_EVENT, APPEARANCE_KEY } from '../../lib/appearance'
 import { buildFilters, responseDb, type EqSettings } from '../../lib/eq'
 import { useT } from '../../lib/i18n'
@@ -11,6 +11,26 @@ type SpectrumAnalyzerProps = {
   gain: number
   liveSpectrum?: number[]
   className?: string
+}
+
+type SpectrumStyle = 'wave' | 'bars' | 'mirror' | 'led'
+
+const SPECTRUM_STYLE_KEY = 'eqplus-spectrum-style'
+const SPECTRUM_STYLES: { id: SpectrumStyle; ru: string; en: string }[] = [
+  { id: 'wave', ru: 'Волна', en: 'Wave' },
+  { id: 'bars', ru: 'Столбики', en: 'Bars' },
+  { id: 'mirror', ru: 'Зеркало', en: 'Mirror' },
+  { id: 'led', ru: 'LED', en: 'LED' },
+]
+
+function loadSpectrumStyle(): SpectrumStyle {
+  try {
+    const raw = localStorage.getItem(SPECTRUM_STYLE_KEY)
+    if (raw === 'wave' || raw === 'bars' || raw === 'mirror' || raw === 'led') return raw
+  } catch {
+    // ignore storage errors
+  }
+  return 'wave'
 }
 
 const BARS = 48
@@ -35,12 +55,40 @@ function readSpectrumThemeColors() {
 }
 const LABELS = ['50', '200', '1k', '5k', '15k']
 
+function drawSmoothCurve(ctx: CanvasRenderingContext2D, points: { x: number; y: number }[]) {
+  if (points.length === 0) return
+  ctx.moveTo(points[0].x, points[0].y)
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i]
+    const p1 = points[i + 1]
+    const cx = (p0.x + p1.x) * 0.5
+    const cy = (p0.y + p1.y) * 0.5
+    ctx.quadraticCurveTo(p0.x, p0.y, cx, cy)
+  }
+  const last = points[points.length - 1]
+  ctx.lineTo(last.x, last.y)
+}
+
 export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, className }: SpectrumAnalyzerProps) {
   const t = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [styleMode, setStyleMode] = useState<SpectrumStyle>(loadSpectrumStyle)
   const filters = useMemo(() => buildFilters(settings), [settings])
-  const params = useRef({ filters, enabled, gain, liveSpectrum })
-  params.current = { filters, enabled, gain, liveSpectrum }
+  const params = useRef({ filters, enabled, gain, liveSpectrum, styleMode })
+  params.current = { filters, enabled, gain, liveSpectrum, styleMode }
+
+  const cycleStyle = () => {
+    setStyleMode((prev) => {
+      const idx = SPECTRUM_STYLES.findIndex((s) => s.id === prev)
+      const next = SPECTRUM_STYLES[(idx + 1) % SPECTRUM_STYLES.length].id
+      try {
+        localStorage.setItem(SPECTRUM_STYLE_KEY, next)
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -83,7 +131,7 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
       if (now - last < 33) return
       last = now
       t += 0.033
-      const { filters, enabled, gain, liveSpectrum } = params.current
+      const { filters, enabled, gain, liveSpectrum, styleMode } = params.current
       const w = canvas.clientWidth
       const h = canvas.clientHeight
       if (w <= 0 || h <= 0) return
@@ -120,29 +168,128 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
 
         levels[i] = target > levels[i] ? levels[i] + (target - levels[i]) * 0.68 : Math.max(target, levels[i] - 2.6)
         peaks[i] = levels[i] > peaks[i] ? levels[i] : Math.max(levels[i], peaks[i] - 0.65)
+      }
 
-        const x = Math.round(i * slot + 1)
-        const norm = Math.max(0, Math.min(1, 1 - levels[i] / FLOOR))
-        const litSegments = Math.round(norm * LED_SEGMENTS)
+      if (styleMode === 'wave') {
+        const points = Array.from({ length: BARS }, (_, i) => {
+          const norm = Math.max(0, Math.min(1, 1 - levels[i] / FLOOR))
+          return { x: (i + 0.5) * slot, y: h - norm * (h - 4) - 2 }
+        })
+        const peakPoints = Array.from({ length: BARS }, (_, i) => {
+          const norm = Math.max(0, Math.min(1, 1 - peaks[i] / FLOOR))
+          return { x: (i + 0.5) * slot, y: h - norm * (h - 4) - 2 }
+        })
 
-        for (let s = 0; s < litSegments; s++) {
-          const ratio = s / LED_SEGMENTS
-          ctx.fillStyle =
-            ratio > 0.88
-              ? themeColors.clip
-              : ratio > 0.72
-                ? themeColors.hot
-                : ratio > 0.48
-                  ? themeColors.mid
-                  : themeColors.low
-          const y = h - (s + 1) * segStep + 0.5
-          ctx.fillRect(x, y, barW, segH)
+        // Заливка под кривой с градиентом прозрачности
+        const areaGrad = ctx.createLinearGradient(0, 0, 0, h)
+        areaGrad.addColorStop(0, themeColors.low)
+        areaGrad.addColorStop(1, 'transparent')
+
+        ctx.save()
+        ctx.globalAlpha = 0.35
+        ctx.beginPath()
+        drawSmoothCurve(ctx, points)
+        ctx.lineTo(w, h)
+        ctx.lineTo(0, h)
+        ctx.closePath()
+        ctx.fillStyle = areaGrad
+        ctx.fill()
+        ctx.restore()
+
+        // Тонкая линия пиков
+        ctx.save()
+        ctx.globalAlpha = 0.3
+        ctx.beginPath()
+        drawSmoothCurve(ctx, peakPoints)
+        ctx.strokeStyle = themeColors.peak
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.restore()
+
+        // Основная светящаяся линия волны
+        ctx.save()
+        ctx.beginPath()
+        drawSmoothCurve(ctx, points)
+        ctx.strokeStyle = themeColors.low
+        ctx.lineWidth = 2
+        ctx.shadowColor = themeColors.low
+        ctx.shadowBlur = 10
+        ctx.stroke()
+        ctx.restore()
+      } else if (styleMode === 'bars') {
+        const barGrad = ctx.createLinearGradient(0, h, 0, 0)
+        barGrad.addColorStop(0, themeColors.low)
+        barGrad.addColorStop(0.55, themeColors.mid)
+        barGrad.addColorStop(0.8, themeColors.hot)
+        barGrad.addColorStop(1, themeColors.clip)
+
+        for (let i = 0; i < BARS; i++) {
+          const x = Math.round(i * slot + 1)
+          const norm = Math.max(0, Math.min(1, 1 - levels[i] / FLOOR))
+          const barH = Math.max(1.5, norm * (h - 3))
+          const y = h - barH
+
+          ctx.fillStyle = barGrad
+          ctx.beginPath()
+          ctx.roundRect(x, y, barW, barH, [2, 2, 0, 0])
+          ctx.fill()
+
+          const peakNorm = Math.max(0, Math.min(1, 1 - peaks[i] / FLOOR))
+          if (peakNorm > 0.03) {
+            ctx.fillStyle = themeColors.peak
+            ctx.fillRect(x, Math.max(1, h - peakNorm * h - 2), barW, 1.5)
+          }
         }
+      } else if (styleMode === 'mirror') {
+        const cy = h * 0.5
+        ctx.strokeStyle = `${themeColors.line}`
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(0, Math.round(cy) + 0.5)
+        ctx.lineTo(w, Math.round(cy) + 0.5)
+        ctx.stroke()
 
-        const peakNorm = Math.max(0, Math.min(1, 1 - peaks[i] / FLOOR))
-        if (peakNorm > 0.03) {
-          ctx.fillStyle = themeColors.peak
-          ctx.fillRect(x, Math.max(1, h - peakNorm * h - 2), barW, 2)
+        const mirrorGrad = ctx.createLinearGradient(0, 0, 0, h)
+        mirrorGrad.addColorStop(0, themeColors.hot)
+        mirrorGrad.addColorStop(0.25, themeColors.mid)
+        mirrorGrad.addColorStop(0.5, themeColors.low)
+        mirrorGrad.addColorStop(0.75, themeColors.mid)
+        mirrorGrad.addColorStop(1, themeColors.hot)
+
+        for (let i = 0; i < BARS; i++) {
+          const x = Math.round(i * slot + 1)
+          const norm = Math.max(0, Math.min(1, 1 - levels[i] / FLOOR))
+          const halfH = Math.max(1, norm * (cy - 3))
+          ctx.fillStyle = mirrorGrad
+          ctx.beginPath()
+          ctx.roundRect(x, cy - halfH, barW, halfH * 2, 2)
+          ctx.fill()
+        }
+      } else {
+        for (let i = 0; i < BARS; i++) {
+          const x = Math.round(i * slot + 1)
+          const norm = Math.max(0, Math.min(1, 1 - levels[i] / FLOOR))
+          const litSegments = Math.round(norm * LED_SEGMENTS)
+
+          for (let s = 0; s < litSegments; s++) {
+            const ratio = s / LED_SEGMENTS
+            ctx.fillStyle =
+              ratio > 0.88
+                ? themeColors.clip
+                : ratio > 0.72
+                  ? themeColors.hot
+                  : ratio > 0.48
+                    ? themeColors.mid
+                    : themeColors.low
+            const y = h - (s + 1) * segStep + 0.5
+            ctx.fillRect(x, y, barW, segH)
+          }
+
+          const peakNorm = Math.max(0, Math.min(1, 1 - peaks[i] / FLOOR))
+          if (peakNorm > 0.03) {
+            ctx.fillStyle = themeColors.peak
+            ctx.fillRect(x, Math.max(1, h - peakNorm * h - 2), barW, 2)
+          }
         }
       }
     }
@@ -155,18 +302,34 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
     }
   }, [])
 
+  const currentStyleMeta = SPECTRUM_STYLES.find((s) => s.id === styleMode) ?? SPECTRUM_STYLES[0]
+
   return (
     <Panel
       title={t('Спектр', 'Spectrum')}
       className={className}
       bodyClassName="flex flex-col gap-1.5 px-4 pb-3 pt-3"
-      actions={<span className="font-mono text-xs text-muted">{enabled ? t('После EQ', 'Post EQ') : t('До EQ', 'Pre EQ')}</span>}
+      actions={
+        <div className="flex items-center gap-2 font-mono text-xs text-muted">
+          <button
+            type="button"
+            onClick={cycleStyle}
+            title={t('Нажмите, чтобы сменить стиль спектра', 'Click to switch spectrum style')}
+            className="rounded border border-line/80 bg-base/80 px-1.5 py-0.5 text-[10px] text-fg/85 transition-colors hover:border-accent/50 hover:text-accent"
+          >
+            {t(currentStyleMeta.ru, currentStyleMeta.en)}
+          </button>
+          <span>{enabled ? t('После EQ', 'Post EQ') : t('До EQ', 'Pre EQ')}</span>
+        </div>
+      }
     >
       <canvas
         ref={canvasRef}
-        className="min-h-0 w-full flex-1 rounded border border-line bg-base"
+        onClick={cycleStyle}
+        title={t('Нажмите на спектр, чтобы сменить стиль', 'Click spectrum to switch style')}
+        className="min-h-0 w-full flex-1 cursor-pointer rounded border border-line bg-base transition-colors hover:border-accent/40"
         role="img"
-        aria-label="Анализатор спектра в реальном времени"
+        aria-label={t('Анализатор спектра в реальном времени (нажмите для смены стиля)', 'Real-time spectrum analyzer (click to switch style)')}
       />
       <div className="flex justify-between font-mono text-xs text-muted" aria-hidden="true">
         {LABELS.map((l) => (
