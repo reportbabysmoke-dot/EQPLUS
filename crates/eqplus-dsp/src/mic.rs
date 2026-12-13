@@ -213,6 +213,17 @@ pub struct MicVoiceDsp {
     comp_env: f32,
     comp_gain: f32,
 
+    // Авто-моно для 2-входовых аудиоинтерфейсов (Focusrite Analogue 1+2, Steinberg, Behringer и т.п.):
+    // если микрофон подключён только в один вход (L или R), а второй пустой — плавно дублируем голос в оба уха.
+    in_env_l: f32,
+    in_env_r: f32,
+    mono_mode: u8,
+    mono_l2r: f32,
+    mono_r2l: f32,
+    mono_atk: f32,
+    mono_rel: f32,
+    mono_blend: f32,
+
     // Константы сглаживания
     gate_atk: f32,
     gate_rel: f32,
@@ -257,6 +268,15 @@ impl MicVoiceDsp {
             deess_env: 0.0,
             comp_env: 0.0,
             comp_gain: 1.0,
+
+            in_env_l: 0.0,
+            in_env_r: 0.0,
+            mono_mode: 0,
+            mono_l2r: 0.0,
+            mono_r2l: 0.0,
+            mono_atk: (-1.0 / (sr * 0.010)).exp(),
+            mono_rel: (-1.0 / (sr * 1.500)).exp(),
+            mono_blend: (-1.0 / (sr * 0.035)).exp(),
 
             gate_atk: (-1.0 / (sr * 0.003)).exp(),
             gate_rel: (-1.0 / (sr * 0.080)).exp(),
@@ -346,6 +366,36 @@ impl MicVoiceDsp {
             let base = f * channels;
             let mut frame_peak = 0.0_f32;
             let mut sib_peak = 0.0_f32;
+
+            // 0. Авто-моно для 2-входовых аудиоинтерфейсов (Focusrite Analogue 1+2, Behringer, Steinberg и др.):
+            // если один канал активен, а второй пустой (>22 дБ тише), дублируем активный канал в оба уха.
+            if channels == 2 {
+                let raw_l = if buf[base].is_finite() { buf[base] } else { 0.0 };
+                let raw_r = if buf[base + 1].is_finite() { buf[base + 1] } else { 0.0 };
+                let al = raw_l.abs();
+                let ar = raw_r.abs();
+                let cl = if al > self.in_env_l { self.mono_atk } else { self.mono_rel };
+                let cr = if ar > self.in_env_r { self.mono_atk } else { self.mono_rel };
+                self.in_env_l = cl * self.in_env_l + (1.0 - cl) * al;
+                self.in_env_r = cr * self.in_env_r + (1.0 - cr) * ar;
+
+                let active_thresh = 0.0004_f32;
+                if self.in_env_l > active_thresh && self.in_env_r < self.in_env_l * 0.08 {
+                    self.mono_mode = 1;
+                } else if self.in_env_r > active_thresh && self.in_env_l < self.in_env_r * 0.08 {
+                    self.mono_mode = 2;
+                } else if self.in_env_l > active_thresh && self.in_env_r > active_thresh {
+                    self.mono_mode = 0;
+                }
+
+                let target_l2r = if self.mono_mode == 1 { 1.0_f32 } else { 0.0_f32 };
+                let target_r2l = if self.mono_mode == 2 { 1.0_f32 } else { 0.0_f32 };
+                self.mono_l2r = self.mono_blend * self.mono_l2r + (1.0 - self.mono_blend) * target_l2r;
+                self.mono_r2l = self.mono_blend * self.mono_r2l + (1.0 - self.mono_blend) * target_r2l;
+
+                buf[base] = raw_l * (1.0 - self.mono_r2l) + raw_r * self.mono_r2l;
+                buf[base + 1] = raw_r * (1.0 - self.mono_l2r) + raw_l * self.mono_l2r;
+            }
 
             // 1. HPF -> AI-шумоподавление (RNNoise) -> 3-полосный EQ голоса + сайдчейн де-эссера
             for ch in 0..channels {
@@ -514,6 +564,44 @@ mod tests {
         assert!(
             out_rms < in_rms * 0.85,
             "RNNoise должен подавлять стационарный шум: in={in_rms:.5}, out={out_rms:.5}"
+        );
+    }
+
+    #[test]
+    fn auto_dual_mono_centers_single_channel_interface_mic() {
+        let mut dsp = MicVoiceDsp::new(44_100.0, 2);
+        let mut mic = MicSettings::default();
+        mic.noise_suppression = false;
+        mic.gate_threshold_db = -24.0;
+        mic.compressor = 0.0;
+        mic.deesser = 0.0;
+        mic.input_gain_db = 0.0;
+        dsp.update_from_settings(&mic, true);
+
+        // Имитируем Focusrite Analogue 1+2: голос только в левом канале (L), правый (R) пустой (0.0)
+        let frames = 4410; // 100 мс
+        let mut buf = vec![0.0_f32; frames * 2];
+        for i in 0..frames {
+            let s = (2.0 * PI * 300.0 * (i as f32) / 44_100.0).sin() * 0.25;
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = 0.0;
+        }
+        dsp.process_interleaved(&mut buf, frames, 2);
+
+        // В конце буфера оба канала (L и R) должны иметь почти одинаковый уровень
+        let tail = &buf[(frames - 441) * 2..];
+        let mut sum_l = 0.0_f64;
+        let mut sum_r = 0.0_f64;
+        for ch in tail.chunks_exact(2) {
+            sum_l += (ch[0] as f64) * (ch[0] as f64);
+            sum_r += (ch[1] as f64) * (ch[1] as f64);
+        }
+        let rms_l = (sum_l / 441.0).sqrt();
+        let rms_r = (sum_r / 441.0).sqrt();
+        assert!(rms_l > 0.1, "Левый канал должен содержать сигнал: {rms_l:.4}");
+        assert!(
+            (rms_r / rms_l) > 0.85,
+            "Правый канал должен автоматически дублировать левый (L={rms_l:.4}, R={rms_r:.4})"
         );
     }
 }
