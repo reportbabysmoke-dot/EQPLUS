@@ -27,10 +27,31 @@ $maj = [int]$Matches[1]
 $min = [int]$Matches[2]
 $pat = [int]$Matches[3]
 
-# 2. Compute next version
+# 2. Compute next version (переход десятков: 0.4.9 -> 0.5.0, 0.9.9 -> 1.0.0)
 switch ($Bump.ToLowerInvariant()) {
-    "patch" { $nextVersion = "$maj.$min.$($pat + 1)" }
-    "minor" { $nextVersion = "$maj.$($min + 1).0" }
+    "patch" {
+        $nextPat = $pat + 1
+        $nextMin = $min
+        $nextMaj = $maj
+        if ($nextPat -ge 10) {
+            $nextPat = 0
+            $nextMin += 1
+        }
+        if ($nextMin -ge 10) {
+            $nextMin = 0
+            $nextMaj += 1
+        }
+        $nextVersion = "$nextMaj.$nextMin.$nextPat"
+    }
+    "minor" {
+        $nextMin = $min + 1
+        $nextMaj = $maj
+        if ($nextMin -ge 10) {
+            $nextMin = 0
+            $nextMaj += 1
+        }
+        $nextVersion = "$nextMaj.$nextMin.0"
+    }
     "major" { $nextVersion = "$($maj + 1).0.0" }
     default {
         if ($Bump -match '^\d+\.\d+\.\d+$') {
