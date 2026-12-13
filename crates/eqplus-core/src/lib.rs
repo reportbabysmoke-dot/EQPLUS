@@ -341,13 +341,42 @@ pub struct SoundboardPad {
     pub builtin: bool,
 }
 
+pub const FREE_MAX_SOUNDBOARD_PADS: usize = 5;
+pub const PRO_MAX_SOUNDBOARD_PADS: usize = 20;
+pub const FREE_MAX_CLIP_SECONDS: u32 = 10;
+pub const PRO_MAX_CLIP_SECONDS: u32 = 60;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundboardState {
     pub master_volume: f32,
     pub play_locally: bool,
     pub stop_hotkey: String,
+    #[serde(default)]
+    pub pro_unlocked: bool,
     pub pads: Vec<SoundboardPad>,
+}
+
+impl SoundboardState {
+    pub fn max_custom_pads(&self) -> usize {
+        if self.pro_unlocked {
+            PRO_MAX_SOUNDBOARD_PADS
+        } else {
+            FREE_MAX_SOUNDBOARD_PADS
+        }
+    }
+
+    pub fn max_clip_seconds(&self) -> u32 {
+        if self.pro_unlocked {
+            PRO_MAX_CLIP_SECONDS
+        } else {
+            FREE_MAX_CLIP_SECONDS
+        }
+    }
+
+    pub fn custom_pad_count(&self) -> usize {
+        self.pads.iter().filter(|p| !p.builtin).count()
+    }
 }
 
 impl Default for SoundboardState {
@@ -356,6 +385,7 @@ impl Default for SoundboardState {
             master_volume: 100.0,
             play_locally: true,
             stop_hotkey: "Ctrl+Shift+0".to_string(),
+            pro_unlocked: false,
             pads: vec![
                 SoundboardPad {
                     id: "builtin-beep".to_string(),

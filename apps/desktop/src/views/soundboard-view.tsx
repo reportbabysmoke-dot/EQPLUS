@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import {
   AlertTriangle,
   Check,
+  Crown,
   Headphones,
   Keyboard,
   Mic,
@@ -33,10 +34,16 @@ import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
 import { Switch } from '../components/ui/switch'
 
+const FREE_MAX_PADS = 5
+const PRO_MAX_PADS = 20
+const FREE_MAX_SEC = 10
+const PRO_MAX_SEC = 60
+
 const DEFAULT_STATE: SoundboardState = {
   masterVolume: 85,
   playLocally: true,
   stopHotkey: 'ctrl+shift+0',
+  proUnlocked: false,
   pads: [
     {
       id: 'builtin-beep',
@@ -192,6 +199,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
   // Переименование пада
   const [editingPadId, setEditingPadId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
+  const [proModalOpen, setProModalOpen] = useState(false)
 
   // Дебаунс сохранения громкости
   const saveTimerRef = useRef<number | null>(null)
@@ -447,9 +455,19 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
   const micApo = eq.micApoStatus
   const micApoReady = Boolean(micApo?.attachedToDevice && micApo?.dllInstalled && !micApo?.dllOutdated)
+  const customPadsCount = sb.pads.filter((p) => !p.builtin).length
+  const maxCustomPads = sb.proUnlocked ? PRO_MAX_PADS : FREE_MAX_PADS
+  const maxClipSec = sb.proUnlocked ? PRO_MAX_SEC : FREE_MAX_SEC
+  const atPadLimit = customPadsCount >= maxCustomPads
   const filteredPads = search.trim()
     ? sb.pads.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
     : sb.pads
+
+  const toggleProPreview = () => {
+    const next: SoundboardState = { ...latestStateRef.current, proUnlocked: !latestStateRef.current.proUnlocked }
+    setSb(next)
+    void persistNow(next)
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-6">
@@ -461,6 +479,23 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
         )}
         actions={
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setProModalOpen(true)}
+              title={t('Тариф и лимиты саундборда', 'Soundboard plan & limits')}
+              className={cn(
+                'inline-flex h-9 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold tracking-wide transition-colors',
+                sb.proUnlocked
+                  ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                  : 'border-line bg-panel text-fg/80 hover:border-amber-400/50 hover:text-amber-200',
+              )}
+            >
+              <Crown className={cn('size-3.5', sb.proUnlocked ? 'text-amber-300' : 'text-amber-400/80')} />
+              <span>{sb.proUnlocked ? 'PRO' : 'FREE'}</span>
+              <span className="font-mono text-[11px] opacity-80">
+                {customPadsCount}/{maxCustomPads} · {maxClipSec}с
+              </span>
+            </button>
             <button
               type="button"
               onClick={handleStop}
@@ -482,7 +517,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
             </button>
             <button
               type="button"
-              onClick={handleAddFiles}
+              onClick={atPadLimit && !sb.proUnlocked ? () => setProModalOpen(true) : handleAddFiles}
               disabled={adding}
               className="inline-flex h-9 items-center gap-2 rounded-sm border border-accent bg-accent px-4 text-xs font-semibold uppercase tracking-wider text-black transition-opacity hover:opacity-90 disabled:opacity-50"
             >
@@ -744,7 +779,24 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
                           </div>
                         )}
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
-                          <span className="font-mono tabular-nums">{formatDuration(pad.durationMs)}</span>
+                          <span className="font-mono tabular-nums">
+                            {!sb.proUnlocked && pad.durationMs > FREE_MAX_SEC * 1000
+                              ? `${FREE_MAX_SEC}.0с / ${formatDuration(pad.durationMs)}`
+                              : formatDuration(pad.durationMs)}
+                          </span>
+                          {!sb.proUnlocked && pad.durationMs > FREE_MAX_SEC * 1000 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setProModalOpen(true)
+                              }}
+                              title={t('В бесплатной версии обрезается до 10 сек. С PRO — до 60 сек.', 'Trimmed to 10s on Free. Unlock 60s with PRO.')}
+                              className="rounded-sm bg-amber-400/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300 hover:bg-amber-400/25"
+                            >
+                              PRO 60с
+                            </button>
+                          )}
                           {pad.builtin && (
                             <span className="rounded-sm bg-base px-1 py-0.5 text-[9px] uppercase tracking-wider text-muted/90">
                               {t('Тест', 'Built-in')}
@@ -823,15 +875,88 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted/80">
         <span>
-          {t(
-            'Поддерживаются форматы MP3, WAV, OGG, FLAC, M4A (до 60 сек). Звуки идут после шумодава и гейта — нейросеть их не режет.',
-            'Supports MP3, WAV, OGG, FLAC, M4A (up to 60s). Mixed post-RNNoise & gate so noise suppression never cuts your effects.',
-          )}
+          {sb.proUnlocked
+            ? t(
+                'PRO активен: до 20 своих звуков (MP3, WAV, OGG, FLAC, M4A) длиной до 60 сек. Идут после шумодава и гейта.',
+                'PRO active: up to 20 custom sounds (MP3, WAV, OGG, FLAC, M4A) up to 60s. Mixed post-RNNoise & gate.',
+              )
+            : t(
+                'Бесплатный тариф: до 5 своих звуков длиной до 10 сек (с подпиской PRO — до 20 звуков и до 60 сек).',
+                'Free tier: up to 5 custom sounds up to 10s (EQPlus PRO unlocks 20 sounds & 60s clips).',
+              )}
         </span>
         <span>
           {t('Глобальные хоткеи работают поверх игр и при свёрнутом окне.', 'Global hotkeys work in-game and while minimized.')}
         </span>
       </div>
+
+      {proModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={() => setProModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-sm border border-line bg-panel p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-9 items-center justify-center rounded-sm border border-amber-400/40 bg-amber-400/15 text-amber-300">
+                  <Crown className="size-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-fg">EQPlus PRO — Саундборд</h3>
+                  <p className="text-xs text-muted">
+                    {sb.proUnlocked ? t('Статус: PRO активирован', 'Status: PRO active') : t('Статус: Бесплатная версия (Free)', 'Status: Free tier')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProModalOpen(false)}
+                className="rounded-sm p-1 text-muted hover:bg-raised hover:text-fg"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
+              <div className={cn('rounded-sm border p-3', !sb.proUnlocked ? 'border-accent/50 bg-accent/5' : 'border-line bg-raised/50')}>
+                <div className="font-semibold text-fg">FREE</div>
+                <ul className="mt-2 space-y-1.5 text-muted">
+                  <li>• {t('До 5 своих звуков', 'Up to 5 custom pads')}</li>
+                  <li>• {t('Длительность до 10 сек', 'Up to 10s per clip')}</li>
+                  <li>• {t('4 встроенных звука', '4 built-in pads')}</li>
+                  <li>• {t('Глобальные хоткеи', 'Global hotkeys')}</li>
+                </ul>
+              </div>
+              <div className={cn('rounded-sm border p-3', sb.proUnlocked ? 'border-amber-400/60 bg-amber-400/10' : 'border-amber-400/30 bg-amber-400/5')}>
+                <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                  <Crown className="size-3.5" />
+                  PRO
+                </div>
+                <ul className="mt-2 space-y-1.5 text-fg/85">
+                  <li>• {t('До 20 своих звуков', 'Up to 20 custom pads')}</li>
+                  <li>• {t('Длительность до 60 сек', 'Up to 60s per clip')}</li>
+                  <li>• {t('Полная длина треков', 'Full-length clips')}</li>
+                  <li>• {t('Все будущие PRO-фичи', 'All upcoming PRO perks')}</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-sm border border-line bg-base/70 px-3 py-2.5">
+              <div className="text-[11px] text-muted">
+                {t('Тест-переключатель тарифа (до подключения оплаты на сайте)', 'Preview tier toggle (before billing integration)')}
+              </div>
+              <Switch
+                checked={sb.proUnlocked}
+                onChange={toggleProPreview}
+                label={t('Режим PRO', 'PRO mode')}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
         @keyframes sbProgress {

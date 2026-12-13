@@ -246,7 +246,7 @@ pub fn add_soundboard_pad_from_file(src_path: &str) -> Result<SoundboardPad, Str
     if !src.is_file() {
         return Err("Выбранный файл не найден".to_string());
     }
-    // Проверяем, что файл реально декодируется, и узнаём его длительность
+    // Проверяем, что файл реально декодируется, и узнаём его длительность (до 60 сек)
     let clip = decode_audio_file(&src)?;
 
     let sb_dir = soundboard_dir().ok_or_else(|| "Не удалось определить папку саундборда".to_string())?;
@@ -308,12 +308,20 @@ pub fn play_soundboard_pad(
     master_volume: f32,
     play_locally: bool,
     output_device_id: Option<String>,
+    max_clip_seconds: u32,
 ) -> Result<u32, String> {
     let clip = load_or_decode_clip(&pad.file_path)?;
     let gain = ((pad.volume.clamp(0.0, 150.0) / 100.0) * (master_volume.clamp(0.0, 150.0) / 100.0)).clamp(0.0, 2.25);
 
+    let max_frames = (clip.sample_rate.max(8000) as usize).saturating_mul(max_clip_seconds.clamp(1, 60) as usize);
+    let ch = clip.channels.max(1) as usize;
+    let total_frames = clip.samples.len() / ch;
+    let usable_frames = total_frames.min(max_frames);
+    let usable_samples = usable_frames * ch;
+    let duration_ms = ((usable_frames as u64 * 1000) / clip.sample_rate.max(8000) as u64) as u32;
+
     // 1. Отправляем клип прямо в системный микрофон (eqplus_apo.dll)
-    let _ = write_soundboard_clip(&clip.samples, clip.sample_rate, clip.channels, gain);
+    let _ = write_soundboard_clip(&clip.samples[..usable_samples], clip.sample_rate, clip.channels, gain);
 
     // 2. Опционально проигрываем локально в наушники пользователя
     let my_gen = PLAY_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
@@ -324,11 +332,18 @@ pub fn play_soundboard_pad(
             let src_sr = clip.sample_rate;
             let src_ch = clip.channels;
             std::thread::spawn(move || {
-                play_pcm_locally_windows(&samples, src_sr, src_ch, gain, output_device_id.as_deref(), my_gen);
+                play_pcm_locally_windows(
+                    &samples[..usable_samples],
+                    src_sr,
+                    src_ch,
+                    gain,
+                    output_device_id.as_deref(),
+                    my_gen,
+                );
             });
         }
     }
-    Ok(clip.duration_ms)
+    Ok(duration_ms)
 }
 
 pub fn stop_soundboard() {

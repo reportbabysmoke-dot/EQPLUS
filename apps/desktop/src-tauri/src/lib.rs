@@ -1470,7 +1470,7 @@ fn is_reserved_global_hotkey(combo: &str) -> bool {
 
 fn trigger_soundboard_pad_inner(app: &tauri::AppHandle, pad_id: &str) -> Result<u32, String> {
     let st = app.state::<AppState>();
-    let (pad, master_volume, play_locally) = {
+    let (pad, master_volume, play_locally, max_clip_seconds) = {
         let guard = st
             .soundboard
             .lock()
@@ -1481,7 +1481,7 @@ fn trigger_soundboard_pad_inner(app: &tauri::AppHandle, pad_id: &str) -> Result<
             .find(|p| p.id == pad_id)
             .cloned()
             .ok_or_else(|| "Звук не найден".to_string())?;
-        (pad, guard.master_volume, guard.play_locally)
+        (pad, guard.master_volume, guard.play_locally, guard.max_clip_seconds())
     };
     let out_dev = st
         .persisted
@@ -1490,7 +1490,7 @@ fn trigger_soundboard_pad_inner(app: &tauri::AppHandle, pad_id: &str) -> Result<
         .map(|g| g.selected_device_id.clone())
         .filter(|s| !s.is_empty());
 
-    let duration_ms = soundboard::play_soundboard_pad(&pad, master_volume, play_locally, out_dev)?;
+    let duration_ms = soundboard::play_soundboard_pad(&pad, master_volume, play_locally, out_dev, max_clip_seconds)?;
     let _ = app.emit(
         "soundboard-triggered",
         serde_json::json!({ "padId": pad.id, "durationMs": duration_ms, "stopped": false }),
@@ -1609,6 +1609,24 @@ fn save_soundboard_state(
 async fn pick_and_add_soundboard_pads(
     app: tauri::AppHandle,
 ) -> Result<SoundboardState, String> {
+    let (slots_left, is_pro) = {
+        let st = app.state::<AppState>();
+        let guard = st
+            .soundboard
+            .lock()
+            .map_err(|_| "Не удалось получить доступ к саундборду".to_string())?;
+        let used = guard.custom_pad_count();
+        let limit = guard.max_custom_pads();
+        (limit.saturating_sub(used), guard.pro_unlocked)
+    };
+    if slots_left == 0 {
+        return Err(if is_pro {
+            "Достигнут максимум PRO-версии: 20 своих звуков.".to_string()
+        } else {
+            "Достигнут лимит бесплатной версии (5 своих звуков). В EQPlus PRO — до 20 звуков и до 60 сек!".to_string()
+        });
+    }
+
     #[cfg(windows)]
     let picked_paths: Vec<String> = tauri::async_runtime::spawn_blocking(|| {
         use std::os::windows::process::CommandExt;
@@ -1658,7 +1676,7 @@ $top.Dispose()
     let added_pads = tauri::async_runtime::spawn_blocking(move || {
         let mut added = Vec::new();
         let mut first_err: Option<String> = None;
-        for p in picked_paths {
+        for p in picked_paths.into_iter().take(slots_left) {
             match soundboard::add_soundboard_pad_from_file(&p) {
                 Ok(pad) => added.push(pad),
                 Err(err) => {

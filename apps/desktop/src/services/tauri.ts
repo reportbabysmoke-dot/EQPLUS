@@ -436,6 +436,7 @@ export type SoundboardState = {
   masterVolume: number
   playLocally: boolean
   stopHotkey: string
+  proUnlocked: boolean
   pads: SoundboardPad[]
 }
 
