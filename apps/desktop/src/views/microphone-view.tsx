@@ -952,8 +952,35 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
           <Panel title={t('Обработка и эффекты', 'Processing & effects')} bodyClassName="flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-3">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                <span className="inline-flex items-center gap-1.5 font-pixel text-[11px] uppercase tracking-wider text-muted">
                   {t('Срез гула (HPF):', 'Rumble cut (HPF):')}
+                  <span className="group relative inline-flex align-middle">
+                    <button
+                      type="button"
+                      aria-label={t('Что такое срез гула (HPF)', 'What is rumble cut (HPF)')}
+                      className="inline-flex size-4 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[10px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
+                    >
+                      <span aria-hidden="true">?</span>
+                    </button>
+                    <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-80 rounded-md border border-accent/45 bg-[#12121a] p-3 text-left font-sans text-[12px] font-normal normal-case tracking-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                      <p className="mb-1 text-[12px] font-bold text-accent">
+                        {t('Что такое Срез гула (HPF)?', 'What is Rumble Cut (HPF)?')}
+                      </p>
+                      <p className="text-fg/80">
+                        {t(
+                          'Убирает самые низкие частоты, где нет речи, но есть гул системника/кулеров, удары по столу и задувание букв «П / Б».',
+                          'Cuts sub-bass frequencies where there is no voice, removing PC fan hum, desk bumps, and plosives.',
+                        )}
+                      </p>
+                      <p className="mt-1.5 text-fg/80">
+                        <span className="font-semibold text-white">80 Гц</span> —{' '}
+                        {t('мягко, сохраняет глубину голоса.', 'gentle, keeps voice warmth.')}
+                        <br />
+                        <span className="font-semibold text-white">120 Гц</span> —{' '}
+                        {t('жёстче, максимум чистоты для игр и Discord.', 'tighter, cleanest for games & Discord.')}
+                      </p>
+                    </div>
+                  </span>
                 </span>
                 <div className="inline-flex rounded border border-line bg-base p-0.5">
                   {HPF_OPTIONS.map((opt) => (
