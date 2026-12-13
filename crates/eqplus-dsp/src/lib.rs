@@ -430,6 +430,11 @@ impl MultiChannelEqDsp {
                         let y = c.b0 * x + self.z1[ch][st];
                         let mut next_z1 = c.b1 * x - c.a1 * y + self.z2[ch][st];
                         let mut next_z2 = c.b2 * x - c.a2 * y;
+                        if !y.is_finite() || !next_z1.is_finite() || !next_z2.is_finite() {
+                            self.z1[ch][st] = 0.0;
+                            self.z2[ch][st] = 0.0;
+                            continue;
+                        }
                         if next_z1.abs() < 1e-25 {
                             next_z1 = 0.0;
                         }
@@ -477,7 +482,9 @@ impl MultiChannelEqDsp {
 
             for ch in 0..ch_count {
                 let x = samples[base + ch] * comp_g;
-                samples[base + ch] = if limiter {
+                samples[base + ch] = if !x.is_finite() {
+                    0.0
+                } else if limiter {
                     soft_limit(x)
                 } else {
                     x.clamp(-1.0, 1.0)

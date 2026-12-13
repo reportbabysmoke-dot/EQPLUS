@@ -596,25 +596,6 @@ export function MixerView({ eq }: { eq: Equalizer }) {
         }
       />
 
-      {anyBoosted && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2 text-xs leading-tight text-fg">
-          <span className="flex items-center gap-2">
-            <Zap className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-            {t(
-              'Активен буст громкости выше 100%: выбранная программа усилена через EQPlus APO с защитным лимитером, а остальные автоматически сбалансированы.',
-              'Volume boost above 100% is active: the selected app is boosted via EQPlus APO with a protective limiter while others are automatically balanced.',
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={resetAll}
-            className="shrink-0 text-accent underline underline-offset-2 hover:text-accent-soft"
-          >
-            {t('Сбросить', 'Reset')}
-          </button>
-        </div>
-      )}
-
       <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-1">
         <div className="glow-hover flex w-44 shrink-0 flex-col items-center gap-2.5 rounded-lg border border-accent/50 bg-panel p-3.5">
           <div className="flex w-full items-center justify-between gap-1">
@@ -760,9 +741,29 @@ export function MixerView({ eq }: { eq: Equalizer }) {
           </div>
         </div>
 
-        <span className="text-xs font-normal leading-tight text-fg/60">
-          {t('ПКМ / 2×клик по крутилке — сброс в центр', 'Right-click / 2×click knob — reset to center')}
-        </span>
+        {anyBoosted ? (
+          <div
+            className="flex items-center gap-2.5 text-xs leading-tight text-fg"
+            title={t(
+              'Активен буст громкости выше 100%: выбранная программа усилена через EQPlus APO с защитным лимитером, а остальные автоматически сбалансированы.',
+              'Volume boost above 100% is active via EQPlus APO with a protective limiter.',
+            )}
+          >
+            <Zap className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span className="text-accent-soft">{t('Буст >100% активен (с лимитером)', 'Boost >100% active (limiter on)')}</span>
+            <button
+              type="button"
+              onClick={resetAll}
+              className="shrink-0 text-accent underline underline-offset-2 hover:text-accent-soft"
+            >
+              {t('Сбросить', 'Reset')}
+            </button>
+          </div>
+        ) : (
+          <span className="text-xs font-normal leading-tight text-fg/60">
+            {t('ПКМ / 2×клик по крутилке — сброс в центр', 'Right-click / 2×click knob — reset to center')}
+          </span>
+        )}
       </div>
     </div>
   )
