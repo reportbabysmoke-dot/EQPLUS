@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { clamp, formatDb } from '../../lib/eq'
 import { cn } from '../../lib/cn'
 
@@ -45,11 +45,30 @@ export function Knob({
   size = 72,
 }: KnobProps) {
   const drag = useRef<{ x: number; y: number; value: number } | null>(null)
+  const knobRef = useRef<HTMLDivElement>(null)
+  const latestRef = useRef({ value, step, min, max, disabled, onChange })
+  latestRef.current = { value, step, min, max, disabled, onChange }
 
   const commit = (next: number) => {
     const snapped = clamp(Math.round(next / step) * step, min, max)
     if (snapped !== value) onChange(Number(snapped.toFixed(2)))
   }
+
+  useEffect(() => {
+    const el = knobRef.current
+    if (!el) return
+    const onNativeWheel = (e: globalThis.WheelEvent) => {
+      const { value: v, step: s, min: mn, max: mx, disabled: dis, onChange: emit } = latestRef.current
+      if (dis) return
+      e.preventDefault()
+      e.stopPropagation()
+      const next = v + (e.deltaY < 0 ? s : -s)
+      const snapped = clamp(Math.round(next / s) * s, mn, mx)
+      if (snapped !== v) emit(Number(snapped.toFixed(2)))
+    }
+    el.addEventListener('wheel', onNativeWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onNativeWheel)
+  }, [])
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (disabled || e.button !== 0) return
@@ -64,12 +83,6 @@ export function Knob({
     const dy = drag.current.y - e.clientY
     const delta = ((dx + dy) / 150) * (max - min)
     commit(drag.current.value + delta)
-  }
-
-  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
-    if (disabled) return
-    e.preventDefault()
-    commit(value + (e.deltaY < 0 ? step : -step))
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -103,6 +116,7 @@ export function Knob({
     <div className="flex w-[84px] shrink-0 flex-col items-center gap-2">
       <span className="whitespace-nowrap text-sm text-muted">{label}</span>
       <div
+        ref={knobRef}
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={label}
@@ -115,7 +129,6 @@ export function Knob({
         onPointerMove={handlePointerMove}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
-        onWheel={handleWheel}
         onKeyDown={handleKeyDown}
         onDoubleClick={() => {
           if (disabled) return

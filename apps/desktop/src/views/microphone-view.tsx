@@ -900,82 +900,108 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 {t('Сброс', 'Reset')}
               </button>
             }
-            bodyClassName="flex flex-wrap items-center justify-between gap-y-4 gap-x-4 px-5 py-4"
+            bodyClassName="grid grid-cols-2 sm:grid-cols-5 justify-items-center gap-x-2 gap-y-4 px-5 py-4"
           >
-            <div className="flex flex-wrap items-center gap-5">
-              <Knob
-                label={t('Усиление', 'Gain')}
-                size={60}
-                value={mic.inputGainDb}
-                min={-24}
-                max={24}
-                defaultValue={0}
-                onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
-              />
-              <Knob
-                label={t('Порог гейта', 'Noise Gate')}
-                size={60}
-                value={mic.gateThresholdDb}
-                min={-24}
-                max={24}
-                defaultValue={0}
-                onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
-              />
-              <Knob
-                label={t('Компрессор', 'Compressor')}
-                size={60}
-                value={mic.compressor}
-                min={0}
-                max={100}
-                step={5}
-                defaultValue={0}
-                formatValue={(v) => `${Math.round(v)}%`}
-                onChange={(compressor) => eq.setMic({ ...mic, compressor })}
-              />
-              <Knob
-                label={t('Де-эссер', 'De-Esser')}
-                size={60}
-                value={mic.deesser}
-                min={0}
-                max={100}
-                step={5}
-                defaultValue={0}
-                formatValue={(v) => `${Math.round(v)}%`}
-                onChange={(deesser) => eq.setMic({ ...mic, deesser })}
-              />
-            </div>
-
-            <div className="hidden h-16 w-px bg-line xl:block" aria-hidden="true" />
-
-            <div className="flex flex-wrap items-center gap-5">
-              <Knob
-                label={t('Теплота', 'Warmth')}
-                size={60}
-                value={mic.warmthDb}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(warmthDb) => eq.setMic({ ...mic, warmthDb })}
-              />
-              <Knob
-                label={t('Чёткость', 'Presence')}
-                size={60}
-                value={mic.presenceDb}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(presenceDb) => eq.setMic({ ...mic, presenceDb })}
-              />
-              <Knob
-                label={t('Воздух', 'Air')}
-                size={60}
-                value={mic.airDb}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(airDb) => eq.setMic({ ...mic, airDb })}
-              />
-            </div>
+            <Knob
+              label={t('Усиление', 'Gain')}
+              size={60}
+              value={mic.inputGainDb}
+              min={-24}
+              max={24}
+              defaultValue={0}
+              onChange={(inputGainDb) => eq.setMic({ ...mic, inputGainDb })}
+            />
+            <Knob
+              label={t('Порог гейта', 'Noise Gate')}
+              size={60}
+              value={mic.gateThresholdDb}
+              min={-24}
+              max={24}
+              defaultValue={0}
+              onChange={(gateThresholdDb) => eq.setMic({ ...mic, gateThresholdDb })}
+            />
+            <Knob
+              label={t('Компрессор', 'Compressor')}
+              size={60}
+              value={mic.compressor}
+              min={0}
+              max={100}
+              step={5}
+              defaultValue={0}
+              formatValue={(v) => `${Math.round(v)}%`}
+              onChange={(compressor) => eq.setMic({ ...mic, compressor })}
+            />
+            <Knob
+              label={t('Де-эссер', 'De-Esser')}
+              size={60}
+              value={mic.deesser}
+              min={0}
+              max={100}
+              step={5}
+              defaultValue={0}
+              formatValue={(v) => `${Math.round(v)}%`}
+              onChange={(deesser) => eq.setMic({ ...mic, deesser })}
+            />
+            <Knob
+              label={t('Питч', 'Pitch')}
+              size={60}
+              value={mic.pitchSemitones ?? 0}
+              min={-12}
+              max={12}
+              step={0.5}
+              defaultValue={0}
+              formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} ${t('ст', 'st')}`}
+              onChange={(pitchSemitones) => eq.setMic({ ...mic, pitchSemitones })}
+            />
+            <Knob
+              label={t('Теплота', 'Warmth')}
+              size={60}
+              value={mic.warmthDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(warmthDb) => eq.setMic({ ...mic, warmthDb })}
+            />
+            <Knob
+              label={t('Чёткость', 'Presence')}
+              size={60}
+              value={mic.presenceDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(presenceDb) => eq.setMic({ ...mic, presenceDb })}
+            />
+            <Knob
+              label={t('Воздух', 'Air')}
+              size={60}
+              value={mic.airDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(airDb) => eq.setMic({ ...mic, airDb })}
+            />
+            <Knob
+              label={t('Делей', 'Delay')}
+              size={60}
+              value={mic.delayMix ?? 0}
+              min={0}
+              max={100}
+              step={5}
+              defaultValue={0}
+              formatValue={(v) => `${Math.round(v)}%`}
+              onChange={(delayMix) => eq.setMic({ ...mic, delayMix })}
+            />
+            <Knob
+              label={t('Реверб', 'Reverb')}
+              size={60}
+              value={mic.reverbMix ?? 0}
+              min={0}
+              max={100}
+              step={5}
+              defaultValue={0}
+              formatValue={(v) => `${Math.round(v)}%`}
+              onChange={(reverbMix) => eq.setMic({ ...mic, reverbMix })}
+            />
           </Panel>
 
           <Panel title={t('Обработка и эффекты', 'Processing & effects')} bodyClassName="flex flex-col">
@@ -1084,50 +1110,6 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                   ))}
                 </div>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-6 border-b border-line px-4 py-3">
-              <div className="flex flex-col gap-0.5 pr-2">
-                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
-                  {t('Тон и пространство', 'Pitch & Space')}
-                </span>
-                <span className="text-[11px] text-fg/55">
-                  {t('Работает в реальном времени в OBS, Discord, TG и играх', 'Real-time in OBS, Discord, TG & games')}
-                </span>
-              </div>
-              <Knob
-                label={t('Питч', 'Pitch')}
-                size={56}
-                value={mic.pitchSemitones ?? 0}
-                min={-12}
-                max={12}
-                step={0.5}
-                defaultValue={0}
-                formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} ${t('ст', 'st')}`}
-                onChange={(pitchSemitones) => eq.setMic({ ...mic, pitchSemitones })}
-              />
-              <Knob
-                label={t('Делей', 'Delay')}
-                size={56}
-                value={mic.delayMix ?? 0}
-                min={0}
-                max={100}
-                step={5}
-                defaultValue={0}
-                formatValue={(v) => `${Math.round(v)}%`}
-                onChange={(delayMix) => eq.setMic({ ...mic, delayMix })}
-              />
-              <Knob
-                label={t('Реверб', 'Reverb')}
-                size={56}
-                value={mic.reverbMix ?? 0}
-                min={0}
-                max={100}
-                step={5}
-                defaultValue={0}
-                formatValue={(v) => `${Math.round(v)}%`}
-                onChange={(reverbMix) => eq.setMic({ ...mic, reverbMix })}
-              />
             </div>
 
             {toggles.map((item) => (
