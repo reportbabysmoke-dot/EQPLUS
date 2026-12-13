@@ -37,8 +37,9 @@ const BARS = 48
 const FLOOR = -72
 const LED_SEGMENTS = 18
 const COLORS = {
-  low: '#a99bff',
-  mid: '#2ee59d',
+  accent: '#a99bff',
+  soft: '#b8acff',
+  deep: '#5b4bc4',
   hot: '#f59e0b',
   clip: '#ef4444',
   peak: '#ecebf5',
@@ -47,11 +48,12 @@ const COLORS = {
 
 function readSpectrumThemeColors() {
   const styles = getComputedStyle(document.documentElement)
-  const low = styles.getPropertyValue('--color-accent').trim() || COLORS.low
+  const accent = styles.getPropertyValue('--color-accent').trim() || COLORS.accent
+  const soft = styles.getPropertyValue('--color-accent-soft').trim() || COLORS.soft
+  const deep = styles.getPropertyValue('--color-accent-deep').trim() || COLORS.deep
   const peak = styles.getPropertyValue('--color-fg').trim() || COLORS.peak
   const line = styles.getPropertyValue('--color-line').trim() || COLORS.line
-  const mid = low.toLowerCase() === COLORS.mid.toLowerCase() ? '#38bdf8' : COLORS.mid
-  return { ...COLORS, low, mid, peak, line }
+  return { ...COLORS, accent, soft, deep, peak, line }
 }
 const LABELS = ['50', '200', '1k', '5k', '15k']
 
@@ -182,7 +184,8 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
 
         // Заливка под кривой с градиентом прозрачности
         const areaGrad = ctx.createLinearGradient(0, 0, 0, h)
-        areaGrad.addColorStop(0, themeColors.low)
+        areaGrad.addColorStop(0, themeColors.soft)
+        areaGrad.addColorStop(0.55, themeColors.accent)
         areaGrad.addColorStop(1, 'transparent')
 
         ctx.save()
@@ -210,18 +213,18 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
         ctx.save()
         ctx.beginPath()
         drawSmoothCurve(ctx, points)
-        ctx.strokeStyle = themeColors.low
+        ctx.strokeStyle = themeColors.accent
         ctx.lineWidth = 2
-        ctx.shadowColor = themeColors.low
+        ctx.shadowColor = themeColors.accent
         ctx.shadowBlur = 10
         ctx.stroke()
         ctx.restore()
       } else if (styleMode === 'bars') {
         const barGrad = ctx.createLinearGradient(0, h, 0, 0)
-        barGrad.addColorStop(0, themeColors.low)
-        barGrad.addColorStop(0.55, themeColors.mid)
-        barGrad.addColorStop(0.8, themeColors.hot)
-        barGrad.addColorStop(1, themeColors.clip)
+        barGrad.addColorStop(0, themeColors.deep)
+        barGrad.addColorStop(0.55, themeColors.accent)
+        barGrad.addColorStop(0.88, themeColors.soft)
+        barGrad.addColorStop(1, themeColors.peak)
 
         for (let i = 0; i < BARS; i++) {
           const x = Math.round(i * slot + 1)
@@ -242,7 +245,7 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
         }
       } else if (styleMode === 'mirror') {
         const cy = h * 0.5
-        ctx.strokeStyle = `${themeColors.line}`
+        ctx.strokeStyle = themeColors.line
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(0, Math.round(cy) + 0.5)
@@ -250,11 +253,11 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
         ctx.stroke()
 
         const mirrorGrad = ctx.createLinearGradient(0, 0, 0, h)
-        mirrorGrad.addColorStop(0, themeColors.hot)
-        mirrorGrad.addColorStop(0.25, themeColors.mid)
-        mirrorGrad.addColorStop(0.5, themeColors.low)
-        mirrorGrad.addColorStop(0.75, themeColors.mid)
-        mirrorGrad.addColorStop(1, themeColors.hot)
+        mirrorGrad.addColorStop(0, themeColors.deep)
+        mirrorGrad.addColorStop(0.25, themeColors.accent)
+        mirrorGrad.addColorStop(0.5, themeColors.soft)
+        mirrorGrad.addColorStop(0.75, themeColors.accent)
+        mirrorGrad.addColorStop(1, themeColors.deep)
 
         for (let i = 0; i < BARS; i++) {
           const x = Math.round(i * slot + 1)
@@ -274,13 +277,15 @@ export function SpectrumAnalyzer({ settings, enabled, gain, liveSpectrum, classN
           for (let s = 0; s < litSegments; s++) {
             const ratio = s / LED_SEGMENTS
             ctx.fillStyle =
-              ratio > 0.88
+              ratio > 0.9
                 ? themeColors.clip
-                : ratio > 0.72
+                : ratio > 0.78
                   ? themeColors.hot
-                  : ratio > 0.48
-                    ? themeColors.mid
-                    : themeColors.low
+                  : ratio > 0.52
+                    ? themeColors.soft
+                    : ratio > 0.25
+                      ? themeColors.accent
+                      : themeColors.deep
             const y = h - (s + 1) * segStep + 0.5
             ctx.fillRect(x, y, barW, segH)
           }
