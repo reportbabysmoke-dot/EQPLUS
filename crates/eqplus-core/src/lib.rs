@@ -272,6 +272,8 @@ pub struct PersistedState {
     pub mic: MicSettings,
     #[serde(default)]
     pub device_presets: HashMap<String, String>,
+    #[serde(default)]
+    pub mic_pro: bool,
 }
 
 impl Default for PersistedState {
@@ -283,8 +285,27 @@ impl Default for PersistedState {
             preferences: AppPreferences::default(),
             mic: MicSettings::default(),
             device_presets: HashMap::new(),
+            mic_pro: false,
         }
     }
+}
+
+/// Возвращает настройки микрофона с учётом подписки `MicPro`:
+/// AI-шумодав (RNNoise), гейт, HPF, компрессор, Рация и Мегафон бесплатны;
+/// Питч, Делей, Реверб, Де-эссер и 3-полосный тембр открываются с `MicPro`.
+pub fn effective_mic_settings(mic: &MicSettings, mic_pro: bool) -> MicSettings {
+    if mic_pro {
+        return mic.clone();
+    }
+    let mut out = mic.clone();
+    out.deesser = 0.0;
+    out.warmth_db = 0.0;
+    out.presence_db = 0.0;
+    out.air_db = 0.0;
+    out.pitch_semitones = 0.0;
+    out.delay_mix = 0.0;
+    out.reverb_mix = 0.0;
+    out
 }
 
 /// Корневая папка пользовательских данных (`%APPDATA%\EQPlus`).

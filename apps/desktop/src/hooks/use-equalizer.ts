@@ -24,6 +24,7 @@ import {
   installEqplusMicApo,
   isTauriRuntime,
   pushEqSettings,
+  pushMicPro,
   pushMicSettings,
   pushOutputDevice,
   pushPreferences,
@@ -140,6 +141,7 @@ export function useEqualizer() {
   const [deviceId, setDeviceIdState] = useState(FALLBACK_OUTPUT_DEVICES[0].id)
   const [preferences, setPreferencesState] = useState<BackendPreferences>(DEFAULT_PREFERENCES)
   const [mic, setMicState] = useState<BackendMicSettings>(DEFAULT_MIC)
+  const [micPro, setMicProState] = useState(false)
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(DEFAULT_TELEMETRY)
   const [backendName, setBackendName] = useState<string>('windows-wasapi')
   const [backendReady, setBackendReady] = useState(false)
@@ -182,6 +184,7 @@ export function useEqualizer() {
         setBalance(typeof st.eq.balance === 'number' ? st.eq.balance : 0)
         setPresetId(st.presetId || CUSTOM_PRESET_ID)
         setPreferencesState(st.preferences)
+        setMicProState(Boolean(st.micPro))
         devicePresetsRef.current = st.devicePresets ?? {}
 
         const resolvedDevice =
@@ -469,11 +472,18 @@ export function useEqualizer() {
     let unlistenPrefs: (() => void) | undefined
     let unlistenDevice: (() => void) | undefined
     let unlistenEq: (() => void) | undefined
+    let unlistenMicPro: (() => void) | undefined
 
     void listen<BackendPreferences>('preferences-updated', (event) => {
       setPreferencesState(event.payload)
     }).then((fn) => {
       unlistenPrefs = fn
+    })
+
+    void listen<boolean>('mic-pro-updated', (event) => {
+      setMicProState(Boolean(event.payload))
+    }).then((fn) => {
+      unlistenMicPro = fn
     })
 
     void listen<string>('output-device-updated', (event) => {
@@ -503,6 +513,7 @@ export function useEqualizer() {
       unlistenPrefs?.()
       unlistenDevice?.()
       unlistenEq?.()
+      unlistenMicPro?.()
     }
   }, [refreshDevices])
 
@@ -517,6 +528,18 @@ export function useEqualizer() {
     setMicState(next)
     if (isTauriRuntime()) {
       void pushMicSettings(next)
+    }
+  }, [])
+
+  const setMicPro = useCallback(async (enabled: boolean) => {
+    setMicProState(enabled)
+    if (isTauriRuntime()) {
+      try {
+        const res = await pushMicPro(enabled)
+        setMicProState(res)
+      } catch {
+        // ignore
+      }
     }
   }, [])
 
@@ -624,6 +647,7 @@ export function useEqualizer() {
     inputDevices,
     preferences,
     mic,
+    micPro,
     telemetry,
     backendName,
     backendReady,
@@ -651,6 +675,7 @@ export function useEqualizer() {
     refreshDevices,
     setPreferences,
     setMic,
+    setMicPro,
     toggleTestSound: handleToggleTestSound,
     refreshApoStatus,
     installApo,

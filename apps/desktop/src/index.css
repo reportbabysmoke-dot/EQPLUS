@@ -209,3 +209,75 @@ select option {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Хромированный кристаллический стиль подписки MicPro */
+@keyframes micproShimmer {
+  0% {
+    background-position: -160% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+.micpro-crystal-badge {
+  clip-path: polygon(
+    7px 0%,
+    42% 0%,
+    45% 2px,
+    calc(100% - 9px) 0%,
+    100% 7px,
+    100% calc(100% - 6px),
+    calc(100% - 7px) 100%,
+    56% 100%,
+    53% calc(100% - 2px),
+    8px 100%,
+    0% calc(100% - 7px),
+    0% 8px
+  );
+}
+
+.micpro-crystal-card {
+  clip-path: polygon(
+    14px 0%,
+    31% 0%,
+    33% 4px,
+    68% 4px,
+    70% 0%,
+    calc(100% - 16px) 0%,
+    100% 16px,
+    100% 42%,
+    calc(100% - 3px) 45%,
+    calc(100% - 3px) calc(100% - 18px),
+    calc(100% - 15px) 100%,
+    62% 100%,
+    59% calc(100% - 4px),
+    24% calc(100% - 4px),
+    21% 100%,
+    14px 100%,
+    0% calc(100% - 14px),
+    0% 56%,
+    3px 53%,
+    3px 16px
+  );
+}
+
+.micpro-chrome-text {
+  background: linear-gradient(115deg, #ffffff 0%, #cbd5e1 32%, #f8fafc 52%, #94a3b8 78%, #e2e8f0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.micpro-shimmer-layer {
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.22) 45%,
+    rgba(186, 230, 253, 0.34) 50%,
+    rgba(255, 255, 255, 0.16) 55%,
+    transparent 78%
+  );
+  background-size: 220% 100%;
+  animation: micproShimmer 4.8s ease-in-out infinite;
+}

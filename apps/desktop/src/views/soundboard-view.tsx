@@ -3,7 +3,6 @@ import { listen } from '@tauri-apps/api/event'
 import {
   AlertTriangle,
   Check,
-  Crown,
   Headphones,
   Keyboard,
   Mic,
@@ -31,6 +30,7 @@ import {
   type SoundboardState,
 } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
+import { MicProBadge, MicProModal } from '../components/ui/mic-pro'
 import { Panel } from '../components/ui/panel'
 import { Switch } from '../components/ui/switch'
 
@@ -455,19 +455,14 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
   const micApo = eq.micApoStatus
   const micApoReady = Boolean(micApo?.attachedToDevice && micApo?.dllInstalled && !micApo?.dllOutdated)
+  const micProActive = eq.micPro
   const customPadsCount = sb.pads.filter((p) => !p.builtin).length
-  const maxCustomPads = sb.proUnlocked ? PRO_MAX_PADS : FREE_MAX_PADS
-  const maxClipSec = sb.proUnlocked ? PRO_MAX_SEC : FREE_MAX_SEC
+  const maxCustomPads = micProActive ? PRO_MAX_PADS : FREE_MAX_PADS
+  const maxClipSec = micProActive ? PRO_MAX_SEC : FREE_MAX_SEC
   const atPadLimit = customPadsCount >= maxCustomPads
   const filteredPads = search.trim()
     ? sb.pads.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
     : sb.pads
-
-  const toggleProPreview = () => {
-    const next: SoundboardState = { ...latestStateRef.current, proUnlocked: !latestStateRef.current.proUnlocked }
-    setSb(next)
-    void persistNow(next)
-  }
 
   return (
     <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 p-6">
@@ -478,24 +473,11 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
           'Play sound effects & memes straight into your microphone (Discord, OBS, games) with zero virtual cables',
         )}
         actions={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setProModalOpen(true)}
-              title={t('Тариф и лимиты саундборда', 'Soundboard plan & limits')}
-              className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold tracking-wide transition-colors',
-                sb.proUnlocked
-                  ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
-                  : 'border-line bg-panel text-fg/80 hover:border-amber-400/50 hover:text-amber-200',
-              )}
-            >
-              <Crown className={cn('size-3.5', sb.proUnlocked ? 'text-amber-300' : 'text-amber-400/80')} />
-              <span>{sb.proUnlocked ? 'PRO' : 'FREE'}</span>
-              <span className="font-mono text-[11px] opacity-80">
-                {customPadsCount}/{maxCustomPads} · {maxClipSec}с
-              </span>
-            </button>
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-sm border border-line bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted">
+              {customPadsCount}/{maxCustomPads} · {maxClipSec}с
+            </span>
+            <MicProBadge active={micProActive} onClick={() => setProModalOpen(true)} />
             <button
               type="button"
               onClick={handleStop}
@@ -517,7 +499,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
             </button>
             <button
               type="button"
-              onClick={atPadLimit && !sb.proUnlocked ? () => setProModalOpen(true) : handleAddFiles}
+              onClick={atPadLimit && !micProActive ? () => setProModalOpen(true) : handleAddFiles}
               disabled={adding}
               className="inline-flex h-9 items-center gap-2 rounded-sm border border-accent bg-accent px-4 text-xs font-semibold uppercase tracking-wider text-black transition-opacity hover:opacity-90 disabled:opacity-50"
             >
@@ -780,21 +762,21 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
                         )}
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
                           <span className="font-mono tabular-nums">
-                            {!sb.proUnlocked && pad.durationMs > FREE_MAX_SEC * 1000
+                            {!micProActive && pad.durationMs > FREE_MAX_SEC * 1000
                               ? `${FREE_MAX_SEC}.0с / ${formatDuration(pad.durationMs)}`
                               : formatDuration(pad.durationMs)}
                           </span>
-                          {!sb.proUnlocked && pad.durationMs > FREE_MAX_SEC * 1000 && (
+                          {!micProActive && pad.durationMs > FREE_MAX_SEC * 1000 && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 setProModalOpen(true)
                               }}
-                              title={t('В бесплатной версии обрезается до 10 сек. С PRO — до 60 сек.', 'Trimmed to 10s on Free. Unlock 60s with PRO.')}
-                              className="rounded-sm bg-amber-400/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300 hover:bg-amber-400/25"
+                              title={t('Без MicPro обрезается до 10 сек. С MicPro — до 60 сек.', 'Trimmed to 10s without MicPro. Unlock 60s with MicPro.')}
+                              className="micpro-crystal-badge border border-slate-300/45 bg-slate-200/10 px-1.5 py-0.5 font-pixel text-[8px] uppercase tracking-wider text-slate-200 hover:border-white/70 hover:bg-slate-200/20"
                             >
-                              PRO 60с
+                              MicPro 60с
                             </button>
                           )}
                           {pad.builtin && (
@@ -875,14 +857,14 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted/80">
         <span>
-          {sb.proUnlocked
+          {micProActive
             ? t(
-                'PRO активен: до 20 своих звуков (MP3, WAV, OGG, FLAC, M4A) длиной до 60 сек. Идут после шумодава и гейта.',
-                'PRO active: up to 20 custom sounds (MP3, WAV, OGG, FLAC, M4A) up to 60s. Mixed post-RNNoise & gate.',
+                'MicPro активен: до 20 своих звуков (MP3, WAV, OGG, FLAC, M4A) длиной до 60 сек. Идут после шумодава и гейта.',
+                'MicPro active: up to 20 custom sounds (MP3, WAV, OGG, FLAC, M4A) up to 60s. Mixed post-RNNoise & gate.',
               )
             : t(
-                'Бесплатный тариф: до 5 своих звуков длиной до 10 сек (с подпиской PRO — до 20 звуков и до 60 сек).',
-                'Free tier: up to 5 custom sounds up to 10s (EQPlus PRO unlocks 20 sounds & 60s clips).',
+                'Базовый режим: до 5 своих звуков длиной до 10 сек (с подпиской MicPro — до 20 звуков и до 60 сек).',
+                'Standard mode: up to 5 custom sounds up to 10s (MicPro unlocks 20 sounds & 60s clips).',
               )}
         </span>
         <span>
@@ -890,73 +872,16 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
         </span>
       </div>
 
-      {proModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-          onClick={() => setProModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-sm border border-line bg-panel p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-9 items-center justify-center rounded-sm border border-amber-400/40 bg-amber-400/15 text-amber-300">
-                  <Crown className="size-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-fg">EQPlus PRO — Саундборд</h3>
-                  <p className="text-xs text-muted">
-                    {sb.proUnlocked ? t('Статус: PRO активирован', 'Status: PRO active') : t('Статус: Бесплатная версия (Free)', 'Status: Free tier')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProModalOpen(false)}
-                className="rounded-sm p-1 text-muted hover:bg-raised hover:text-fg"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs">
-              <div className={cn('rounded-sm border p-3', !sb.proUnlocked ? 'border-accent/50 bg-accent/5' : 'border-line bg-raised/50')}>
-                <div className="font-semibold text-fg">FREE</div>
-                <ul className="mt-2 space-y-1.5 text-muted">
-                  <li>• {t('До 5 своих звуков', 'Up to 5 custom pads')}</li>
-                  <li>• {t('Длительность до 10 сек', 'Up to 10s per clip')}</li>
-                  <li>• {t('4 встроенных звука', '4 built-in pads')}</li>
-                  <li>• {t('Глобальные хоткеи', 'Global hotkeys')}</li>
-                </ul>
-              </div>
-              <div className={cn('rounded-sm border p-3', sb.proUnlocked ? 'border-amber-400/60 bg-amber-400/10' : 'border-amber-400/30 bg-amber-400/5')}>
-                <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-                  <Crown className="size-3.5" />
-                  PRO
-                </div>
-                <ul className="mt-2 space-y-1.5 text-fg/85">
-                  <li>• {t('До 20 своих звуков', 'Up to 20 custom pads')}</li>
-                  <li>• {t('Длительность до 60 сек', 'Up to 60s per clip')}</li>
-                  <li>• {t('Полная длина треков', 'Full-length clips')}</li>
-                  <li>• {t('Все будущие PRO-фичи', 'All upcoming PRO perks')}</li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-sm border border-line bg-base/70 px-3 py-2.5">
-              <div className="text-[11px] text-muted">
-                {t('Тест-переключатель тарифа (до подключения оплаты на сайте)', 'Preview tier toggle (before billing integration)')}
-              </div>
-              <Switch
-                checked={sb.proUnlocked}
-                onChange={toggleProPreview}
-                label={t('Режим PRO', 'PRO mode')}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <MicProModal
+        open={proModalOpen}
+        onClose={() => setProModalOpen(false)}
+        active={micProActive}
+        onTogglePreview={(next) => {
+          void eq.setMicPro(next)
+          setSb((prev) => ({ ...prev, proUnlocked: next }))
+        }}
+        customPadsCount={customPadsCount}
+      />
 
       <style>{`
         @keyframes sbProgress {

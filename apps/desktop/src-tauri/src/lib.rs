@@ -5,10 +5,10 @@ use eqplus_audio::soundboard;
 use eqplus_audio::AudioEngine;
 use eqplus_core::ipc::shared_data_dir;
 use eqplus_core::{
-    app_data_root, app_temp_dir, ensure_app_directories, load_persisted_state, logs_dir,
-    presets_dir, save_persisted_state, settings_dir, AppPreferences, AudioDeviceInfo, EqSettings,
-    InputDeviceInfo, MicSettings, MixerChannelInfo, PersistedState, SoundboardState,
-    TelemetrySnapshot,
+    app_data_root, app_temp_dir, effective_mic_settings, ensure_app_directories,
+    load_persisted_state, logs_dir, presets_dir, save_persisted_state, settings_dir,
+    AppPreferences, AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
+    PersistedState, SoundboardState, TelemetrySnapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -279,11 +279,33 @@ fn set_mic_settings(app: State<'_, AppState>, mic: MicSettings) {
             mic.device_id, mic.input_gain_db, mic.gate_threshold_db, mic.noise_suppression, mic.echo_cancellation, mic.listen_to_device
         ),
     );
-    app.engine.update_mic_settings(mic.clone());
+    let mic_pro = app.persisted.lock().map(|g| g.mic_pro).unwrap_or(false);
+    let applied = effective_mic_settings(&mic, mic_pro);
+    app.engine.update_mic_settings(applied.clone());
     if let Ok(mut guard) = app.persisted.lock() {
-        guard.mic = mic;
+        guard.mic = applied;
         let _ = save_persisted_state(&guard);
     }
+}
+
+#[tauri::command]
+fn set_mic_pro(app: tauri::AppHandle, state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
+    let mut updated_mic: Option<MicSettings> = None;
+    if let Ok(mut guard) = state.persisted.lock() {
+        guard.mic_pro = enabled;
+        let eff = effective_mic_settings(&guard.mic, enabled);
+        updated_mic = Some(eff.clone());
+        let _ = save_persisted_state(&guard);
+    }
+    if let Some(m) = updated_mic {
+        state.engine.update_mic_settings(m);
+    }
+    if let Ok(mut sb) = state.soundboard.lock() {
+        sb.pro_unlocked = enabled;
+        let _ = soundboard::save_soundboard_state(&sb);
+    }
+    let _ = app.emit("mic-pro-updated", enabled);
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -519,7 +541,11 @@ fn list_mic_preset_files() -> Vec<UserMicPresetFile> {
 }
 
 #[tauri::command]
-fn save_mic_preset_file(preset: UserMicPresetFile) -> Result<String, String> {
+fn save_mic_preset_file(state: State<'_, AppState>, preset: UserMicPresetFile) -> Result<String, String> {
+    let mic_pro = state.persisted.lock().map(|g| g.mic_pro).unwrap_or(false);
+    if !mic_pro {
+        return Err("Личные пресеты микрофона доступны с подпиской MicPro.".to_string());
+    }
     let dir = mic_presets_dir().ok_or_else(|| "Не найдена папка пресетов микрофона".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&preset.id)));
@@ -1598,7 +1624,9 @@ fn save_soundboard_state(
     state: State<'_, AppState>,
     next: SoundboardState,
 ) -> Result<SoundboardState, String> {
+    let mic_pro = state.persisted.lock().map(|g| g.mic_pro).unwrap_or(false);
     let mut sanitized = next;
+    sanitized.pro_unlocked = mic_pro;
     sanitized.master_volume = sanitized.master_volume.clamp(0.0, 150.0);
     for pad in &mut sanitized.pads {
         pad.volume = pad.volume.clamp(0.0, 150.0);
@@ -1627,9 +1655,9 @@ async fn pick_and_add_soundboard_pads(
     };
     if slots_left == 0 {
         return Err(if is_pro {
-            "Достигнут максимум PRO-версии: 20 своих звуков.".to_string()
+            "Достигнут лимит MicPro: 20 своих звуков.".to_string()
         } else {
-            "Достигнут лимит бесплатной версии (5 своих звуков). В EQPlus PRO — до 20 звуков и до 60 сек!".to_string()
+            "Достигнут лимит (5 своих звуков). С подпиской MicPro — до 20 звуков и до 60 сек!".to_string()
         });
     }
 
@@ -1807,7 +1835,18 @@ pub fn run() {
         let _ = std::fs::create_dir_all(std::path::PathBuf::from(local).join("com.eqplus.desktop"));
     }
 
-    let persisted = load_persisted_state();
+    let mut persisted = load_persisted_state();
+    let mut initial_soundboard = soundboard::load_soundboard_state();
+    let unified_pro = persisted.mic_pro || initial_soundboard.pro_unlocked;
+    if persisted.mic_pro != unified_pro {
+        persisted.mic_pro = unified_pro;
+        let _ = save_persisted_state(&persisted);
+    }
+    if initial_soundboard.pro_unlocked != unified_pro {
+        initial_soundboard.pro_unlocked = unified_pro;
+        let _ = soundboard::save_soundboard_state(&initial_soundboard);
+    }
+
     if persisted.preferences.startup {
         set_windows_autostart(true);
     }
@@ -1816,19 +1855,19 @@ pub fn run() {
         "INFO",
         "config",
         &format!(
-            "loaded state: eq_enabled={} device={:?} minimized={}",
+            "loaded state: eq_enabled={} device={:?} minimized={} mic_pro={}",
             persisted.eq.enabled,
             persisted.selected_device_id,
-            start_minimized
+            start_minimized,
+            persisted.mic_pro
         ),
     );
+    let startup_mic = effective_mic_settings(&persisted.mic, persisted.mic_pro);
     let engine = AudioEngine::start(
         persisted.eq.clone(),
         persisted.selected_device_id.clone(),
-        persisted.mic.clone(),
+        startup_mic,
     );
-
-    let initial_soundboard = soundboard::load_soundboard_state();
 
     let run_result = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2205,6 +2244,7 @@ pub fn run() {
             get_mic_mute,
             set_mic_mute,
             set_mic_settings,
+            set_mic_pro,
             set_preferences,
             toggle_test_sound,
             get_apo_status,

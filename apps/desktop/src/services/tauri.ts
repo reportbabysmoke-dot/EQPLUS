@@ -85,6 +85,7 @@ export type BackendPersistedState = {
   preferences: BackendPreferences
   mic: BackendMicSettings
   devicePresets?: Record<string, string>
+  micPro?: boolean
 }
 
 export type InitialPayload = {
@@ -471,4 +472,9 @@ export async function playSoundboardPad(padId: string): Promise<number> {
 export async function stopSoundboard(): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('stop_soundboard')
+}
+
+export async function pushMicPro(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return enabled
+  return invoke<boolean>('set_mic_pro', { enabled })
 }
