@@ -174,6 +174,71 @@ function keyEventToShortcut(e: KeyboardEvent): string | null {
   return parts.join('+')
 }
 
+type RingSliderProps = {
+  value: number
+  min?: number
+  max?: number
+  step?: number
+  onChange: (value: number) => void
+  title?: string
+  compact?: boolean
+}
+
+/** Ползунок в стиле мини-микшера (кольцо с обводкой + акцентный центр). */
+function RingSlider({ value, min = 0, max = 150, step = 1, onChange, title, compact = false }: RingSliderProps) {
+  const clamped = Math.max(min, Math.min(max, value))
+  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0
+
+  return (
+    <div
+      title={title}
+      onWheel={(e) => {
+        e.preventDefault()
+        const dir = e.deltaY < 0 ? 1 : -1
+        const next = Math.max(min, Math.min(max, Math.round((clamped + dir * Math.max(step, 5)) / step) * step))
+        onChange(next)
+      }}
+      className={cn(
+        'group/slider relative flex flex-1 items-center select-none',
+        compact ? 'h-5' : 'h-6',
+      )}
+    >
+      <div className={cn('relative w-full overflow-hidden rounded-full bg-base/90 border border-line/70', compact ? 'h-1.5' : 'h-2')}>
+        <div
+          className="h-full rounded-full bg-accent/70 transition-[width] duration-75"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-raised shadow-[0_2px_6px_rgba(0,0,0,0.65)]',
+          compact ? 'size-[15px]' : 'size-[18px]',
+        )}
+        style={{ left: `${pct}%` }}
+      >
+        <span
+          className={cn(
+            'rounded-full bg-accent transition-transform duration-100 group-hover/slider:scale-110',
+            compact ? 'size-2' : 'size-2.5',
+          )}
+        />
+      </div>
+
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={Math.round(clamped)}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  )
+}
+
 type SoundboardViewProps = {
   eq: Equalizer
   onOpenMic: () => void
@@ -578,14 +643,11 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
           <div className="flex min-w-[220px] flex-1 items-center gap-3">
             <Volume2 className="size-4 shrink-0 text-accent" />
             <span className="shrink-0 text-xs font-medium text-fg/80">{t('Громкость', 'Master')}</span>
-            <input
-              type="range"
-              min={0}
+            <RingSlider
+              value={sb.masterVolume}
               max={150}
               step={1}
-              value={Math.round(sb.masterVolume)}
-              onChange={(e) => schedulePersist({ ...latestStateRef.current, masterVolume: Number(e.target.value) })}
-              className="h-1.5 flex-1 cursor-pointer accent-[var(--color-accent)]"
+              onChange={(masterVolume) => schedulePersist({ ...latestStateRef.current, masterVolume })}
             />
             <span className="w-11 shrink-0 text-right font-mono text-xs tabular-nums text-fg">
               {Math.round(sb.masterVolume)}%
@@ -811,16 +873,14 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
                   {/* Нижняя строка: локальная громкость пада + бинд хоткея */}
                   <div className="flex items-center justify-between gap-2 border-t border-line/60 bg-panel/50 px-3 py-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <input
-                        type="range"
-                        min={0}
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <RingSlider
+                        compact
+                        value={pad.volume}
                         max={150}
                         step={5}
-                        value={Math.round(pad.volume)}
-                        onChange={(e) => handlePadVolume(pad.id, Number(e.target.value))}
+                        onChange={(vol) => handlePadVolume(pad.id, vol)}
                         title={`${t('Громкость звука', 'Clip volume')}: ${Math.round(pad.volume)}%`}
-                        className="h-1 w-full cursor-pointer accent-[var(--color-accent)]"
                       />
                       <span className="w-8 shrink-0 text-right font-mono text-[10px] tabular-nums text-muted">
                         {Math.round(pad.volume)}%
