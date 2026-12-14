@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Save,
   Settings,
   ShieldCheck,
   ShieldOff,
@@ -308,6 +309,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const [appliedPresetId, setAppliedPresetId] = useState<string | null>(null)
   const [creatingPreset, setCreatingPreset] = useState(false)
   const [draftPresetName, setDraftPresetName] = useState('')
+  const [savedCurrentPresetId, setSavedCurrentPresetId] = useState<string | null>(null)
   const [exportedPath, setExportedPath] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState(false)
 
@@ -458,6 +460,40 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       // ignore
     }
     void saveMicPresetFile(toBackendPreset(nextPreset))
+  }
+
+  const handleUpdateCurrentPreset = () => {
+    if (!activePreset.isUser) return
+    const updatedPreset: MicPreset = {
+      ...activePreset,
+      detail: `Свой пресет · ${mic.inputGainDb >= 0 ? '+' : ''}${mic.inputGainDb} дБ · компр. ${Math.round(mic.compressor)}%`,
+      detailEn: `Custom preset · ${mic.inputGainDb >= 0 ? '+' : ''}${mic.inputGainDb} dB · comp ${Math.round(mic.compressor)}%`,
+      inputGainDb: mic.inputGainDb,
+      gateThresholdDb: mic.gateThresholdDb,
+      noiseSuppression: mic.noiseSuppression,
+      echoCancellation: mic.echoCancellation,
+      compressor: mic.compressor,
+      deesser: mic.deesser,
+      warmthDb: mic.warmthDb,
+      presenceDb: mic.presenceDb,
+      airDb: mic.airDb,
+      hpfHz: mic.hpfHz,
+      voiceFx: mic.voiceFx,
+      pitchSemitones: mic.pitchSemitones,
+      delayMix: mic.delayMix,
+      reverbMix: mic.reverbMix,
+      isUser: true,
+    }
+    const updated = userPresets.map((p) => (p.id === activePreset.id ? updatedPreset : p))
+    setUserPresets(updated)
+    try {
+      window.localStorage.setItem(USER_MIC_PRESETS_KEY, JSON.stringify(updated.map(toBackendPreset)))
+    } catch {
+      // ignore
+    }
+    void saveMicPresetFile(toBackendPreset(updatedPreset))
+    setSavedCurrentPresetId(activePreset.id)
+    window.setTimeout(() => setSavedCurrentPresetId(null), 1600)
   }
 
   const handleDeleteCustomPreset = (id: string) => {
@@ -885,14 +921,33 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                   <Plus className="size-4" aria-hidden="true" />
                 </button>
                 {activePreset.isUser && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCustomPreset(activePreset.id)}
-                    title={t('Удалить выбранный свой пресет', 'Delete selected custom preset')}
-                    className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot hover:border-hot"
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleUpdateCurrentPreset}
+                      title={t('Сохранить изменения в текущий выбранный пресет', 'Overwrite selected preset with current settings')}
+                      className={cn(
+                        'btn-pixel flex h-9 w-9 items-center justify-center border bg-raised transition-colors',
+                        savedCurrentPresetId === activePreset.id
+                          ? 'border-ok text-ok'
+                          : 'border-accent/40 text-accent hover:border-accent hover:text-fg',
+                      )}
+                    >
+                      {savedCurrentPresetId === activePreset.id ? (
+                        <Check className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Save className="size-4" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustomPreset(activePreset.id)}
+                      title={t('Удалить выбранный свой пресет', 'Delete selected custom preset')}
+                      className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot hover:border-hot"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </button>
+                  </>
                 )}
                 {isTauriRuntime() && (
                   <button
@@ -1141,8 +1196,28 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-pixel text-[11px] uppercase tracking-wider text-muted">
+                <span className="inline-flex items-center gap-1.5 font-pixel text-[11px] uppercase tracking-wider text-muted">
                   {t('Каналы входа:', 'Input channels:')}
+                  <span className="group relative inline-flex">
+                    <button
+                      type="button"
+                      aria-label={t('Что такое каналы входа?', 'What are input channels?')}
+                      className="inline-flex size-4 items-center justify-center rounded-full border border-line bg-base text-[10px] font-bold text-muted transition-colors hover:border-accent hover:text-accent focus:outline-none"
+                    >
+                      ?
+                    </button>
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-72 -translate-x-1/2 rounded-md border border-line bg-panel p-2.5 text-[11px] font-sans normal-case tracking-normal leading-relaxed text-fg/90 shadow-xl group-hover:block group-focus-within:block">
+                      <div className="mb-1 font-semibold text-accent">
+                        {t('Для звуковых карт (Focusrite, MiniFuse и др.)', 'For audio interfaces (Focusrite, MiniFuse, etc.)')}
+                      </div>
+                      <p>
+                        {t(
+                          'Если на ноутбуке или USB-микрофоне — оставьте АВТО. Если у вас 2-канальная звуковуха и микрофон звучит только в левом ухе — включите АВТО или МОНО (L+R), чтобы звук шёл по центру.',
+                          'Leave on AUTO for laptop or USB mics. For 2-channel audio interfaces where mic is only in the left ear, use AUTO or MONO (L+R) to center it.',
+                        )}
+                      </p>
+                    </div>
+                  </span>
                 </span>
                 <div className="inline-flex rounded border border-line bg-base p-0.5">
                   {CHANNEL_MODE_OPTIONS.map((opt) => (
