@@ -482,6 +482,12 @@ struct UserMicPresetFile {
     hpf_hz: u16,
     #[serde(default)]
     voice_fx: String,
+    #[serde(default)]
+    pitch_semitones: f32,
+    #[serde(default)]
+    delay_mix: f32,
+    #[serde(default)]
+    reverb_mix: f32,
 }
 
 fn mic_presets_dir() -> Option<std::path::PathBuf> {

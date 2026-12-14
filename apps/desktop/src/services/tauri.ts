@@ -377,6 +377,9 @@ export type BackendUserMicPreset = {
   airDb: number
   hpfHz: number
   voiceFx: VoiceFxMode
+  pitchSemitones?: number
+  delayMix?: number
+  reverbMix?: number
 }
 
 export async function fetchMicPresetFiles(): Promise<BackendUserMicPreset[]> {

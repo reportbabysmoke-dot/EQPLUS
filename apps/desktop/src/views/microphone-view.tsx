@@ -62,6 +62,9 @@ type MicPreset = {
   airDb: number
   hpfHz: number
   voiceFx: VoiceFxMode
+  pitchSemitones?: number
+  delayMix?: number
+  reverbMix?: number
   isUser?: boolean
 }
 
@@ -255,6 +258,9 @@ function loadLocalUserMicPresets(): MicPreset[] {
       airDb: p.airDb ?? 0,
       hpfHz: p.hpfHz ?? 0,
       voiceFx: p.voiceFx === 'radio' || p.voiceFx === 'megaphone' ? p.voiceFx : 'none',
+      pitchSemitones: p.pitchSemitones ?? 0,
+      delayMix: p.delayMix ?? 0,
+      reverbMix: p.reverbMix ?? 0,
       isUser: true,
     }))
   } catch {
@@ -277,6 +283,9 @@ function toBackendPreset(p: MicPreset): BackendUserMicPreset {
     airDb: p.airDb,
     hpfHz: p.hpfHz,
     voiceFx: p.voiceFx,
+    pitchSemitones: p.pitchSemitones ?? 0,
+    delayMix: p.delayMix ?? 0,
+    reverbMix: p.reverbMix ?? 0,
   }
 }
 
@@ -340,6 +349,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
             airDb: p.airDb ?? 0,
             hpfHz: p.hpfHz ?? 0,
             voiceFx: p.voiceFx === 'radio' || p.voiceFx === 'megaphone' ? p.voiceFx : 'none',
+            pitchSemitones: p.pitchSemitones ?? 0,
+            delayMix: p.delayMix ?? 0,
+            reverbMix: p.reverbMix ?? 0,
             isUser: true,
           })
         }
@@ -402,6 +414,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       airDb: preset.airDb,
       hpfHz: preset.hpfHz,
       voiceFx: preset.voiceFx,
+      pitchSemitones: preset.pitchSemitones ?? 0,
+      delayMix: preset.delayMix ?? 0,
+      reverbMix: preset.reverbMix ?? 0,
     })
     setAppliedPresetId(preset.id)
     window.setTimeout(() => setAppliedPresetId(null), 1800)
@@ -427,6 +442,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       airDb: mic.airDb,
       hpfHz: mic.hpfHz,
       voiceFx: mic.voiceFx,
+      pitchSemitones: mic.pitchSemitones,
+      delayMix: mic.delayMix,
+      reverbMix: mic.reverbMix,
       isUser: true,
     }
     const updated = [...userPresets, nextPreset]
