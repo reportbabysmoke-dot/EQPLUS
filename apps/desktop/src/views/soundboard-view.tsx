@@ -473,8 +473,8 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
           'Play sound effects & memes straight into your microphone (Discord, OBS, games) with zero virtual cables',
         )}
         actions={
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-sm border border-line bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="whitespace-nowrap border border-line bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted">
               {customPadsCount}/{maxCustomPads} · {maxClipSec}с
             </span>
             <MicProBadge active={micProActive} onClick={() => setProModalOpen(true)} />
@@ -488,10 +488,10 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
                   : t('Остановить воспроизведение', 'Stop playback')
               }
               className={cn(
-                'inline-flex h-9 items-center gap-2 rounded-sm border px-3.5 text-xs font-semibold uppercase tracking-wider transition-colors',
+                'inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3.5 font-pixel text-xs uppercase',
                 activePadId
-                  ? 'border-red-500/60 bg-red-500/15 text-red-300 hover:bg-red-500/25'
-                  : 'border-line bg-panel text-muted opacity-60 hover:opacity-90',
+                  ? 'btn-pixel-red border-hot/70 bg-hot/15 text-hot hover:bg-hot/25'
+                  : 'btn-pixel border-accent/40 bg-raised text-muted opacity-65',
               )}
             >
               <Square className="size-3.5 fill-current" />
@@ -501,9 +501,9 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
               type="button"
               onClick={atPadLimit && !micProActive ? () => setProModalOpen(true) : handleAddFiles}
               disabled={adding}
-              className="inline-flex h-9 items-center gap-2 rounded-sm border border-accent bg-accent px-4 text-xs font-semibold uppercase tracking-wider text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="btn-pixel inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border border-accent bg-accent px-4 font-pixel text-xs uppercase text-base disabled:opacity-50"
             >
-              <Plus className="size-4" strokeWidth={2.5} />
+              <Plus className="size-3.5" strokeWidth={2.5} />
               {adding ? t('Загрузка...', 'Loading...') : t('Добавить звуки', 'Add Sounds')}
             </button>
           </div>
