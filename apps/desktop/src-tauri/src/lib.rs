@@ -8,7 +8,7 @@ use eqplus_core::{
     app_data_root, app_temp_dir, effective_mic_settings, ensure_app_directories,
     load_persisted_state, logs_dir, presets_dir, save_persisted_state, settings_dir,
     AppPreferences, AudioDeviceInfo, EqSettings, InputDeviceInfo, MicSettings, MixerChannelInfo,
-    PersistedState, SoundboardState, TelemetrySnapshot,
+    PersistedState, SoundboardState, TelemetrySnapshot, MIC_PRO_PAYWALL_ENABLED,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -1650,7 +1650,9 @@ async fn pick_and_add_soundboard_pads(
         (limit.saturating_sub(used), guard.pro_unlocked)
     };
     if slots_left == 0 {
-        return Err(if is_pro {
+        return Err(if !MIC_PRO_PAYWALL_ENABLED {
+            "Достигнут лимит: 20 своих звуков.".to_string()
+        } else if is_pro {
             "Достигнут лимит MicPro: 20 своих звуков.".to_string()
         } else {
             "Достигнут лимит (5 своих звуков). С подпиской MicPro — до 20 звуков и до 60 сек!".to_string()

@@ -42,7 +42,7 @@ import {
 import { PageHeader } from '../components/shell/page-header'
 import { Knob } from '../components/ui/knob'
 import { LevelMeter } from '../components/ui/level-meter'
-import { MicProBadge, MicProCrystalIcon, MicProModal } from '../components/ui/mic-pro'
+import { MIC_PRO_PAYWALL_ENABLED, MicProBadge, MicProCrystalIcon, MicProModal } from '../components/ui/mic-pro'
 import { Panel } from '../components/ui/panel'
 import { SelectField } from '../components/ui/select-field'
 import { Switch } from '../components/ui/switch'
@@ -443,7 +443,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const effectiveGateDbfs = computeEffectiveGateDbfs(mic.gateThresholdDb, mic.noiseSuppression)
 
   const applyPreset = (preset: MicPreset) => {
-    const pro = eq.micPro
+    const pro = !MIC_PRO_PAYWALL_ENABLED || eq.micPro
     eq.setMic({
       ...mic,
       inputGainDb: preset.inputGainDb,
@@ -647,7 +647,9 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         description={`${t('Студийная системная обработка входа для Discord, OBS и игр', 'Studio system-wide input processing for Discord, OBS & games')} · ${formattedSpec}`}
         actions={
           <div className="flex items-end gap-3">
-            <MicProBadge active={eq.micPro} onClick={() => setProModalOpen(true)} className="mb-0.5" />
+            {MIC_PRO_PAYWALL_ENABLED && (
+              <MicProBadge active={eq.micPro} onClick={() => setProModalOpen(true)} className="mb-0.5" />
+            )}
             <SelectField
               label={t('Устройство ввода', 'Input device')}
               value={device?.id ?? ''}
@@ -1100,11 +1102,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               formatValue={(v) => `${Math.round(v)}%`}
               onChange={(deesser) => eq.setMic({ ...mic, deesser })}
             />
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
+            <ProKnobGate locked={MIC_PRO_PAYWALL_ENABLED && !eq.micPro} onUnlock={() => setProModalOpen(true)}>
               <Knob
                 label={t('Питч', 'Pitch')}
                 size={60}
-                value={eq.micPro ? (mic.pitchSemitones ?? 0) : 0}
+                value={!MIC_PRO_PAYWALL_ENABLED || eq.micPro ? (mic.pitchSemitones ?? 0) : 0}
                 min={-12}
                 max={12}
                 step={0.5}
@@ -1140,11 +1142,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               defaultValue={0}
               onChange={(airDb) => eq.setMic({ ...mic, airDb })}
             />
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
+            <ProKnobGate locked={MIC_PRO_PAYWALL_ENABLED && !eq.micPro} onUnlock={() => setProModalOpen(true)}>
               <Knob
                 label={t('Делей', 'Delay')}
                 size={60}
-                value={eq.micPro ? (mic.delayMix ?? 0) : 0}
+                value={!MIC_PRO_PAYWALL_ENABLED || eq.micPro ? (mic.delayMix ?? 0) : 0}
                 min={0}
                 max={100}
                 step={5}
@@ -1153,11 +1155,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 onChange={(delayMix) => eq.setMic({ ...mic, delayMix })}
               />
             </ProKnobGate>
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
+            <ProKnobGate locked={MIC_PRO_PAYWALL_ENABLED && !eq.micPro} onUnlock={() => setProModalOpen(true)}>
               <Knob
                 label={t('Реверб', 'Reverb')}
                 size={60}
-                value={eq.micPro ? (mic.reverbMix ?? 0) : 0}
+                value={!MIC_PRO_PAYWALL_ENABLED || eq.micPro ? (mic.reverbMix ?? 0) : 0}
                 min={0}
                 max={100}
                 step={5}
@@ -1392,12 +1394,14 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
         </Panel>
       </div>
 
-      <MicProModal
-        open={proModalOpen}
-        onClose={() => setProModalOpen(false)}
-        active={eq.micPro}
-        onTogglePreview={(next) => void eq.setMicPro(next)}
-      />
+      {MIC_PRO_PAYWALL_ENABLED && (
+        <MicProModal
+          open={proModalOpen}
+          onClose={() => setProModalOpen(false)}
+          active={eq.micPro}
+          onTogglePreview={(next) => void eq.setMicPro(next)}
+        />
+      )}
     </div>
   )
 }

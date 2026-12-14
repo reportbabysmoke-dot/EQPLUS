@@ -290,11 +290,14 @@ impl Default for PersistedState {
     }
 }
 
+/// Глобальный рубильник подписки `MicPro` (при `false` весь функционал открыт бесплатно).
+pub const MIC_PRO_PAYWALL_ENABLED: bool = false;
+
 /// Возвращает настройки микрофона с учётом подписки `MicPro`:
 /// базовый студийный каскад (AI-шумодав, гейт, HPF, компрессор, де-эссер, тон, Рация/Мегафон) бесплатен;
 /// Питч, Делей и Реверб открываются с `MicPro`.
 pub fn effective_mic_settings(mic: &MicSettings, mic_pro: bool) -> MicSettings {
-    if mic_pro {
+    if !MIC_PRO_PAYWALL_ENABLED || mic_pro {
         return mic.clone();
     }
     let mut out = mic.clone();
@@ -376,7 +379,7 @@ pub struct SoundboardState {
 
 impl SoundboardState {
     pub fn max_custom_pads(&self) -> usize {
-        if self.pro_unlocked {
+        if !MIC_PRO_PAYWALL_ENABLED || self.pro_unlocked {
             PRO_MAX_SOUNDBOARD_PADS
         } else {
             FREE_MAX_SOUNDBOARD_PADS
@@ -384,7 +387,7 @@ impl SoundboardState {
     }
 
     pub fn max_clip_seconds(&self) -> u32 {
-        if self.pro_unlocked {
+        if !MIC_PRO_PAYWALL_ENABLED || self.pro_unlocked {
             PRO_MAX_CLIP_SECONDS
         } else {
             FREE_MAX_CLIP_SECONDS

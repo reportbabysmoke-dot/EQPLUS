@@ -3,6 +3,9 @@ import { cn } from '../../lib/cn'
 import { useT } from '../../lib/i18n'
 import { Switch } from './switch'
 
+/** Глобальный рубильник UI подписки MicPro (false — скрыта, весь функционал открыт). */
+export const MIC_PRO_PAYWALL_ENABLED = false
+
 /** Хромированная кристаллическая иконка-эмблема MicPro. */
 export function MicProCrystalIcon({ className, active = false }: { className?: string; active?: boolean }) {
   return (

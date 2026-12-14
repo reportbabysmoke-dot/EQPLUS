@@ -30,7 +30,7 @@ import {
   type SoundboardState,
 } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
-import { MicProBadge, MicProModal } from '../components/ui/mic-pro'
+import { MIC_PRO_PAYWALL_ENABLED, MicProBadge, MicProModal } from '../components/ui/mic-pro'
 import { Panel } from '../components/ui/panel'
 import { Switch } from '../components/ui/switch'
 
@@ -179,19 +179,24 @@ type RingSliderProps = {
   min?: number
   max?: number
   step?: number
+  defaultValue?: number
   onChange: (value: number) => void
   title?: string
   compact?: boolean
 }
 
 /** Ползунок в стиле мини-микшера (кольцо с обводкой + акцентный центр). */
-function RingSlider({ value, min = 0, max = 150, step = 1, onChange, title, compact = false }: RingSliderProps) {
+function RingSlider({ value, min = 0, max = 150, step = 1, defaultValue = 100, onChange, title, compact = false }: RingSliderProps) {
   const clamped = Math.max(min, Math.min(max, value))
   const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0
 
   return (
     <div
       title={title}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onChange(Math.max(min, Math.min(max, defaultValue)))
+      }}
       onWheel={(e) => {
         e.preventDefault()
         const dir = e.deltaY < 0 ? 1 : -1
@@ -205,7 +210,7 @@ function RingSlider({ value, min = 0, max = 150, step = 1, onChange, title, comp
     >
       <div className={cn('relative w-full overflow-hidden rounded-full bg-base/90 border border-line/70', compact ? 'h-1.5' : 'h-2')}>
         <div
-          className="h-full rounded-full bg-accent/70 transition-[width] duration-75"
+          className="h-full rounded-full bg-accent/70"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -520,7 +525,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
   const micApo = eq.micApoStatus
   const micApoReady = Boolean(micApo?.attachedToDevice && micApo?.dllInstalled && !micApo?.dllOutdated)
-  const micProActive = eq.micPro
+  const micProActive = !MIC_PRO_PAYWALL_ENABLED || eq.micPro
   const customPadsCount = sb.pads.filter((p) => !p.builtin).length
   const maxCustomPads = micProActive ? PRO_MAX_PADS : FREE_MAX_PADS
   const maxClipSec = micProActive ? PRO_MAX_SEC : FREE_MAX_SEC
@@ -542,7 +547,9 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
             <span className="whitespace-nowrap border border-line bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted">
               {customPadsCount}/{maxCustomPads} · {maxClipSec}с
             </span>
-            <MicProBadge active={micProActive} onClick={() => setProModalOpen(true)} />
+            {MIC_PRO_PAYWALL_ENABLED && (
+              <MicProBadge active={micProActive} onClick={() => setProModalOpen(true)} />
+            )}
             <button
               type="button"
               onClick={handleStop}
@@ -917,7 +924,12 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted/80">
         <span>
-          {micProActive
+          {!MIC_PRO_PAYWALL_ENABLED
+            ? t(
+                'До 20 своих звуков (MP3, WAV, OGG, FLAC, M4A) длиной до 60 сек. Идут после шумодава и гейта.',
+                'Up to 20 custom sounds (MP3, WAV, OGG, FLAC, M4A) up to 60s. Mixed post-RNNoise & gate.',
+              )
+            : micProActive
             ? t(
                 'MicPro активен: до 20 своих звуков (MP3, WAV, OGG, FLAC, M4A) длиной до 60 сек. Идут после шумодава и гейта.',
                 'MicPro active: up to 20 custom sounds (MP3, WAV, OGG, FLAC, M4A) up to 60s. Mixed post-RNNoise & gate.',
@@ -932,16 +944,18 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
         </span>
       </div>
 
-      <MicProModal
-        open={proModalOpen}
-        onClose={() => setProModalOpen(false)}
-        active={micProActive}
-        onTogglePreview={(next) => {
-          void eq.setMicPro(next)
-          setSb((prev) => ({ ...prev, proUnlocked: next }))
-        }}
-        customPadsCount={customPadsCount}
-      />
+      {MIC_PRO_PAYWALL_ENABLED && (
+        <MicProModal
+          open={proModalOpen}
+          onClose={() => setProModalOpen(false)}
+          active={micProActive}
+          onTogglePreview={(next) => {
+            void eq.setMicPro(next)
+            setSb((prev) => ({ ...prev, proUnlocked: next }))
+          }}
+          customPadsCount={customPadsCount}
+        />
+      )}
 
       <style>{`
         @keyframes sbProgress {
