@@ -1,4 +1,4 @@
-import { Check, Layers, Sliders, Volume2, X } from 'lucide-react'
+import { Check, Sparkles, Volume2, Waves, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { useT } from '../../lib/i18n'
 import { Switch } from './switch'
@@ -128,27 +128,27 @@ export function MicProModal({ open, onClose, active, onTogglePreview, customPads
 
   const perks = [
     {
-      icon: Sliders,
-      title: t('Тон голоса и пространство', 'Voice Space & Studio Tone'),
+      icon: Waves,
+      title: t('Питч, Делей и Реверб в реальном времени', 'Real-time Pitch, Delay & Reverb'),
       desc: t(
-        'Питч, Делей, Реверб + Де-эссер и 3-полосный тембр (Теплота, Чёткость, Воздух)',
-        'Pitch, Delay, Reverb + De-esser and 3-band tone (Warmth, Presence, Air)',
+        'Изменение тональности голоса, эхо и объём пространства для Discord, OBS, Telegram и игр',
+        'Live vocal pitch shifting, delay & room reverb for Discord, OBS, Telegram and games',
       ),
     },
     {
       icon: Volume2,
-      title: t('Саундборд 20 звуков · до 60 сек', 'Soundboard 20 Clips · up to 60s'),
+      title: t('Саундборд до 20 звуков · до 60 сек', 'Soundboard up to 20 Clips · up to 60s'),
       desc: t(
-        'До 20 своих аудиофайлов и полная длина до минуты вместо базовых 5 / 10 сек',
-        'Up to 20 custom audio pads & full 60s clips instead of 5 pads / 10s',
+        'В 4 раза больше своих звуков и полная длина треков до минуты вместо 5 / 10 сек',
+        '4x more custom audio pads & full 60s clip playback instead of 5 pads / 10s',
       ),
     },
     {
-      icon: Layers,
-      title: t('Личные пресеты микрофона', 'Custom Microphone Presets'),
+      icon: Sparkles,
+      title: t('Все будущие эффекты MicPro', 'All upcoming MicPro FX'),
       desc: t(
-        'Сохранение, перезапись и переключение готовых связок под разные задачи и игры',
-        'Save, overwrite and switch custom vocal presets in one click',
+        'Новые голосовые модуляции и фишки саундборда автоматически откроются в подписке',
+        'New voice effects and soundboard features unlock automatically',
       ),
     },
   ]
@@ -241,8 +241,8 @@ export function MicProModal({ open, onClose, active, onTogglePreview, customPads
                 {/* Что уже доступно без подписки */}
                 <div className="relative mt-4 rounded-sm border border-slate-800/90 bg-black/40 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
                   {t(
-                    'Весь эквалайзер, AI-шумодав (RNNoise), компрессор, Рация, Мегафон и 5 звуков (10с) работают без подписки.',
-                    'System EQ, AI Noise Suppression (RNNoise), Compressor, Radio, Megaphone & 5 pads (10s) are always unlocked.',
+                    'Студийный каскад (EQ голоса, компрессор, де-эссер, AI-шумодав, Рация, Мегафон, пресеты) и 5 звуков (10с) доступны без подписки.',
+                    'Studio voice EQ, Compressor, De-esser, AI Noise Suppression, Radio, Megaphone, presets & 5 pads (10s) are unlocked without a plan.',
                   )}
                   {typeof customPadsCount === 'number' && !active && (
                     <span className="ml-1 font-mono text-slate-300">({customPadsCount}/5)</span>

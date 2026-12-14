@@ -541,11 +541,7 @@ fn list_mic_preset_files() -> Vec<UserMicPresetFile> {
 }
 
 #[tauri::command]
-fn save_mic_preset_file(state: State<'_, AppState>, preset: UserMicPresetFile) -> Result<String, String> {
-    let mic_pro = state.persisted.lock().map(|g| g.mic_pro).unwrap_or(false);
-    if !mic_pro {
-        return Err("Личные пресеты микрофона доступны с подпиской MicPro.".to_string());
-    }
+fn save_mic_preset_file(preset: UserMicPresetFile) -> Result<String, String> {
     let dir = mic_presets_dir().ok_or_else(|| "Не найдена папка пресетов микрофона".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file_path = dir.join(format!("{}.json", sanitize_preset_filename(&preset.id)));

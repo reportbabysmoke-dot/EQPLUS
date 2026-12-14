@@ -451,10 +451,10 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
       noiseSuppression: preset.noiseSuppression,
       echoCancellation: preset.echoCancellation,
       compressor: preset.compressor,
-      deesser: pro ? preset.deesser : 0,
-      warmthDb: pro ? preset.warmthDb : 0,
-      presenceDb: pro ? preset.presenceDb : 0,
-      airDb: pro ? preset.airDb : 0,
+      deesser: preset.deesser,
+      warmthDb: preset.warmthDb,
+      presenceDb: preset.presenceDb,
+      airDb: preset.airDb,
       hpfHz: preset.hpfHz,
       voiceFx: preset.voiceFx,
       pitchSemitones: pro ? (preset.pitchSemitones ?? 0) : 0,
@@ -466,11 +466,6 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   }
 
   const handleSaveCustomPreset = () => {
-    if (!eq.micPro) {
-      setCreatingPreset(false)
-      setProModalOpen(true)
-      return
-    }
     const clean = draftPresetName.trim()
     if (!clean) return
     const nextPreset: MicPreset = {
@@ -509,10 +504,6 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   }
 
   const handleUpdateCurrentPreset = () => {
-    if (!eq.micPro) {
-      setProModalOpen(true)
-      return
-    }
     if (!activePreset.isUser) return
     const updatedPreset: MicPreset = {
       ...activePreset,
@@ -967,23 +958,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 />
                 <button
                   type="button"
-                  onClick={() => (eq.micPro ? setCreatingPreset(true) : setProModalOpen(true))}
-                  title={
-                    eq.micPro
-                      ? t('Сохранить текущие настройки микрофона как свой пресет', 'Save current mic settings as a custom preset')
-                      : t('Личные пресеты микрофона доступны с подпиской MicPro', 'Custom mic presets require MicPro')
-                  }
-                  className={cn(
-                    'btn-pixel relative flex h-9 w-9 items-center justify-center border bg-raised',
-                    eq.micPro
-                      ? 'border-accent/40 text-accent hover:border-accent hover:text-fg'
-                      : 'border-slate-500/50 text-slate-300 hover:border-slate-300',
-                  )}
+                  onClick={() => setCreatingPreset(true)}
+                  title={t('Сохранить текущие настройки микрофона как свой пресет', 'Save current mic settings as a custom preset')}
+                  className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent hover:border-accent hover:text-fg"
                 >
                   <Plus className="size-4" aria-hidden="true" />
-                  {!eq.micPro && (
-                    <MicProCrystalIcon className="pointer-events-none absolute -right-1 -top-1 size-3" />
-                  )}
                 </button>
                 {activePreset.isUser && (
                   <>
@@ -1110,19 +1089,17 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               formatValue={(v) => `${Math.round(v)}%`}
               onChange={(compressor) => eq.setMic({ ...mic, compressor })}
             />
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
-              <Knob
-                label={t('Де-эссер', 'De-Esser')}
-                size={60}
-                value={eq.micPro ? mic.deesser : 0}
-                min={0}
-                max={100}
-                step={5}
-                defaultValue={0}
-                formatValue={(v) => `${Math.round(v)}%`}
-                onChange={(deesser) => eq.setMic({ ...mic, deesser })}
-              />
-            </ProKnobGate>
+            <Knob
+              label={t('Де-эссер', 'De-Esser')}
+              size={60}
+              value={mic.deesser}
+              min={0}
+              max={100}
+              step={5}
+              defaultValue={0}
+              formatValue={(v) => `${Math.round(v)}%`}
+              onChange={(deesser) => eq.setMic({ ...mic, deesser })}
+            />
             <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
               <Knob
                 label={t('Питч', 'Pitch')}
@@ -1136,39 +1113,33 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 onChange={(pitchSemitones) => eq.setMic({ ...mic, pitchSemitones })}
               />
             </ProKnobGate>
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
-              <Knob
-                label={t('Теплота', 'Warmth')}
-                size={60}
-                value={eq.micPro ? mic.warmthDb : 0}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(warmthDb) => eq.setMic({ ...mic, warmthDb })}
-              />
-            </ProKnobGate>
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
-              <Knob
-                label={t('Чёткость', 'Presence')}
-                size={60}
-                value={eq.micPro ? mic.presenceDb : 0}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(presenceDb) => eq.setMic({ ...mic, presenceDb })}
-              />
-            </ProKnobGate>
-            <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
-              <Knob
-                label={t('Воздух', 'Air')}
-                size={60}
-                value={eq.micPro ? mic.airDb : 0}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                onChange={(airDb) => eq.setMic({ ...mic, airDb })}
-              />
-            </ProKnobGate>
+            <Knob
+              label={t('Теплота', 'Warmth')}
+              size={60}
+              value={mic.warmthDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(warmthDb) => eq.setMic({ ...mic, warmthDb })}
+            />
+            <Knob
+              label={t('Чёткость', 'Presence')}
+              size={60}
+              value={mic.presenceDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(presenceDb) => eq.setMic({ ...mic, presenceDb })}
+            />
+            <Knob
+              label={t('Воздух', 'Air')}
+              size={60}
+              value={mic.airDb}
+              min={-12}
+              max={12}
+              defaultValue={0}
+              onChange={(airDb) => eq.setMic({ ...mic, airDb })}
+            />
             <ProKnobGate locked={!eq.micPro} onUnlock={() => setProModalOpen(true)}>
               <Knob
                 label={t('Делей', 'Delay')}

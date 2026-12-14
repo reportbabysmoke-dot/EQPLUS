@@ -291,17 +291,13 @@ impl Default for PersistedState {
 }
 
 /// Возвращает настройки микрофона с учётом подписки `MicPro`:
-/// AI-шумодав (RNNoise), гейт, HPF, компрессор, Рация и Мегафон бесплатны;
-/// Питч, Делей, Реверб, Де-эссер и 3-полосный тембр открываются с `MicPro`.
+/// базовый студийный каскад (AI-шумодав, гейт, HPF, компрессор, де-эссер, тон, Рация/Мегафон) бесплатен;
+/// Питч, Делей и Реверб открываются с `MicPro`.
 pub fn effective_mic_settings(mic: &MicSettings, mic_pro: bool) -> MicSettings {
     if mic_pro {
         return mic.clone();
     }
     let mut out = mic.clone();
-    out.deesser = 0.0;
-    out.warmth_db = 0.0;
-    out.presence_db = 0.0;
-    out.air_db = 0.0;
     out.pitch_semitones = 0.0;
     out.delay_mix = 0.0;
     out.reverb_mix = 0.0;
