@@ -72,7 +72,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ1Q0I5NzI4M0I1MDMwOEYKUldTUE1GQTdLSmZMUldjVUNvTEdPOHdzMHRHZzFFTFpGZzU3RWlDbWlOMjJiMHF2Y1BoeHJ5K1EK",
       "endpoints": [
-        "https://github.com/reportbabysmoke-dot/EQPLUS/releases/latest/download/latest.json"
+        "https://github.com/reportbabysmoke-dot/EQPLUS-releases/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

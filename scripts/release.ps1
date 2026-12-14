@@ -129,7 +129,7 @@ $latestObj = @{
     platforms = @{
         "windows-x86_64" = @{
             signature = $sigContent
-            url       = "https://github.com/reportbabysmoke-dot/EQPLUS/releases/download/$tag/$assetName"
+            url       = "https://github.com/reportbabysmoke-dot/EQPLUS-releases/releases/download/$tag/$assetName"
         }
     }
 }
@@ -146,7 +146,7 @@ try {
     $published = $false
     for ($attempt = 1; $attempt -le 4; $attempt++) {
         gh release create $tag $uploadExe $uploadSig $latestJsonPath `
-            --repo reportbabysmoke-dot/EQPLUS `
+            --repo reportbabysmoke-dot/EQPLUS-releases `
             --title "EQPlus by RBS $tag" `
             --notes $releaseNotes
         if ($LASTEXITCODE -eq 0) {
@@ -163,4 +163,4 @@ try {
     Remove-Item $uploadExe, $uploadSig, $latestJsonPath -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "`nГотово! Релиз $tag опубликован: https://github.com/reportbabysmoke-dot/EQPLUS/releases/tag/$tag" -ForegroundColor Green
+Write-Host "`nГотово! Релиз $tag опубликован: https://github.com/reportbabysmoke-dot/EQPLUS-releases/releases/tag/$tag" -ForegroundColor Green
