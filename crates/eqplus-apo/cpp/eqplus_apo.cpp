@@ -305,14 +305,29 @@ public:
         , m_lastVersion(0)
         , m_lastSbTriggerId(0)
         , m_sbInitialized(false)
-        , m_lastConfigPollMs(0)
-        , m_lastHeartbeatMs(0)
+        , m_cfgSeq(0)
+        , m_rtAppliedCfgSeq(0)
+        , m_micCfgSeq(0)
+        , m_rtAppliedMicSeq(0)
+        , m_sbState(0)
+        , m_sbPendingFrames(0)
+        , m_sbPendingRate(48000)
+        , m_sbPendingCh(1)
+        , m_sbPendingGain(1.0f)
+        , m_sbPendingStop(false)
+        , m_workerThread(nullptr)
+        , m_stopEvent(nullptr)
+        , m_lastAudioTickMs(0)
+        , m_lastHeartbeatTickMs(0)
         , m_framesProcessed(0)
     {
+        std::memset(&m_sharedCfg, 0, sizeof(m_sharedCfg));
+        std::memset(&m_sharedMicCfg, 0, sizeof(m_sharedMicCfg));
         g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
     }
 
     ~EQPlusAPO() {
+        stopIpcWorker();
         if (m_dsp) {
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
@@ -385,13 +400,11 @@ public:
             if (m_isMic && m_micDsp) {
                 eqplus_mic_dsp_destroy(m_micDsp);
                 m_micDsp = eqplus_mic_dsp_create(m_sampleRate, m_channels);
-                m_lastVersion = 0;
-                pollLiveConfig(true);
+                m_rtAppliedMicSeq = 0;
             } else if (!m_isMic && m_dsp) {
                 eqplus_dsp_destroy(m_dsp);
                 m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
-                m_lastVersion = 0;
-                pollLiveConfig(true);
+                m_rtAppliedCfgSeq = 0;
             }
         }
         return S_OK;
@@ -486,6 +499,7 @@ public:
         if (m_sampleRate < 8000.0f) m_sampleRate = 48000.0f;
         if (m_channels == 0 || m_channels > 8) m_channels = 2;
 
+        stopIpcWorker();
         if (m_dsp) {
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
@@ -500,11 +514,18 @@ public:
             m_dsp = eqplus_dsp_create(m_sampleRate, m_channels);
         }
         m_lastVersion = 0;
-        m_lastConfigPollMs = 0;
+        m_rtAppliedCfgSeq = 0;
+        m_rtAppliedMicSeq = 0;
+        m_sbState.store(0, std::memory_order_relaxed);
         m_loggedFirstProcess = false;
+        m_lastAudioTickMs.store(GetTickCount64(), std::memory_order_relaxed);
         m_bIsLocked = true;
+
+        // Читаем начальную конфигурацию синхронно до старта RT-потока и запускаем фоновый IPC-поток
         pollLiveConfig(true);
+        applyPendingConfigOnRtThread();
         writeHeartbeat(GetTickCount64());
+        startIpcWorker();
 
         char buf[128];
         std::snprintf(buf, sizeof(buf), "LockForProcess OK (sr=%.0f, ch=%u)", m_sampleRate, m_channels);
@@ -514,6 +535,7 @@ public:
 
     STDMETHODIMP UnlockForProcess() override {
         m_bIsLocked = false;
+        stopIpcWorker();
         if (m_dsp) {
             eqplus_dsp_destroy(m_dsp);
             m_dsp = nullptr;
@@ -552,11 +574,10 @@ public:
         const UINT32 frames = inConn->u32ValidFrameCount;
         outConn->u32ValidFrameCount = frames;
 
+        // Строго lock-free и без дискового I/O на аудио-потоке реального времени!
+        applyPendingConfigOnRtThread();
         const uint64_t nowMs = GetTickCount64();
-        if (nowMs - m_lastConfigPollMs >= 30) {
-            m_lastConfigPollMs = nowMs;
-            pollLiveConfig(false);
-        }
+        m_lastAudioTickMs.store(nowMs, std::memory_order_relaxed);
 
         const bool sbPlaying = m_isMic && m_micDsp && (eqplus_mic_sb_is_playing(m_micDsp) != 0);
         if ((inConn->u32BufferFlags == BUFFER_SILENT && !sbPlaying) || frames == 0) {
@@ -567,10 +588,6 @@ public:
                     0,
                     static_cast<size_t>(frames) * m_channels * sizeof(float)
                 );
-            }
-            if (nowMs - m_lastHeartbeatMs >= 1000) {
-                m_lastHeartbeatMs = nowMs;
-                writeHeartbeat(nowMs);
             }
             return;
         }
@@ -599,11 +616,7 @@ public:
             eqplus_dsp_process(m_dsp, outBuf, frames, m_channels);
         }
 
-        m_framesProcessed += frames;
-        if (nowMs - m_lastHeartbeatMs >= 1000) {
-            m_lastHeartbeatMs = nowMs;
-            writeHeartbeat(nowMs);
-        }
+        m_framesProcessed.fetch_add(frames, std::memory_order_relaxed);
     }
 
     // IAudioSystemEffects2
@@ -676,6 +689,98 @@ private:
         return S_FALSE;
     }
 
+    static DWORD WINAPI ipcWorkerProc(LPVOID param) {
+        auto* self = static_cast<EQPlusAPO*>(param);
+        self->ipcWorkerLoop();
+        return 0;
+    }
+
+    void startIpcWorker() {
+        if (m_workerThread) return;
+        m_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!m_stopEvent) return;
+        m_lastHeartbeatTickMs = GetTickCount64();
+        m_workerThread = CreateThread(nullptr, 0, &EQPlusAPO::ipcWorkerProc, this, 0, nullptr);
+        if (m_workerThread) {
+            SetThreadPriority(m_workerThread, THREAD_PRIORITY_BELOW_NORMAL);
+        } else {
+            CloseHandle(m_stopEvent);
+            m_stopEvent = nullptr;
+        }
+    }
+
+    void stopIpcWorker() {
+        if (m_stopEvent) {
+            SetEvent(m_stopEvent);
+        }
+        if (m_workerThread) {
+            WaitForSingleObject(m_workerThread, 3000);
+            CloseHandle(m_workerThread);
+            m_workerThread = nullptr;
+        }
+        if (m_stopEvent) {
+            CloseHandle(m_stopEvent);
+            m_stopEvent = nullptr;
+        }
+    }
+
+    void ipcWorkerLoop() {
+        while (m_stopEvent && WaitForSingleObject(m_stopEvent, 30) == WAIT_TIMEOUT) {
+            pollLiveConfig(false);
+            const uint64_t nowMs = GetTickCount64();
+            if (nowMs - m_lastHeartbeatTickMs >= 1000) {
+                m_lastHeartbeatTickMs = nowMs;
+                const uint64_t lastAudio = m_lastAudioTickMs.load(std::memory_order_relaxed);
+                if (nowMs - lastAudio <= 2500) {
+                    writeHeartbeat(nowMs);
+                }
+            }
+        }
+    }
+
+    void applyPendingConfigOnRtThread() {
+        if (m_isMic) {
+            if (m_micDsp) {
+                const uint32_t s1 = m_micCfgSeq.load(std::memory_order_acquire);
+                if ((s1 & 1u) == 0u && s1 != m_rtAppliedMicSeq) {
+                    const LiveMicDspConfig localCfg = m_sharedMicCfg;
+                    std::atomic_thread_fence(std::memory_order_acquire);
+                    if (s1 == m_micCfgSeq.load(std::memory_order_relaxed) && localCfg.magic == LIVE_MIC_MAGIC) {
+                        eqplus_mic_dsp_update(m_micDsp, &localCfg);
+                        m_rtAppliedMicSeq = s1;
+                    }
+                }
+                if (m_sbState.load(std::memory_order_acquire) == 1u) {
+                    if (m_sbPendingStop || m_sbPendingFrames == 0) {
+                        eqplus_mic_sb_stop(m_micDsp);
+                    } else if (!m_sbScratch.empty()) {
+                        eqplus_mic_sb_play(
+                            m_micDsp,
+                            m_sbScratch.data(),
+                            m_sbPendingFrames,
+                            m_sbPendingRate,
+                            m_sbPendingCh,
+                            m_sbPendingGain
+                        );
+                    }
+                    m_sbState.store(0, std::memory_order_release);
+                }
+            }
+            return;
+        }
+
+        if (!m_dsp) return;
+        const uint32_t s1 = m_cfgSeq.load(std::memory_order_acquire);
+        if ((s1 & 1u) == 0u && s1 != m_rtAppliedCfgSeq) {
+            const LiveDspConfig localCfg = m_sharedCfg;
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (s1 == m_cfgSeq.load(std::memory_order_relaxed) && localCfg.magic == LIVE_DSP_MAGIC) {
+                eqplus_dsp_update(m_dsp, &localCfg);
+                m_rtAppliedCfgSeq = s1;
+            }
+        }
+    }
+
     void pollLiveConfig(bool force) {
         if (m_isMic) {
             if (!m_micDsp) return;
@@ -688,17 +793,20 @@ private:
                 FILE_ATTRIBUTE_NORMAL,
                 nullptr
             );
-            if (hFile == INVALID_HANDLE_VALUE) return;
+            if (hFile != INVALID_HANDLE_VALUE) {
+                LiveMicDspConfig cfg{};
+                DWORD bytesRead = 0;
+                BOOL ok = ReadFile(hFile, &cfg, sizeof(cfg), &bytesRead, nullptr);
+                CloseHandle(hFile);
 
-            LiveMicDspConfig cfg{};
-            DWORD bytesRead = 0;
-            BOOL ok = ReadFile(hFile, &cfg, sizeof(cfg), &bytesRead, nullptr);
-            CloseHandle(hFile);
-
-            if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_MIC_MAGIC) {
-                if (force || cfg.version != m_lastVersion) {
-                    m_lastVersion = cfg.version;
-                    eqplus_mic_dsp_update(m_micDsp, &cfg);
+                if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_MIC_MAGIC) {
+                    if (force || cfg.version != m_lastVersion) {
+                        m_lastVersion = cfg.version;
+                        const uint32_t s = m_micCfgSeq.load(std::memory_order_relaxed);
+                        m_micCfgSeq.store(s + 1, std::memory_order_release);
+                        m_sharedMicCfg = cfg;
+                        m_micCfgSeq.store(s + 2, std::memory_order_release);
+                    }
                 }
             }
             pollSoundboardClip(force);
@@ -725,13 +833,19 @@ private:
         if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_DSP_MAGIC) {
             if (force || cfg.version != m_lastVersion) {
                 m_lastVersion = cfg.version;
-                eqplus_dsp_update(m_dsp, &cfg);
+                const uint32_t s = m_cfgSeq.load(std::memory_order_relaxed);
+                m_cfgSeq.store(s + 1, std::memory_order_release);
+                m_sharedCfg = cfg;
+                m_cfgSeq.store(s + 2, std::memory_order_release);
             }
         }
     }
 
     void pollSoundboardClip(bool ignoreExisting) {
         if (!m_isMic || !m_micDsp) return;
+        // Пока RT-поток не забрал предыдущий триггер саундборда, буфер трогать нельзя.
+        if (!ignoreExisting && m_sbState.load(std::memory_order_acquire) != 0u) return;
+
         HANDLE hFile = CreateFileW(
             SOUNDBOARD_CLIP_PATH,
             GENERIC_READ,
@@ -769,7 +883,9 @@ private:
 
         if (hdr.stop_flag != 0 || hdr.frame_count == 0) {
             CloseHandle(hFile);
-            eqplus_mic_sb_stop(m_micDsp);
+            m_sbPendingStop = true;
+            m_sbPendingFrames = 0;
+            m_sbState.store(1, std::memory_order_release);
             return;
         }
 
@@ -786,7 +902,12 @@ private:
 
         if (readOk && payloadRead >= ch * sizeof(float)) {
             const uint32_t gotFrames = static_cast<uint32_t>(payloadRead / (ch * sizeof(float)));
-            eqplus_mic_sb_play(m_micDsp, m_sbScratch.data(), gotFrames, hdr.sample_rate, ch, hdr.gain);
+            m_sbPendingStop = false;
+            m_sbPendingFrames = gotFrames;
+            m_sbPendingRate = hdr.sample_rate;
+            m_sbPendingCh = ch;
+            m_sbPendingGain = hdr.gain;
+            m_sbState.store(1, std::memory_order_release);
         }
     }
 
@@ -807,7 +928,7 @@ private:
         hb.sample_rate = static_cast<uint32_t>(m_sampleRate);
         hb.channels = m_channels;
         hb._pad = 0;
-        hb.frames_processed = m_framesProcessed;
+        hb.frames_processed = m_framesProcessed.load(std::memory_order_relaxed);
         hb.last_tick_ms = nowMs;
 
         DWORD written = 0;
@@ -815,23 +936,37 @@ private:
         CloseHandle(hFile);
     }
 
-    std::atomic<long>   m_refCount;
-    IUnknown*           m_pUnkOuter;
-    bool                m_isMic;
-    bool                m_bIsInitialized;
-    bool                m_bIsLocked;
-    bool                m_loggedFirstProcess;
-    EqPlusApoHandle*    m_dsp;
-    EqPlusMicApoHandle* m_micDsp;
-    float               m_sampleRate;
-    uint32_t            m_channels;
-    uint32_t            m_lastVersion;
-    uint32_t            m_lastSbTriggerId;
-    bool                m_sbInitialized;
-    std::vector<float>  m_sbScratch;
-    uint64_t            m_lastConfigPollMs;
-    uint64_t            m_lastHeartbeatMs;
-    uint64_t            m_framesProcessed;
+    std::atomic<long>     m_refCount;
+    IUnknown*             m_pUnkOuter;
+    bool                  m_isMic;
+    bool                  m_bIsInitialized;
+    bool                  m_bIsLocked;
+    bool                  m_loggedFirstProcess;
+    EqPlusApoHandle*      m_dsp;
+    EqPlusMicApoHandle*   m_micDsp;
+    float                 m_sampleRate;
+    uint32_t              m_channels;
+    uint32_t              m_lastVersion;
+    uint32_t              m_lastSbTriggerId;
+    bool                  m_sbInitialized;
+    std::vector<float>    m_sbScratch;
+    std::atomic<uint32_t> m_cfgSeq;
+    LiveDspConfig         m_sharedCfg;
+    uint32_t              m_rtAppliedCfgSeq;
+    std::atomic<uint32_t> m_micCfgSeq;
+    LiveMicDspConfig      m_sharedMicCfg;
+    uint32_t              m_rtAppliedMicSeq;
+    std::atomic<uint32_t> m_sbState;
+    uint32_t              m_sbPendingFrames;
+    uint32_t              m_sbPendingRate;
+    uint32_t              m_sbPendingCh;
+    float                 m_sbPendingGain;
+    bool                  m_sbPendingStop;
+    HANDLE                m_workerThread;
+    HANDLE                m_stopEvent;
+    std::atomic<uint64_t> m_lastAudioTickMs;
+    uint64_t              m_lastHeartbeatTickMs;
+    std::atomic<uint64_t> m_framesProcessed;
 };
 
 class EQPlusClassFactory final : public IClassFactory {
