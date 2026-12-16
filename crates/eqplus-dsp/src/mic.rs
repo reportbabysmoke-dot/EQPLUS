@@ -179,60 +179,218 @@ struct MicChannelFilters {
     fx_mid: BiquadState,
 }
 
-const PITCH_BUF_SIZE: usize = 4096;
+const PITCH_BUF_SIZE: usize = 8192;
 const PITCH_BUF_MASK: usize = PITCH_BUF_SIZE - 1;
 
-/// Гранулярный dual-tap pitch-shifter в реальном времени (без аллокаций).
+/// Фазово-синхронизированный WSOLA pitch-shifter в реальном времени (без аллокаций и эффекта «вентилятора»).
 struct PitchChannelState {
     buf: Box<[f32; PITCH_BUF_SIZE]>,
     write_pos: usize,
-    phase: f32,
-    window_len: f32,
+    delay_a: f32,
+    delay_b: f32,
+    xfade_pos: usize,
+    xfade_len: usize,
+    xfading: bool,
+    corr_len: usize,
+    search_range: usize,
+    min_delay: f32,
+    max_delay: f32,
 }
 
 impl PitchChannelState {
     fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.clamp(8000.0, 192_000.0);
+        let min_delay = (sr * 0.0025).clamp(48.0, 480.0);
+        let max_delay = (sr * 0.044).clamp(768.0, 4200.0);
+        let xfade_len = ((sr * 0.011) as usize).clamp(128, 1200);
+        let corr_len = ((sr * 0.008) as usize).clamp(96, 800);
+        let search_range = ((sr * 0.014) as usize).clamp(160, 1400);
+        let mid_delay = 0.5 * (min_delay + max_delay);
         Self {
             buf: Box::new([0.0; PITCH_BUF_SIZE]),
             write_pos: 0,
-            phase: 0.0,
-            window_len: (sample_rate * 0.045).clamp(512.0, 2400.0),
+            delay_a: mid_delay,
+            delay_b: mid_delay,
+            xfade_pos: 0,
+            xfade_len,
+            xfading: false,
+            corr_len,
+            search_range,
+            min_delay,
+            max_delay,
         }
     }
 
     fn reset(&mut self) {
         self.buf.fill(0.0);
-        self.phase = 0.0;
+        let mid = 0.5 * (self.min_delay + self.max_delay);
+        self.delay_a = mid;
+        self.delay_b = mid;
+        self.xfade_pos = 0;
+        self.xfading = false;
     }
 
     #[inline]
-    fn read_frac(&self, delay: f32) -> f32 {
-        let d = delay.clamp(1.0, (PITCH_BUF_SIZE - 4) as f32);
-        let idx0_f = (self.write_pos as f32) - d;
-        let idx0 = (idx0_f.floor() as isize).rem_euclid(PITCH_BUF_SIZE as isize) as usize;
-        let idx1 = (idx0 + 1) & PITCH_BUF_MASK;
-        let frac = idx0_f - idx0_f.floor();
-        self.buf[idx0] * (1.0 - frac) + self.buf[idx1] * frac
+    fn sample_at(&self, idx: isize) -> f32 {
+        self.buf[(idx.rem_euclid(PITCH_BUF_SIZE as isize)) as usize]
+    }
+
+    /// 4-точечная интерполяция Catmull-Rom для чистого тембра без мыла на высоких частотах.
+    #[inline]
+    fn read_cubic(&self, delay: f32) -> f32 {
+        let d = delay.clamp(2.0, (PITCH_BUF_SIZE - 8) as f32);
+        let pos = (self.write_pos as f32) - d;
+        let i0_f = pos.floor();
+        let i1 = i0_f as isize;
+        let t = pos - i0_f;
+
+        let y0 = self.sample_at(i1 - 1);
+        let y1 = self.sample_at(i1);
+        let y2 = self.sample_at(i1 + 1);
+        let y3 = self.sample_at(i1 + 2);
+
+        let a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+        let a1 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let a2 = -0.5 * y0 + 0.5 * y2;
+        let a3 = y1;
+        ((a0 * t + a1) * t + a2) * t + a3
+    }
+
+    /// Находит сдвиг фазы (в сэмплах от `base_b`), при котором форма волны нового окна
+    /// максимально совпадает с текущим окном `delay_a` — убирает гребёнку и биения «вентилятора».
+    fn find_phase_aligned_delay(&self, delay_a: f32, base_b: f32) -> f32 {
+        let a_idx = (self.write_pos as isize) - (delay_a.round() as isize);
+        let b_base_idx = (self.write_pos as isize) - (base_b.round() as isize);
+        let corr_len = self.corr_len as isize;
+
+        let mut energy_a = 0.0_f32;
+        let mut k = 0isize;
+        while k < corr_len {
+            let va = self.sample_at(a_idx - k);
+            energy_a += va * va;
+            k += 2;
+        }
+        if energy_a < 1e-7 {
+            return base_b;
+        }
+
+        let mut best_off = 0isize;
+        let mut best_score = f32::NEG_INFINITY;
+        let max_off = self.search_range as isize;
+
+        // Грубый поиск с шагом 4 сэмпла
+        let mut off = 0isize;
+        while off <= max_off {
+            let mut dot = 0.0_f32;
+            let mut energy_b = 0.0_f32;
+            let mut kc = 0isize;
+            while kc < corr_len {
+                let va = self.sample_at(a_idx - kc);
+                let vb = self.sample_at(b_base_idx - off - kc);
+                dot += va * vb;
+                energy_b += vb * vb;
+                kc += 2;
+            }
+            let score = if dot > 0.0 {
+                (dot * dot) / (energy_b + 1e-9)
+            } else {
+                -((dot * dot) / (energy_b + 1e-9))
+            };
+            if score > best_score {
+                best_score = score;
+                best_off = off;
+            }
+            off += 4;
+        }
+
+        // Точный добор ±4 сэмпла вокруг максимума
+        let lo = (best_off - 4).max(0);
+        let hi = (best_off + 4).min(max_off);
+        let mut fine_off = best_off;
+        let mut fine_best = f32::NEG_INFINITY;
+        for cand in lo..=hi {
+            let mut dot = 0.0_f32;
+            let mut energy_b = 0.0_f32;
+            for kc in 0..corr_len {
+                let va = self.sample_at(a_idx - kc);
+                let vb = self.sample_at(b_base_idx - cand - kc);
+                dot += va * vb;
+                energy_b += vb * vb;
+            }
+            let score = if dot > 0.0 {
+                (dot * dot) / (energy_b + 1e-9)
+            } else {
+                -((dot * dot) / (energy_b + 1e-9))
+            };
+            if score > fine_best {
+                fine_best = score;
+                fine_off = cand;
+            }
+        }
+
+        base_b + (fine_off as f32)
     }
 
     #[inline]
     fn process(&mut self, x: f32, semitones: f32) -> f32 {
         self.buf[self.write_pos] = x;
+
         let ratio = 2.0_f32.powf(semitones / 12.0);
-        let phase_inc = (1.0 - ratio) / self.window_len;
-        self.phase = (self.phase + phase_inc).rem_euclid(1.0);
+        let drift = 1.0 - ratio;
 
-        let p1 = self.phase;
-        let p2 = (p1 + 0.5).rem_euclid(1.0);
+        if drift.abs() < 1e-5 {
+            let y = self.read_cubic(self.delay_a);
+            self.write_pos = (self.write_pos + 1) & PITCH_BUF_MASK;
+            return if y.is_finite() { y } else { x };
+        }
 
-        let d1 = p1 * self.window_len + 8.0;
-        let d2 = p2 * self.window_len + 8.0;
+        self.delay_a += drift;
+        if self.xfading {
+            self.delay_b += drift;
+        }
 
-        // Хэнн-окно: w1 + w2 == 1.0 для любой фазы с разницей 0.5
-        let w1 = 0.5 - 0.5 * (2.0 * PI * p1).cos();
-        let w2 = 1.0 - w1;
+        if !self.xfading {
+            if drift > 0.0 {
+                // Понижение тона: задержка растёт к max_delay -> перепрыгиваем назад к min_delay + phase_offset
+                let travel = (self.xfade_len as f32) * drift;
+                let trigger = (self.max_delay - travel - 16.0)
+                    .max(self.min_delay + (self.search_range as f32) + 64.0);
+                if self.delay_a >= trigger {
+                    self.delay_b = self.find_phase_aligned_delay(self.delay_a, self.min_delay);
+                    self.xfade_pos = 0;
+                    self.xfading = true;
+                }
+            } else {
+                // Повышение тона: задержка падает к min_delay -> перепрыгиваем назад к (max_delay - search) + phase_offset
+                let travel = (self.xfade_len as f32) * (-drift);
+                let trigger = self.min_delay + travel + 16.0;
+                if self.delay_a <= trigger {
+                    let base_b = (self.max_delay - (self.search_range as f32)).max(trigger + 64.0);
+                    self.delay_b = self.find_phase_aligned_delay(self.delay_a, base_b);
+                    self.xfade_pos = 0;
+                    self.xfading = true;
+                }
+            }
+        }
 
-        let y = self.read_frac(d1) * w1 + self.read_frac(d2) * w2;
+        let y = if self.xfading {
+            let t = (self.xfade_pos as f32) / (self.xfade_len as f32);
+            let w_b = 0.5 - 0.5 * (PI * t).cos();
+            let w_a = 1.0 - w_b;
+            let ya = self.read_cubic(self.delay_a);
+            let yb = self.read_cubic(self.delay_b);
+            self.xfade_pos += 1;
+            if self.xfade_pos >= self.xfade_len {
+                self.delay_a = self.delay_b;
+                self.xfading = false;
+                self.xfade_pos = 0;
+            }
+            ya * w_a + yb * w_b
+        } else {
+            self.read_cubic(self.delay_a)
+        };
+
+        self.delay_a = self.delay_a.clamp(2.0, (PITCH_BUF_SIZE - 16) as f32);
         self.write_pos = (self.write_pos + 1) & PITCH_BUF_MASK;
         if y.is_finite() { y } else { x }
     }
@@ -993,6 +1151,34 @@ mod tests {
             .map(|&s| (s as f64) * (s as f64))
             .sum();
         assert!(tail_energy > 0.01, "Ожидался ненулевой хвост делея/реверба, energy={tail_energy}");
+    }
+
+    #[test]
+    fn wsola_pitch_keeps_steady_voice_envelope_without_fan_wobble() {
+        for semitones in [-6.0_f32, 6.0_f32] {
+            let mut sh = PitchChannelState::new(48_000.0);
+            let mut out = Vec::with_capacity(24_000);
+            for i in 0..24_000 {
+                let t = (i as f32) / 48_000.0;
+                // Гармонический голосовой сигнал ~150 Гц
+                let v = (2.0 * PI * 150.0 * t).sin() * 0.4
+                    + (2.0 * PI * 300.0 * t).sin() * 0.25
+                    + (2.0 * PI * 450.0 * t).sin() * 0.12;
+                out.push(sh.process(v, semitones));
+            }
+            // Считаем RMS по окнам 10 мс после прогрева (0.1с..0.5с) — не должно быть провалов > 25%
+            let mut rms_vals = Vec::new();
+            for chunk in out[4800..].chunks_exact(480) {
+                let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt();
+                rms_vals.push(rms);
+            }
+            let min_rms = rms_vals.iter().copied().fold(f32::INFINITY, f32::min);
+            let max_rms = rms_vals.iter().copied().fold(0.0_f32, f32::max);
+            assert!(
+                min_rms > max_rms * 0.75,
+                "Обнаружена просадка/биения при pitch={semitones}: min_rms={min_rms:.4}, max_rms={max_rms:.4}"
+            );
+        }
     }
 
     #[test]

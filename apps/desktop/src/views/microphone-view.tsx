@@ -1090,7 +1090,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               value={mic.compressor}
               min={0}
               max={100}
-              step={5}
+              step={1}
               defaultValue={0}
               formatValue={(v) => `${Math.round(v)}%`}
               onChange={(compressor) => eq.setMic({ ...mic, compressor })}
@@ -1101,7 +1101,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               value={mic.deesser}
               min={0}
               max={100}
-              step={5}
+              step={1}
               defaultValue={0}
               formatValue={(v) => `${Math.round(v)}%`}
               onChange={(deesser) => eq.setMic({ ...mic, deesser })}
@@ -1153,7 +1153,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 value={!MIC_PRO_PAYWALL_ENABLED || eq.micPro ? (mic.delayMix ?? 0) : 0}
                 min={0}
                 max={100}
-                step={5}
+                step={1}
                 defaultValue={0}
                 formatValue={(v) => `${Math.round(v)}%`}
                 onChange={(delayMix) => eq.setMic({ ...mic, delayMix })}
@@ -1166,7 +1166,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 value={!MIC_PRO_PAYWALL_ENABLED || eq.micPro ? (mic.reverbMix ?? 0) : 0}
                 min={0}
                 max={100}
-                step={5}
+                step={1}
                 defaultValue={0}
                 formatValue={(v) => `${Math.round(v)}%`}
                 onChange={(reverbMix) => eq.setMic({ ...mic, reverbMix })}
