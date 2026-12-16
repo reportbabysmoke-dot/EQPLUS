@@ -1578,8 +1578,17 @@ fn sync_soundboard_hotkeys(app: &tauri::AppHandle) {
         }
         if let Ok(sc) = combo.parse::<Shortcut>() {
             let pid = pad.id.clone();
+            let key_down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let res = app.global_shortcut().on_shortcut(sc, move |app_handle, _s, event| {
+                if event.state == ShortcutState::Released {
+                    key_down.store(false, std::sync::atomic::Ordering::Release);
+                    return;
+                }
                 if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                // Игнорируем автоповтор Windows при долгом удержании клавиши — триггер один раз за нажатие
+                if key_down.swap(true, std::sync::atomic::Ordering::AcqRel) {
                     return;
                 }
                 let _ = trigger_soundboard_pad_inner(app_handle, &pid);

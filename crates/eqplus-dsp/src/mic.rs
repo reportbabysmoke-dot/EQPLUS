@@ -5,13 +5,15 @@ use nnnoiseless::DenoiseState;
 use std::f32::consts::PI;
 
 const RNN_FRAME: usize = DenoiseState::FRAME_SIZE; // 480 сэмплов (10 мс при 48 кГц)
-const RNN_RING_SIZE: usize = 2048;
+const RNN_RATE: f64 = 48_000.0;
+const RNN_RING_SIZE: usize = 4096;
 const RNN_RING_MASK: usize = RNN_RING_SIZE - 1;
 const RNN_SCALE: f32 = 32768.0;
 const RNN_INV_SCALE: f32 = 1.0 / 32768.0;
 
 /// Канальное состояние нейросетевого шумоподавления RNNoise (`nnnoiseless`) без аллокаций в аудио-потоке.
-/// Поддерживает инвариант `in_len + out_count == 480`, поэтому работает при любом размере буфера WASAPI (128/441/480/512...).
+/// Поддерживает любую частоту дискретизации (включая 44.1 кГц через встроенный ресемплер в 48 кГц и обратно)
+/// и любой размер буфера WASAPI (128/441/480/512...).
 struct RnnChannelState {
     state: Box<DenoiseState<'static>>,
     in_buf: [f32; RNN_FRAME],
@@ -23,10 +25,23 @@ struct RnnChannelState {
     out_count: usize,
     vad_hold_frames: u32,
     vad_gain: f32,
+    sample_rate: f64,
+    needs_resample: bool,
+    prev_in: f32,
+    up_phase: f64,
+    down_phase: f64,
+    prev_out48: f32,
 }
 
 impl RnnChannelState {
-    fn new() -> Self {
+    fn new(sample_rate: f32) -> Self {
+        let sr = (sample_rate as f64).clamp(8_000.0, 192_000.0);
+        let needs_resample = (sr - RNN_RATE).abs() > 10.0;
+        let init_latency = if needs_resample {
+            ((RNN_FRAME as f64) * (sr / RNN_RATE)).ceil() as usize + 8
+        } else {
+            RNN_FRAME
+        };
         Self {
             state: DenoiseState::new(),
             in_buf: [0.0; RNN_FRAME],
@@ -34,55 +49,114 @@ impl RnnChannelState {
             in_len: 0,
             out_ring: Box::new([0.0; RNN_RING_SIZE]),
             out_r: 0,
-            out_w: RNN_FRAME,
-            out_count: RNN_FRAME,
+            out_w: init_latency & RNN_RING_MASK,
+            out_count: init_latency,
             vad_hold_frames: 0,
             vad_gain: 1.0,
+            sample_rate: sr,
+            needs_resample,
+            prev_in: 0.0,
+            up_phase: 0.0,
+            down_phase: 0.0,
+            prev_out48: 0.0,
         }
     }
 
     fn reset(&mut self) {
+        let init_latency = if self.needs_resample {
+            ((RNN_FRAME as f64) * (self.sample_rate / RNN_RATE)).ceil() as usize + 8
+        } else {
+            RNN_FRAME
+        };
         self.in_len = 0;
         self.in_buf.fill(0.0);
-        self.out_ring[..RNN_FRAME].fill(0.0);
+        self.out_ring[..init_latency.min(RNN_RING_SIZE)].fill(0.0);
         self.out_r = 0;
-        self.out_w = RNN_FRAME;
-        self.out_count = RNN_FRAME;
+        self.out_w = init_latency & RNN_RING_MASK;
+        self.out_count = init_latency;
         self.vad_hold_frames = 0;
         self.vad_gain = 1.0;
+        self.prev_in = 0.0;
+        self.up_phase = 0.0;
+        self.down_phase = 0.0;
+        self.prev_out48 = 0.0;
+    }
+
+    #[inline]
+    fn push_out(&mut self, sample: f32) {
+        if self.out_count < RNN_RING_SIZE - 1 {
+            self.out_ring[self.out_w] = if sample.is_finite() { sample } else { 0.0 };
+            self.out_w = (self.out_w + 1) & RNN_RING_MASK;
+            self.out_count += 1;
+        }
+    }
+
+    fn process_48k_frame(&mut self) {
+        let vad = self.state.process_frame(&mut self.out_tmp, &self.in_buf);
+        // Мягкий VAD-хвост (280 мс удержания речи, порог 0.15, мягкий пол 0.30):
+        // сама нейросеть RNNoise уже вычищает фон, а мягкий хвост не режет тихие согласные и окончания слов.
+        if vad >= 0.15 {
+            self.vad_hold_frames = 28;
+        } else if self.vad_hold_frames > 0 {
+            self.vad_hold_frames -= 1;
+        }
+        let target_gain = if self.vad_hold_frames > 0 { 1.0_f32 } else { 0.30_f32 };
+        let prev_gain = self.vad_gain;
+        let next_gain = if target_gain > prev_gain {
+            prev_gain + (target_gain - prev_gain) * 0.88
+        } else {
+            prev_gain + (target_gain - prev_gain) * 0.20
+        };
+        self.vad_gain = next_gain;
+        let gain_step = (next_gain - prev_gain) / (RNN_FRAME as f32);
+
+        for (idx, s) in self.out_tmp.iter_mut().enumerate() {
+            let g = prev_gain + gain_step * (idx as f32);
+            *s = if s.is_finite() { *s * RNN_INV_SCALE * g } else { 0.0 };
+        }
+
+        if !self.needs_resample {
+            for idx in 0..RNN_FRAME {
+                self.push_out(self.out_tmp[idx]);
+            }
+        } else {
+            let down_step = RNN_RATE / self.sample_rate;
+            while self.down_phase < RNN_FRAME as f64 {
+                let idx = self.down_phase.floor() as usize;
+                let frac = (self.down_phase - (idx as f64)) as f32;
+                let s0 = if idx == 0 { self.prev_out48 } else { self.out_tmp[idx - 1] };
+                let s1 = self.out_tmp[idx.min(RNN_FRAME - 1)];
+                self.push_out(s0 + (s1 - s0) * frac);
+                self.down_phase += down_step;
+            }
+            self.down_phase -= RNN_FRAME as f64;
+            self.prev_out48 = self.out_tmp[RNN_FRAME - 1];
+        }
+        self.in_len = 0;
     }
 
     #[inline]
     fn process_sample(&mut self, x: f32) -> f32 {
-        self.in_buf[self.in_len] = (x * RNN_SCALE).clamp(-32768.0, 32767.0);
-        self.in_len += 1;
-
-        if self.in_len == RNN_FRAME {
-            let vad = self.state.process_frame(&mut self.out_tmp, &self.in_buf);
-            // Мягкий VAD-хвост (200 мс удержания речи, как в студийных плагинах RNNoise),
-            // чтобы не резать окончания слов, но полностью убирать остаточный шум в паузах.
-            if vad >= 0.30 {
-                self.vad_hold_frames = 20;
-            } else if self.vad_hold_frames > 0 {
-                self.vad_hold_frames -= 1;
+        if !self.needs_resample {
+            self.in_buf[self.in_len] = (x * RNN_SCALE).clamp(-32768.0, 32767.0);
+            self.in_len += 1;
+            if self.in_len == RNN_FRAME {
+                self.process_48k_frame();
             }
-            let target_gain = if self.vad_hold_frames > 0 { 1.0_f32 } else { 0.08_f32 };
-            let prev_gain = self.vad_gain;
-            let next_gain = if target_gain > prev_gain {
-                prev_gain + (target_gain - prev_gain) * 0.65
-            } else {
-                prev_gain + (target_gain - prev_gain) * 0.25
-            };
-            self.vad_gain = next_gain;
-            let gain_step = (next_gain - prev_gain) / (RNN_FRAME as f32);
-
-            for (idx, &s) in self.out_tmp.iter().enumerate() {
-                let g = prev_gain + gain_step * (idx as f32);
-                self.out_ring[self.out_w] = if s.is_finite() { s * RNN_INV_SCALE * g } else { 0.0 };
-                self.out_w = (self.out_w + 1) & RNN_RING_MASK;
+        } else {
+            let up_step = self.sample_rate / RNN_RATE;
+            while self.up_phase < 1.0 {
+                let frac = self.up_phase as f32;
+                let s48 = self.prev_in + (x - self.prev_in) * frac;
+                self.in_buf[self.in_len] = (s48 * RNN_SCALE).clamp(-32768.0, 32767.0);
+                self.in_len += 1;
+                if self.in_len == RNN_FRAME {
+                    self.process_48k_frame();
+                }
+                self.up_phase += up_step;
             }
-            self.out_count += RNN_FRAME;
-            self.in_len = 0;
+            self.up_phase -= 1.0;
+            self.prev_in = x;
         }
 
         if self.out_count > 0 {
@@ -694,7 +768,7 @@ impl MicVoiceDsp {
             c_mega_mid: BiquadCoeffs::peaking(sr, 1750.0, 7.5, 1.1),
 
             ch_filters: vec![MicChannelFilters::default(); channels.clamp(1, 8)],
-            rnn: (0..channels.clamp(1, 2)).map(|_| RnnChannelState::new()).collect(),
+            rnn: (0..channels.clamp(1, 2)).map(|_| RnnChannelState::new(sr)).collect(),
             pitch: (0..channels.clamp(1, 8)).map(|_| PitchChannelState::new(sr)).collect(),
             delay: (0..channels.clamp(1, 8))
                 .map(|i| DelayChannelState::new(sr, if i % 2 == 1 { 640 } else { 0 }))
@@ -808,7 +882,7 @@ impl MicVoiceDsp {
         }
         let rnn_channels = channels.min(2);
         while self.rnn.len() < rnn_channels {
-            self.rnn.push(RnnChannelState::new());
+            self.rnn.push(RnnChannelState::new(self.sample_rate));
         }
         while self.pitch.len() < channels {
             self.pitch.push(PitchChannelState::new(self.sample_rate));
@@ -1194,5 +1268,28 @@ mod tests {
         dsp.process_interleaved(&mut buf, 480, 2);
         let peak = buf.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
         assert!(peak > 0.2, "expected soundboard signal in mic buffer, got peak={peak}");
+    }
+
+    #[test]
+    fn rnnoise_works_cleanly_at_44100hz() {
+        let mut rnn = RnnChannelState::new(44_100.0);
+        let mut seed: u32 = 0x9E37_79B9;
+        let mut in_sq = 0.0_f64;
+        let mut out_sq = 0.0_f64;
+        for i in 0..44_100 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let n = ((seed >> 8) as f32 / (1u32 << 24) as f32) * 2.0 - 1.0;
+            let x = n * 0.04;
+            let y = rnn.process_sample(x);
+            assert!(y.is_finite());
+            if i >= 11_025 {
+                in_sq += (x as f64) * (x as f64);
+                out_sq += (y as f64) * (y as f64);
+            }
+        }
+        assert!(
+            out_sq < in_sq * 0.15,
+            "Ожидалось сильное подавление шума RNNoise при 44.1 кГц (in={in_sq:.4}, out={out_sq:.4})"
+        );
     }
 }
