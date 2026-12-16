@@ -949,7 +949,11 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                 <SelectField
                   label={t('Профиль обработки', 'Processing profile')}
                   value={selectedPresetId}
-                  onChange={setSelectedPresetId}
+                  onChange={(id) => {
+                    setSelectedPresetId(id)
+                    const found = allPresets.find((p) => p.id === id)
+                    if (found) applyPreset(found)
+                  }}
                   options={allPresets.map((p) => ({
                     value: p.id,
                     label: t(p.label, p.labelEn),
