@@ -302,9 +302,9 @@ export function TrayMixerView() {
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-lg border border-accent/35 bg-base text-fg shadow-2xl select-none">
       {/* Шапка мини-микшера */}
       <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <AudioWaveform className="size-4 shrink-0 text-accent" aria-hidden="true" />
-          <span className="truncate text-sm font-bold tracking-wide text-fg">
+          <span className="whitespace-nowrap text-sm font-bold tracking-wide text-fg">
             EQ<span className="text-accent">Plus</span>
           </span>
         </div>

@@ -1037,19 +1037,39 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) {
-    let monitor = win
-        .primary_monitor()
+fn find_monitor_for_point(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) -> Option<tauri::Monitor> {
+    if let Some((cx, cy)) = click_pos {
+        let px = cx.round() as i32;
+        let py = cy.round() as i32;
+        if let Ok(monitors) = win.available_monitors() {
+            for mon in monitors {
+                let pos = mon.position();
+                let size = mon.size();
+                if px >= pos.x
+                    && px < pos.x + size.width as i32
+                    && py >= pos.y
+                    && py < pos.y + size.height as i32
+                {
+                    return Some(mon);
+                }
+            }
+        }
+    }
+    win.primary_monitor()
         .ok()
         .flatten()
-        .or_else(|| win.current_monitor().ok().flatten());
+        .or_else(|| win.current_monitor().ok().flatten())
+}
 
-    if let Some(mon) = monitor {
+fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>) {
+    if let Some(mon) = find_monitor_for_point(win, click_pos) {
         let scale = mon.scale_factor();
         let work = mon.work_area();
-        let win_w = (360.0 * scale).round() as i32;
-        let win_h = (460.0 * scale).round() as i32;
-        let margin = (10.0 * scale).round() as i32;
+        let (win_w, win_h) = match win.outer_size() {
+            Ok(sz) if sz.width >= 100 && sz.height >= 100 => (sz.width as i32, sz.height as i32),
+            _ => ((400.0 * scale).round() as i32, (460.0 * scale).round() as i32),
+        };
+        let margin = (8.0 * scale).round() as i32;
 
         let min_x = work.position.x + margin;
         let max_x = work.position.x + work.size.width as i32 - win_w - margin;
@@ -1077,7 +1097,7 @@ fn build_tray_mixer_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindo
     .title("EQPlus Микшер")
     .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
     .background_color(tauri::window::Color(9, 9, 13, 255))
-    .inner_size(360.0, 460.0)
+    .inner_size(400.0, 460.0)
     .decorations(false)
     .resizable(false)
     .always_on_top(true)
@@ -1101,11 +1121,12 @@ fn show_tray_mixer_now(app: &tauri::AppHandle, win: &tauri::WebviewWindow, click
     let _ = win.set_focus();
     let _ = app.emit("tray-mixer-visibility", true);
 
-    // Повторно запрашиваем фокус через 60мс на случай, если панель задач Windows забрала его при клике
+    // Повторно выравниваем позицию и фокус через 60мс (после применения DPI-размера окна в Windows)
     let win_clone = win.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(60));
         if win_clone.is_visible().unwrap_or(false) {
+            position_tray_mixer(&win_clone, click_pos);
             let _ = win_clone.set_focus();
         }
     });
