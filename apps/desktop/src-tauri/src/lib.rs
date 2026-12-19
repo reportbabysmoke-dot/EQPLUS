@@ -1067,7 +1067,7 @@ fn position_tray_mixer(win: &tauri::WebviewWindow, click_pos: Option<(f64, f64)>
         let work = mon.work_area();
         let (win_w, win_h) = match win.outer_size() {
             Ok(sz) if sz.width >= 100 && sz.height >= 100 => (sz.width as i32, sz.height as i32),
-            _ => ((400.0 * scale).round() as i32, (460.0 * scale).round() as i32),
+            _ => ((364.0 * scale).round() as i32, (380.0 * scale).round() as i32),
         };
         let margin = (8.0 * scale).round() as i32;
 
@@ -1097,7 +1097,7 @@ fn build_tray_mixer_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindo
     .title("EQPlus Микшер")
     .initialization_script("window.__EQPLUS_WINDOW__ = 'tray-mixer';")
     .background_color(tauri::window::Color(9, 9, 13, 255))
-    .inner_size(400.0, 460.0)
+    .inner_size(364.0, 380.0)
     .decorations(false)
     .resizable(false)
     .always_on_top(true)

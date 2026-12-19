@@ -301,7 +301,7 @@ export function TrayMixerView() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-lg border border-accent/35 bg-base text-fg shadow-2xl select-none">
       {/* Шапка мини-микшера */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2.5">
+      <header className="flex h-10 shrink-0 items-center justify-between gap-1.5 border-b border-line bg-panel px-2">
         <div className="flex shrink-0 items-center gap-1.5">
           <AudioWaveform className="size-4 shrink-0 text-accent" aria-hidden="true" />
           <span className="whitespace-nowrap text-sm font-bold tracking-wide text-fg">
@@ -343,7 +343,7 @@ export function TrayMixerView() {
                 onClick={handleToggleEq}
                 aria-label={eqState.enabled ? t('Выключить эквалайзер', 'Disable equalizer') : t('Включить эквалайзер', 'Enable equalizer')}
                 className={cn(
-                  'inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-semibold transition-colors',
+                  'inline-flex h-7 items-center gap-1 rounded border px-1.5 text-[11px] font-semibold transition-colors',
                   eqState.enabled
                     ? 'border-accent/70 bg-accent/20 text-accent-soft'
                     : 'border-line bg-raised text-muted hover:text-fg',
@@ -370,7 +370,7 @@ export function TrayMixerView() {
               type="button"
               onClick={() => void showMainWindow()}
               aria-label={t('Открыть главное окно EQPlus', 'Open EQPlus main window')}
-              className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] font-medium text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
+              className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-1.5 text-[11px] font-medium text-fg/85 transition-colors hover:border-accent/50 hover:text-fg"
             >
               <Maximize2 className="size-3 shrink-0 text-accent" aria-hidden="true" />
               {t('Открыть', 'Open')}
