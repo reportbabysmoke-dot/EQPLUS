@@ -122,6 +122,13 @@ $releaseNotes = if ([string]::IsNullOrWhiteSpace($Notes)) {
 }
 
 $assetName = "EQPlus.by.RBS_${nextVersion}_x64-setup.exe"
+$customInstallerName = "EQPlus-by-RBS-${nextVersion}.exe"
+$customInstallerExe = Join-Path $root "target\release\bundle\nsis\$customInstallerName"
+& (Join-Path $PSScriptRoot "build-installer.ps1") -Version $nextVersion -NsisExe $setupExe -OutExe $customInstallerExe
+if ($LASTEXITCODE -ne 0 -or !(Test-Path $customInstallerExe)) {
+    throw "Не удалось собрать кастомный установщик: $customInstallerExe"
+}
+
 $latestObj = @{
     version  = $nextVersion
     notes    = $releaseNotes
@@ -139,13 +146,15 @@ $latestJsonPath = Join-Path $env:TEMP "latest.json"
 
 $uploadExe = Join-Path $env:TEMP $assetName
 $uploadSig = "$uploadExe.sig"
+$uploadCustomExe = Join-Path $env:TEMP $customInstallerName
 Copy-Item -Force $setupExe $uploadExe
 Copy-Item -Force $setupSig $uploadSig
+Copy-Item -Force $customInstallerExe $uploadCustomExe
 
 try {
     $published = $false
     for ($attempt = 1; $attempt -le 4; $attempt++) {
-        gh release create $tag $uploadExe $uploadSig $latestJsonPath `
+        gh release create $tag $uploadCustomExe $uploadExe $uploadSig $latestJsonPath `
             --repo reportbabysmoke-dot/EQPLUS-releases `
             --title "EQPlus by RBS $tag" `
             --notes $releaseNotes
@@ -160,7 +169,7 @@ try {
         throw "Не удалось опубликовать релиз $tag на GitHub после 4 попыток."
     }
 } finally {
-    Remove-Item $uploadExe, $uploadSig, $latestJsonPath -Force -ErrorAction SilentlyContinue
+    Remove-Item $uploadCustomExe, $uploadExe, $uploadSig, $latestJsonPath -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "`nГотово! Релиз $tag опубликован: https://github.com/reportbabysmoke-dot/EQPLUS-releases/releases/tag/$tag" -ForegroundColor Green
