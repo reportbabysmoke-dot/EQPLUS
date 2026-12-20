@@ -909,102 +909,14 @@ fn volume_bucket(volume: u8, muted: bool) -> usize {
     }
 }
 
-/// Генерирует крупную сглаженную иконку динамика (64×64 RGBA) для системного трея Windows:
-/// waves = 0 -> значок без звука с крестиком ×; 1..3 -> от 1 до 3 звуковых волн как в Windows.
-fn build_tray_speaker_icon(waves: usize) -> tauri::image::Image<'static> {
-    const SIZE: usize = 64;
-    const SS: usize = 4; // 4×4 суперсэмплинг для идеально гладких краёв
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-
-    for py in 0..SIZE {
-        for px in 0..SIZE {
-            let mut body_hits = 0.0f32;
-            let mut wave_hits = 0.0f32;
-            let mut mute_hits = 0.0f32;
-
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) / SIZE as f32;
-                    let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) / SIZE as f32;
-
-                    // Крупный корпус динамика
-                    let in_base = x >= 0.03 && x <= 0.24 && y >= 0.31 && y <= 0.69;
-                    let in_cone = if x >= 0.21 && x <= 0.46 {
-                        let t = (x - 0.21) / (0.46 - 0.21);
-                        let half_h = 0.19 + t * 0.23; // от 0.19 до 0.42 (высота 0.08..0.92)
-                        (y - 0.5).abs() <= half_h
-                    } else {
-                        false
-                    };
-                    if in_base || in_cone {
-                        body_hits += 1.0;
-                    }
-
-                    if waves == 0 {
-                        // Чёткий крестик × справа для беззвучного режима
-                        let mx = x - 0.72;
-                        let my = y - 0.50;
-                        if mx.abs() <= 0.17 && my.abs() <= 0.17 {
-                            let d1 = (mx - my).abs() / std::f32::consts::SQRT_2;
-                            let d2 = (mx + my).abs() / std::f32::consts::SQRT_2;
-                            if d1 <= 0.044 || d2 <= 0.044 {
-                                mute_hits += 1.0;
-                            }
-                        }
-                    } else {
-                        // От 1 до 3 длинных звуковых волн справа от динамика (пропорции как в Windows)
-                        let dx = x - 0.40;
-                        let dy = y - 0.50;
-                        let r = (dx * dx + dy * dy).sqrt();
-                        let angle = dy.atan2(dx).abs();
-
-                        let in_arc1 = waves >= 1 && angle <= 0.78 && (r - 0.19).abs() <= 0.044;
-                        let in_arc2 = waves >= 2 && angle <= 0.88 && (r - 0.34).abs() <= 0.044;
-                        let in_arc3 = waves >= 3 && angle <= 0.96 && (r - 0.49).abs() <= 0.044;
-                        if in_arc1 || in_arc2 || in_arc3 {
-                            wave_hits += 1.0;
-                        }
-                    }
-                }
-            }
-
-            let samples = (SS * SS) as f32;
-            let body_a = body_hits / samples;
-            let wave_a = wave_hits / samples;
-            let mute_a = mute_hits / samples;
-            let sum_parts = body_a + wave_a + mute_a;
-            let total_a = sum_parts.min(1.0);
-            if total_a > 0.0 {
-                // Корпус динамика: #f2f1fa, волны: лаванда #a99bff, крестик мута: #fb7185
-                let w_body = body_a / sum_parts;
-                let w_wave = wave_a / sum_parts;
-                let w_mute = mute_a / sum_parts;
-                let r = (242.0 * w_body + 169.0 * w_wave + 251.0 * w_mute).round() as u8;
-                let g = (241.0 * w_body + 155.0 * w_wave + 113.0 * w_mute).round() as u8;
-                let b = (250.0 * w_body + 255.0 * w_wave + 133.0 * w_mute).round() as u8;
-                let a = (total_a * 255.0).round() as u8;
-
-                let idx = (py * SIZE + px) * 4;
-                rgba[idx] = r;
-                rgba[idx + 1] = g;
-                rgba[idx + 2] = b;
-                rgba[idx + 3] = a;
-            }
-        }
-    }
-
-    tauri::image::Image::new_owned(rgba, SIZE as u32, SIZE as u32)
-}
-
 fn cached_tray_icon(bucket: usize) -> &'static tauri::image::Image<'static> {
-    static ICONS: std::sync::OnceLock<[tauri::image::Image<'static>; 4]> = std::sync::OnceLock::new();
-    let icons = ICONS.get_or_init(|| [
-        build_tray_speaker_icon(0),
-        build_tray_speaker_icon(1),
-        build_tray_speaker_icon(2),
-        build_tray_speaker_icon(3),
-    ]);
-    &icons[bucket.min(3)]
+    static ICONS: [tauri::image::Image<'static>; 4] = [
+        tauri::image::Image::new(include_bytes!("../icons/tray-vol-0.rgba"), 64, 64),
+        tauri::image::Image::new(include_bytes!("../icons/tray-vol-1.rgba"), 64, 64),
+        tauri::image::Image::new(include_bytes!("../icons/tray-vol-2.rgba"), 64, 64),
+        tauri::image::Image::new(include_bytes!("../icons/tray-vol-3.rgba"), 64, 64),
+    ];
+    &ICONS[bucket.min(3)]
 }
 
 static LAST_TRAY_BUCKET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
