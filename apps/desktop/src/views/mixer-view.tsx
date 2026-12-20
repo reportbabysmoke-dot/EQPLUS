@@ -636,9 +636,20 @@ export function MixerView({ eq }: { eq: Equalizer }) {
               onChange={(v) => updateMaster(v, masterMuted && v === 0)}
               disabled={masterMuted}
             />
-            <div className="flex gap-1">
-              <LevelMeter label="L" level={masterMuted ? -60 : eq.telemetry.leftDb} peak={masterMuted ? -60 : eq.telemetry.peakLeftDb} segments={24} />
-              <LevelMeter label="R" level={masterMuted ? -60 : eq.telemetry.rightDb} peak={masterMuted ? -60 : eq.telemetry.peakRightDb} segments={24} />
+            <div className="flex gap-1.5">
+              {(() => {
+                const masterOffsetDb = masterMuted || masterVol <= 0 ? -60 : 20 * Math.log10(masterVol / 100)
+                const mLeft = masterMuted || masterVol <= 0 ? -60 : Math.max(-60, eq.telemetry.leftDb + masterOffsetDb)
+                const mRight = masterMuted || masterVol <= 0 ? -60 : Math.max(-60, eq.telemetry.rightDb + masterOffsetDb)
+                const mPeakLeft = masterMuted || masterVol <= 0 ? -60 : Math.max(-60, eq.telemetry.peakLeftDb + masterOffsetDb)
+                const mPeakRight = masterMuted || masterVol <= 0 ? -60 : Math.max(-60, eq.telemetry.peakRightDb + masterOffsetDb)
+                return (
+                  <>
+                    <LevelMeter label="L" level={mLeft} peak={mPeakLeft} />
+                    <LevelMeter label="R" level={mRight} peak={mPeakRight} />
+                  </>
+                )
+              })()}
             </div>
           </div>
 

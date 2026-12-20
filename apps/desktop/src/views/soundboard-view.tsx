@@ -623,8 +623,8 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
           </button>
         </div>
       ) : micApoReady ? (
-        <div className="flex items-center gap-2 rounded-sm border border-emerald-500/25 bg-emerald-500/8 px-3.5 py-2 text-xs text-emerald-300">
-          <span className="size-1.5 rounded-full bg-emerald-400" />
+        <div className="flex items-center gap-2 rounded-sm border border-ok/30 bg-ok/10 px-3.5 py-2 text-xs text-ok">
+          <span className="size-1.5 rounded-full bg-ok" />
           <span>
             {t(
               'EQPlus Mic APO активен — все звуки саундборда напрямую транслируются в микрофон (Discord, OBS, Telegram, игры)',
