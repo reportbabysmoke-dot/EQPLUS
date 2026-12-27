@@ -107,8 +107,6 @@ export function Knob({
   const angle = -SWEEP + norm * SWEEP * 2
   const zeroNorm = (clamp(0, min, max) - min) / (max - min)
   const zeroAngle = -SWEEP + zeroNorm * SWEEP * 2
-  const zeroMarkOuter = polar(c, trackR + 3, zeroAngle)
-  const zeroMarkInner = polar(c, trackR - 3, zeroAngle)
   const tipOuter = polar(c, size * 0.25, angle)
   const tipInner = polar(c, size * 0.1, angle)
 
@@ -154,14 +152,6 @@ export function Knob({
             strokeWidth={4}
             strokeLinecap="round"
             fill="none"
-          />
-          <line
-            x1={zeroMarkInner.x}
-            y1={zeroMarkInner.y}
-            x2={zeroMarkOuter.x}
-            y2={zeroMarkOuter.y}
-            className="stroke-muted/60"
-            strokeWidth={1.5}
           />
           {Math.abs(angle - zeroAngle) >= 0.5 && (
             <path
