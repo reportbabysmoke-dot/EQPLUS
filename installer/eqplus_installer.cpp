@@ -534,9 +534,80 @@ static void paintWindow(HWND hwnd) {
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
-        // 1. Чистый плоский тёмный фон карточки (#111118), без свечения
+        // 1. Тёмный фон карточки (#111118) + мини-свечение за иконкой + фоновые пиксели как на сайте
         SolidBrush bgBrush(Color(255, 17, 17, 24));
         g.FillRectangle(&bgBrush, 0, 0, w, h);
+
+        const int logoSize = sx(52);
+        const int logoX = sx(26);
+        const int logoY = sx(32);
+
+        // Мягкое лавандовое мини-свечение вокруг иконки (#A99BFF)
+        {
+            const REAL glowCx = static_cast<REAL>(logoX + logoSize / 2);
+            const REAL glowCy = static_cast<REAL>(logoY + logoSize / 2);
+            const REAL glowR = static_cast<REAL>(sx(56));
+            GraphicsPath glowPath;
+            glowPath.AddEllipse(glowCx - glowR, glowCy - glowR, glowR * 2.0f, glowR * 2.0f);
+            PathGradientBrush glowBrush(&glowPath);
+            glowBrush.SetCenterColor(Color(52, 169, 155, 255));
+            Color surroundColors[] = { Color(0, 169, 155, 255) };
+            INT count = 1;
+            glowBrush.SetSurroundColors(surroundColors, &count);
+            g.FillPath(&glowBrush, &glowPath);
+        }
+
+        // Фоновые пиксели и микро-фигуры в стиле PixelBackdrop сайта
+        {
+            enum class BgKind { Purple, Gray, Ring, Dash, Plus };
+            struct BgPixel { float rx; float ry; float size; int alpha; BgKind kind; };
+            static const BgPixel kPixels[] = {
+                { 0.04f, 0.14f, 3.0f, 58, BgKind::Purple },
+                { 0.14f, 0.86f, 2.0f, 48, BgKind::Purple },
+                { 0.22f, 0.10f, 2.0f, 44, BgKind::Gray   },
+                { 0.34f, 0.07f, 3.0f, 52, BgKind::Purple },
+                { 0.48f, 0.11f, 4.0f, 36, BgKind::Ring   },
+                { 0.62f, 0.08f, 2.0f, 46, BgKind::Purple },
+                { 0.78f, 0.14f, 3.0f, 42, BgKind::Gray   },
+                { 0.86f, 0.22f, 2.0f, 56, BgKind::Purple },
+                { 0.94f, 0.38f, 3.0f, 48, BgKind::Purple },
+                { 0.91f, 0.56f, 6.0f, 42, BgKind::Dash   },
+                { 0.89f, 0.88f, 3.0f, 50, BgKind::Purple },
+                { 0.74f, 0.64f, 2.0f, 40, BgKind::Gray   },
+                { 0.56f, 0.61f, 3.0f, 44, BgKind::Purple },
+                { 0.19f, 0.58f, 5.0f, 38, BgKind::Plus   },
+                { 0.06f, 0.76f, 3.0f, 46, BgKind::Gray   },
+                { 0.42f, 0.92f, 2.0f, 48, BgKind::Purple },
+            };
+
+            auto prevSmooth = g.GetSmoothingMode();
+            g.SetSmoothingMode(SmoothingModeNone);
+            for (const auto& p : kPixels) {
+                REAL px = std::round(p.rx * static_cast<REAL>(w));
+                REAL py = std::round(p.ry * static_cast<REAL>(h));
+                REAL ps = std::max(1.0f, std::round(p.size * g_ctx.dpiScale));
+                Color c = (p.kind == BgKind::Gray)
+                    ? Color(p.alpha, 141, 139, 163)
+                    : Color(p.alpha, 169, 155, 255);
+
+                if (p.kind == BgKind::Ring) {
+                    Pen rp(c, std::max(1.0f, g_ctx.dpiScale));
+                    g.DrawRectangle(&rp, px, py, ps, ps);
+                } else if (p.kind == BgKind::Dash) {
+                    SolidBrush db(c);
+                    g.FillRectangle(&db, px, py, ps, std::max(1.0f, std::round(2.0f * g_ctx.dpiScale)));
+                } else if (p.kind == BgKind::Plus) {
+                    SolidBrush pb(c);
+                    REAL th = std::max(1.0f, std::round(1.5f * g_ctx.dpiScale));
+                    g.FillRectangle(&pb, px, py + (ps - th) * 0.5f, ps, th);
+                    g.FillRectangle(&pb, px + (ps - th) * 0.5f, py, th, ps);
+                } else {
+                    SolidBrush sb(c);
+                    g.FillRectangle(&sb, px, py, ps, ps);
+                }
+            }
+            g.SetSmoothingMode(prevSmooth);
+        }
 
         // Тонкая чёткая внутренняя рамка (#252536)
         {
@@ -563,9 +634,6 @@ static void paintWindow(HWND hwnd) {
         }
 
         // 3. Логотип EQPlus слева
-        const int logoSize = sx(52);
-        const int logoX = sx(26);
-        const int logoY = sx(32);
         if (g_ctx.logoImg) {
             g.DrawImage(g_ctx.logoImg, logoX, logoY, logoSize, logoSize);
         } else {
