@@ -64,3 +64,47 @@ export function translateEngineMode(mode: string, lang: AppLang): string {
     .replace(/APO Системный EQ/g, 'APO System EQ')
     .replace(/WASAPI Монитор/g, 'WASAPI Monitor')
 }
+
+export function translateSystemChannelName(name: string, lang: AppLang): string {
+  if (lang === 'en' && name === 'Системные звуки') return 'System Sounds'
+  return name
+}
+
+export function translateApoMessage(msg: string, lang: AppLang): string {
+  if (lang !== 'en' || !msg) return msg
+  const m1 = msg.match(/Системный драйвер EQPLUS APO активирован \(режим ([^)]+)\)/)
+  if (m1) {
+    return `EQPLUS APO system driver activated (${m1[1]} mode) and verified on the device! Equalizer, bass, and >100% boost work in real time.`
+  }
+  const m2 = msg.match(/Драйвер привязан в режиме ([^.]+)\./)
+  if (m2) {
+    return `Driver attached in ${m2[1]} mode. Play audio and check "Audio Enhancements" in Windows settings (if sound doesn't change, try GFX or EFX mode).`
+  }
+  if (msg.includes('Системный драйвер EQPLUS APO отключён')) {
+    return 'EQPLUS APO system driver disabled, Windows settings restored.'
+  }
+  if (msg.includes('Удаление драйвера было отменено')) {
+    return 'Driver uninstallation was cancelled.'
+  }
+  if (msg.includes('Драйвер не удалось привязать')) {
+    return 'Failed to attach driver to the selected device. Please try again.'
+  }
+  const m3 = msg.match(/Системная обработка микрофона \(режим ([^)]+)\) активирована/)
+  if (m3) {
+    return `System mic processing (${m3[1]} mode) activated and verified! Effects work in OBS, Discord, and games.`
+  }
+  const m4 = msg.match(/Mic APO подключён в режиме ([^.]+)\./)
+  if (m4) {
+    return `Mic APO attached in ${m4[1]} mode. Select this microphone in OBS/Discord (non-ASIO) and check "Audio Enhancements" in Windows.`
+  }
+  if (msg.includes('Системная обработка микрофона отключена')) {
+    return 'System mic processing disabled.'
+  }
+  if (msg.includes('Отключение обработки микрофона было отменено')) {
+    return 'Disabling mic processing was cancelled.'
+  }
+  if (msg.includes('Установка системной обработки микрофона отменена')) {
+    return 'Mic processing installation was cancelled or failed.'
+  }
+  return msg
+}

@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
-import { useT } from '../lib/i18n'
+import { translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -74,6 +74,7 @@ function ChannelStrip({
   onToggleSolo: (id: string) => void
   onToggleBoost: (id: string) => void
 }) {
+  const [lang] = useLang()
   const t = useT()
   const isBoosted = channel.volume > 100
   const isNotify = isNotificationApp(channel)
@@ -96,7 +97,10 @@ function ChannelStrip({
   const MuteIcon = channel.muted ? VolumeX : Volume2
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideApps = streamerActive && streamer.hideAppNames
-  const shownName = maskAppName(channel.name, channel.id === 'system' ? 'system' : '', hideApps)
+  const shownName = translateSystemChannelName(
+    maskAppName(channel.name, channel.id === 'system' ? 'system' : '', hideApps),
+    lang,
+  )
 
   return (
     <div
@@ -351,6 +355,7 @@ function ChannelPanKnob({
 }
 
 export function MixerView({ eq }: { eq: Equalizer }) {
+  const [lang] = useLang()
   const t = useT()
   const [channels, setChannels] = useState<Channel[]>(() => (isTauriRuntime() ? [] : FALLBACK_CHANNELS))
   const [masterVol, setMasterVol] = useState(100)

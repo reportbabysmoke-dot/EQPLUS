@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Bluetooth, Check, ChevronUp, Headphones, Monitor, Power, RefreshCw, Settings, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
-import { translateEngineMode, useLang, useT } from '../lib/i18n'
+import { translateApoMessage, translateEngineMode, useLang, useT } from '../lib/i18n'
 import type { ApoInstallMode } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
@@ -92,7 +92,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               </span>
             )}
             <span className="truncate text-xs text-muted">· {eq.device.name}</span>
-            {eq.apoMessage && <span className="text-xs font-medium text-ok">· {eq.apoMessage}</span>}
+            {eq.apoMessage && <span className="text-xs font-medium text-ok">· {translateApoMessage(eq.apoMessage, lang)}</span>}
           </div>
           <button
             type="button"
@@ -243,7 +243,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               )}
             </span>
           )}
-          {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.apoMessage}</span>}
+          {eq.apoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{translateApoMessage(eq.apoMessage, lang)}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button

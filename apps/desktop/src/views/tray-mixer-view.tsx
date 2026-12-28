@@ -22,7 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { useT } from '../lib/i18n'
+import { translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
   fetchMasterVolume,
@@ -119,6 +119,7 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
 }
 
 export function TrayMixerView() {
+  const [lang] = useLang()
   const t = useT()
   const { settings: streamer, active: streamerActive, update: updateStreamer } = useStreamerSettings()
   const hideApps = streamerActive && streamer.hideAppNames
@@ -550,9 +551,9 @@ export function TrayMixerView() {
                     )}
                     <span
                       className="truncate text-xs font-semibold text-fg"
-                      title={maskAppName(ch.name, ch.iconHint, hideApps)}
+                      title={translateSystemChannelName(maskAppName(ch.name, ch.iconHint, hideApps), lang)}
                     >
-                      {maskAppName(ch.name, ch.iconHint, hideApps)}
+                      {translateSystemChannelName(maskAppName(ch.name, ch.iconHint, hideApps), lang)}
                     </span>
                   </div>
                   <span

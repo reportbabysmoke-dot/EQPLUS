@@ -1363,15 +1363,36 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                                 <span aria-hidden="true">?</span>
                               </button>
                               <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                                <p className="mb-1.5 text-[13px] font-bold text-accent">Совет: не стоит отключать</p>
+                                <p className="mb-1.5 text-[13px] font-bold text-accent">
+                                  {t('Совет: не стоит отключать', 'Tip: keep this enabled')}
+                                </p>
                                 <p className="text-fg/80">
-                                  Если отключить эту опцию, крестик «×» полностью закроет программу: пропадёт{' '}
-                                  <span className="font-semibold text-white">мини-микшер в трее</span>, остановятся{' '}
-                                  <span className="font-semibold text-white">обработка микрофона</span>,{' '}
-                                  <span className="font-semibold text-white">авто-детект OBS</span> и горячие клавиши.
+                                  {lang === 'en' ? (
+                                    <>
+                                      If you disable this option, clicking «×» will fully exit the app: the{' '}
+                                      <span className="font-semibold text-white">tray mini-mixer</span> will disappear, and{' '}
+                                      <span className="font-semibold text-white">mic processing</span>,{' '}
+                                      <span className="font-semibold text-white">OBS auto-detect</span>, and hotkeys will stop.
+                                    </>
+                                  ) : (
+                                    <>
+                                      Если отключить эту опцию, крестик «×» полностью закроет программу: пропадёт{' '}
+                                      <span className="font-semibold text-white">мини-микшер в трее</span>, остановятся{' '}
+                                      <span className="font-semibold text-white">обработка микрофона</span>,{' '}
+                                      <span className="font-semibold text-white">авто-детект OBS</span> и горячие клавиши.
+                                    </>
+                                  )}
                                 </p>
                                 <p className="mt-1.5 text-fg/80">
-                                  <span className="font-semibold text-white">Басы и эквалайзер</span> через системный APO продолжат работать на последних настройках, но в свёрнутом виде программа почти не грузит ПК.
+                                  {lang === 'en' ? (
+                                    <>
+                                      <span className="font-semibold text-white">Bass &amp; equalizer</span> via the system APO will keep running on the last settings, and minimized in tray the app uses almost no PC resources.
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span className="font-semibold text-white">Басы и эквалайзер</span> через системный APO продолжат работать на последних настройках, но в свёрнутом виде программа почти не грузит ПК.
+                                    </>
+                                  )}
                                 </p>
                               </div>
                             </span>

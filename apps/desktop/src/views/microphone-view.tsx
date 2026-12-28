@@ -21,7 +21,7 @@ import {
 import type { Equalizer } from '../hooks/use-equalizer'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { cn } from '../lib/cn'
-import { useT } from '../lib/i18n'
+import { translateApoMessage, useLang, useT } from '../lib/i18n'
 import {
   deleteMicPresetFile,
   exportPresetToDownloads,
@@ -338,6 +338,7 @@ function ProKnobGate({
 }
 
 export function MicrophoneView({ eq }: { eq: Equalizer }) {
+  const [lang] = useLang()
   const t = useT()
   const mic = eq.mic
   const sim = useMeterSignal(mic.inputGainDb, 0, -24)
@@ -678,7 +679,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               </span>
             )}
             <span className="truncate text-xs text-muted">· {device?.name ?? t('Микрофон', 'Microphone')}</span>
-            {eq.micApoMessage && <span className="text-xs font-medium text-ok">· {eq.micApoMessage}</span>}
+            {eq.micApoMessage && <span className="text-xs font-medium text-ok">· {translateApoMessage(eq.micApoMessage, lang)}</span>}
           </div>
           <button
             type="button"
@@ -743,7 +744,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               >
                 <span aria-hidden="true">?</span>
               </button>
-              <div className="pointer-events-none absolute top-full left-0 z-50 mt-2 w-96 rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+              <div className="pointer-events-none absolute top-full right-0 z-50 mt-2 w-96 max-w-[calc(100vw-3rem)] rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                 <p className="mb-1.5 text-[13px] font-bold text-accent">
                   {t('Как работает системный микрофон?', 'How does system mic processing work?')}
                 </p>
@@ -795,7 +796,7 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
               )}
             </span>
           )}
-          {eq.micApoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{eq.micApoMessage}</span>}
+          {eq.micApoMessage && <span className="pt-0.5 text-xs font-medium text-ok">{translateApoMessage(eq.micApoMessage, lang)}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
