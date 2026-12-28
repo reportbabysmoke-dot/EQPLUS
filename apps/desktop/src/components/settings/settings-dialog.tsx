@@ -120,6 +120,7 @@ const ZOOM_PRESETS = [0.9, 1, 1.1, 1.2]
 
 type HotkeyItem = {
   keys: string[]
+  keysEn?: string[]
   action: string
   actionEn: string
   global?: boolean
@@ -169,26 +170,54 @@ const HOTKEY_GROUPS: Array<{ title: string; titleEn: string; items: HotkeyItem[]
       { keys: ['Ctrl', 'R'], action: 'Сбросить полосы эквалайзера в 0 дБ', actionEn: 'Reset EQ bands to 0 dB' },
       { keys: ['Ctrl', '↑'], action: 'Увеличить усиление выхода на +1 дБ', actionEn: 'Increase output gain by +1 dB' },
       { keys: ['Ctrl', '↓'], action: 'Уменьшить усиление выхода на -1 дБ', actionEn: 'Decrease output gain by -1 dB' },
-      { keys: ['ПКМ / 2×Клик'], action: 'Сбросить ползунок или крутилку на стандартное значение', actionEn: 'Reset slider or knob to default value' },
-      { keys: ['Колесо мыши'], action: 'Точная подстройка крутилок (усиление, порог гейта)', actionEn: 'Fine-adjust knobs (gain, gate threshold)' },
+      { keys: ['ПКМ / 2×Клик'], keysEn: ['RMB / 2×Click'], action: 'Сбросить ползунок или крутилку на стандартное значение', actionEn: 'Reset slider or knob to default value' },
+      { keys: ['Колесо мыши'], keysEn: ['Mouse wheel'], action: 'Точная подстройка крутилок (усиление, порог гейта)', actionEn: 'Fine-adjust knobs (gain, gate threshold)' },
     ],
   },
   {
     title: 'Интерфейс',
     titleEn: 'Interface',
     items: [
-      { keys: ['Ctrl', 'Колесо'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)', actionEn: 'Zoom interface in/out (85%–125%)' },
+      { keys: ['Ctrl', 'Колесо'], keysEn: ['Ctrl', 'Wheel'], action: 'Увеличить или уменьшить масштаб интерфейса (85%–125%)', actionEn: 'Zoom interface in/out (85%–125%)' },
       { keys: ['Ctrl', '0'], action: 'Сбросить масштаб интерфейса на 100%', actionEn: 'Reset interface zoom to 100%' },
       { keys: ['Esc'], action: 'Закрыть всплывающее окно лицензии или диалог', actionEn: 'Close modal or dialog window' },
     ],
   },
 ]
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} Б`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`
+function formatBytes(bytes: number, lang: AppLang = 'ru'): string {
+  const units = lang === 'en' ? ['B', 'KB', 'MB', 'GB'] : ['Б', 'КБ', 'МБ', 'ГБ']
+  if (bytes < 1024) return `${bytes} ${units[0]}`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ${units[1]}`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} ${units[2]}`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ${units[3]}`
+}
+
+const STORAGE_EN: Record<string, { label: string; description: string }> = {
+  config: {
+    label: 'Settings & configuration',
+    description: 'Equalizer, device, microphone and app profile bindings (state.json)',
+  },
+  presets: {
+    label: 'User presets',
+    description: 'Saved custom profiles and equalizer backups',
+  },
+  logs: {
+    label: 'Debug logs',
+    description: 'Startup, audio engine, APO and application error logs',
+  },
+  apo: {
+    label: 'APO system module data',
+    description: 'Binary DSP config and backups for the Windows APO system driver',
+  },
+  cache: {
+    label: 'Interface cache (WebView2)',
+    description: 'Local cache and resources of the embedded rendering engine',
+  },
+  temp: {
+    label: 'Temporary files',
+    description: 'Temporary working files for the app and driver installer',
+  },
 }
 
 type ZoomWindow = Window & {
@@ -340,10 +369,10 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
     setStatusNote(null)
     try {
       const freed = await clearAppCache(target)
-      setStatusNote(`Очищено: ${formatBytes(freed)}`)
+      setStatusNote(t(`Очищено: ${formatBytes(freed, lang)}`, `Cleared: ${formatBytes(freed, lang)}`))
       refreshStorage()
     } catch {
-      setStatusNote('Не удалось очистить (часть файлов может быть занята процессом)')
+      setStatusNote(t('Не удалось очистить (часть файлов может быть занята процессом)', 'Failed to clear (some files may be in use)'))
     } finally {
       setClearingId(null)
     }
@@ -600,7 +629,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10pt] font-semibold text-fg">{theme.name}</span>
+                          <span className="text-[10pt] font-semibold text-fg">{lang === 'en' ? theme.nameEn : theme.name}</span>
                           {selected && <Check className="size-4 text-accent" aria-hidden="true" />}
                         </div>
                         <div
@@ -687,7 +716,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                             </div>
                           </div>
                         </div>
-                        <span className="text-xs font-normal leading-snug text-fg/65">{theme.description}</span>
+                        <span className="text-xs font-normal leading-snug text-fg/65">{lang === 'en' ? theme.descriptionEn : theme.description}</span>
                       </button>
                     )
                   })}
@@ -716,7 +745,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                           style={{ backgroundColor: color.accent, boxShadow: `0 0 10px ${color.accent}66` }}
                           aria-hidden="true"
                         />
-                        <span className="truncate text-xs font-semibold">{color.name}</span>
+                        <span className="truncate text-xs font-semibold">{lang === 'en' ? color.nameEn : color.name}</span>
                         {selected && <Check className="ml-auto size-3.5 shrink-0 text-accent" aria-hidden="true" />}
                       </button>
                     )
@@ -1291,7 +1320,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
-                            {item.keys.map((k, idx) => (
+                            {(lang === 'en' && item.keysEn ? item.keysEn : item.keys).map((k, idx) => (
                               <span key={k} className="flex items-center gap-1">
                                 {idx > 0 && <span className="text-muted">+</span>}
                                 <kbd className="rounded border border-accent/35 border-b-2 bg-raised px-2 py-0.5 text-xs font-semibold text-accent-soft">
@@ -1435,23 +1464,25 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   <span className="text-fg/85">
                     {t('Всего занято на диске:', 'Total disk usage:')}{' '}
                     <strong className="font-mono text-fg">
-                      {storage ? formatBytes(storage.totalBytes) : t('подсчёт...', 'calculating...')}
+                      {storage ? formatBytes(storage.totalBytes, lang) : t('подсчёт...', 'calculating...')}
                     </strong>
                   </span>
                   {statusNote && <span className="text-xs text-accent-soft">{statusNote}</span>}
                 </div>
 
                 <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
-                  {(storage?.entries ?? []).map((entry) => (
+                  {(storage?.entries ?? []).map((entry) => {
+                    const enEntry = lang === 'en' ? STORAGE_EN[entry.id] : undefined
+                    return (
                     <div key={entry.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
                         <div className="flex items-center gap-3">
-                          <span className="text-[10pt] font-semibold text-fg">{entry.label}</span>
+                          <span className="text-[10pt] font-semibold text-fg">{enEntry?.label ?? entry.label}</span>
                           <span className="font-mono text-xs text-accent-soft">
-                            {entry.exists ? formatBytes(entry.sizeBytes) : t('0 Б', '0 B')}
+                            {entry.exists ? formatBytes(entry.sizeBytes, lang) : t('0 Б', '0 B')}
                           </span>
                         </div>
-                        <span className="text-xs font-normal text-fg/65">{entry.description}</span>
+                        <span className="text-xs font-normal text-fg/65">{enEntry?.description ?? entry.description}</span>
                         <span className="truncate font-mono text-[11px] font-normal text-fg/50">
                           {maskUserPath(entry.path, streamerActive && streamer.maskPaths)}
                         </span>
@@ -1479,7 +1510,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                         )}
                       </div>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             </div>

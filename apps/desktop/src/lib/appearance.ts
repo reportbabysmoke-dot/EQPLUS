@@ -27,7 +27,9 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 export const SURFACE_THEMES: {
   id: SurfaceThemeId
   name: string
+  nameEn: string
   description: string
+  descriptionEn: string
   vars: {
     base: string
     panel: string
@@ -40,7 +42,9 @@ export const SURFACE_THEMES: {
   {
     id: 'midnight',
     name: 'Тёмная ночь',
+    nameEn: 'Midnight Dark',
     description: 'Фирменная глубокая тёмно-фиолетовая палитра EQPlus',
+    descriptionEn: 'Signature deep dark-violet EQPlus palette',
     vars: {
       base: '#09090d',
       panel: '#111118',
@@ -53,7 +57,9 @@ export const SURFACE_THEMES: {
   {
     id: 'graphite',
     name: 'Графит',
+    nameEn: 'Graphite',
     description: 'Нейтральная студийная палитра в стиле Ableton Live',
+    descriptionEn: 'Neutral studio palette inspired by Ableton Live',
     vars: {
       base: '#141416',
       panel: '#1c1c20',
@@ -66,7 +72,9 @@ export const SURFACE_THEMES: {
   {
     id: 'obsidian',
     name: 'AMOLED Чёрный',
+    nameEn: 'AMOLED Black',
     description: 'Максимальный контраст с чистым чёрным фоном',
+    descriptionEn: 'Maximum contrast with pure black background',
     vars: {
       base: '#000000',
       panel: '#0a0a0e',
@@ -79,7 +87,9 @@ export const SURFACE_THEMES: {
   {
     id: 'slate',
     name: 'Холодный сланец',
+    nameEn: 'Cool Slate',
     description: 'Спокойные сине-серые тона для долгой работы',
+    descriptionEn: 'Calm blue-gray tones for long sessions',
     vars: {
       base: '#0c1118',
       panel: '#131a24',
@@ -94,16 +104,17 @@ export const SURFACE_THEMES: {
 export const ACCENT_COLORS: {
   id: AccentColorId
   name: string
+  nameEn: string
   accent: string
   soft: string
   deep: string
 }[] = [
-  { id: 'violet', name: 'Лаванда (сток)', accent: '#a99bff', soft: '#b8acff', deep: '#5b4bc4' },
-  { id: 'mint', name: 'Мята', accent: '#2ee59d', soft: '#6ff2be', deep: '#148056' },
-  { id: 'cyan', name: 'Кибер-синий', accent: '#38bdf8', soft: '#7dd3fc', deep: '#0369a1' },
-  { id: 'amber', name: 'Янтарь', accent: '#f59e0b', soft: '#fbbf24', deep: '#92400e' },
-  { id: 'rose', name: 'Рубин', accent: '#fb7185', soft: '#fda4af', deep: '#9f1239' },
-  { id: 'mono', name: 'Монохром', accent: '#d4d4e0', soft: '#ecebf5', deep: '#525266' },
+  { id: 'violet', name: 'Лаванда (сток)', nameEn: 'Lavender (default)', accent: '#a99bff', soft: '#b8acff', deep: '#5b4bc4' },
+  { id: 'mint', name: 'Мята', nameEn: 'Mint', accent: '#2ee59d', soft: '#6ff2be', deep: '#148056' },
+  { id: 'cyan', name: 'Кибер-синий', nameEn: 'Cyber Blue', accent: '#38bdf8', soft: '#7dd3fc', deep: '#0369a1' },
+  { id: 'amber', name: 'Янтарь', nameEn: 'Amber', accent: '#f59e0b', soft: '#fbbf24', deep: '#92400e' },
+  { id: 'rose', name: 'Рубин', nameEn: 'Ruby', accent: '#fb7185', soft: '#fda4af', deep: '#9f1239' },
+  { id: 'mono', name: 'Монохром', nameEn: 'Monochrome', accent: '#d4d4e0', soft: '#ecebf5', deep: '#525266' },
 ]
 
 export function loadAppearance(): AppearanceSettings {
