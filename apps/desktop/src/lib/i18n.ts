@@ -53,3 +53,14 @@ export function useT() {
   const [lang] = useLang()
   return useCallback((ru: string, en: string) => (lang === 'en' ? en : ru), [lang])
 }
+
+export function translateEngineMode(mode: string, lang: AppLang): string {
+  if (lang !== 'en') return mode
+  return mode
+    .replace(/\(Активен\)/g, '(Active)')
+    .replace(/\(Готов\)/g, '(Ready)')
+    .replace(/\(Неактивен\)/g, '(Inactive)')
+    .replace(/WASAPI DSP-роутер/g, 'WASAPI DSP Router')
+    .replace(/APO Системный EQ/g, 'APO System EQ')
+    .replace(/WASAPI Монитор/g, 'WASAPI Monitor')
+}

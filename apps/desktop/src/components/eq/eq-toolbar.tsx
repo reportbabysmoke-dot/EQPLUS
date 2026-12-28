@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, Download, FileUp, FolderOpen, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
-import { useT } from '../../lib/i18n'
+import { translateEngineMode, useLang, useT } from '../../lib/i18n'
 import {
   exportPresetToAutoEqTxt,
   exportPresetToJson,
@@ -16,6 +16,7 @@ import { SelectField } from '../ui/select-field'
 type EqToolbarProps = { eq: Equalizer }
 
 export function EqToolbar({ eq }: EqToolbarProps) {
+  const [lang] = useLang()
   const t = useT()
   const { settings: streamer, active: streamerActive } = useStreamerSettings()
   const hideDevices = streamerActive && streamer.hideDeviceNames
@@ -101,7 +102,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
       <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight text-fg">{t('Эквалайзер', 'Equalizer')}</h1>
         <p className="text-sm text-muted">
-          {eq.telemetry.engineMode} · {eq.device.format} · {eq.enabled ? t('Обработка', 'Processing') : t('Обход', 'Bypass')}
+          {translateEngineMode(eq.telemetry.engineMode, lang)} · {eq.device.format} · {eq.enabled ? t('Обработка', 'Processing') : t('Обход', 'Bypass')}
         </p>
       </div>
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Bluetooth, Check, ChevronUp, Headphones, Monitor, Power, RefreshCw, Settings, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
-import { useT } from '../lib/i18n'
+import { translateEngineMode, useLang, useT } from '../lib/i18n'
 import type { ApoInstallMode } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
@@ -48,6 +48,7 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
 }
 
 export function DevicesView({ eq }: { eq: Equalizer }) {
+  const [lang] = useLang()
   const t = useT()
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [showApoManage, setShowApoManage] = useState(false)
@@ -62,7 +63,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
     <div className="flex flex-col gap-4 p-5">
       <PageHeader
         title={t('Устройства', 'Devices')}
-        description={`${t('Активный режим:', 'Active mode:')} ${eq.telemetry.engineMode.replace(/\(Активен\)/g, t('(Активен)', '(Active)')).replace(/\(Неактивен\)/g, t('(Неактивен)', '(Inactive)'))} — ${t('выберите устройство вывода звука', 'select your audio output device')}`}
+        description={`${t('Активный режим:', 'Active mode:')} ${translateEngineMode(eq.telemetry.engineMode, lang)} — ${t('выберите устройство вывода звука', 'select your audio output device')}`}
         actions={
           <button
             type="button"

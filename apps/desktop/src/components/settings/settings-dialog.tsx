@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { useLang, useT, type AppLang } from '../../lib/i18n'
+import { translateEngineMode, useLang, useT, type AppLang } from '../../lib/i18n'
 import { QUICK_GAME_TEMPLATES, useAppProfiles } from '../../lib/app-profiles'
 import { SelectField } from '../ui/select-field'
 import {
@@ -753,7 +753,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
               </section>
 
               <section className="flex flex-col gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Аудиодвижок (системный формат Windows)</h2>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{t('Аудиодвижок (системный формат Windows)', 'Audio engine (Windows system format)')}</h2>
                 <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel p-4">
                   <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[10pt] leading-tight">
                     <div className="flex flex-col gap-0.5">
@@ -764,7 +764,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">{t('Режим обработки', 'Processing mode')}</span>
-                      <span className="truncate font-semibold text-accent">{eq.telemetry.engineMode}</span>
+                      <span className="truncate font-semibold text-accent">{translateEngineMode(eq.telemetry.engineMode, lang)}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">{t('Формат Windows', 'Windows format')}</span>
