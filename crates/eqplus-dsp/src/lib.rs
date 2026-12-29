@@ -225,7 +225,10 @@ pub struct EqDspProcessor {
     ear_protection: bool,
     mono: bool,
     balance: f32,
+    smooth_balance: f32,
     output_gain_linear: f32,
+    smooth_gain: f32,
+    smooth_coeff: f32,
     comp_env: f32,
     comp_gain: f32,
     stages: [StereoBiquad; 10],
@@ -233,14 +236,23 @@ pub struct EqDspProcessor {
 
 impl EqDspProcessor {
     pub fn new(sample_rate: f32, settings: &EqSettings) -> Self {
+        let sr = sample_rate.max(8000.0);
+        let init_gain = if settings.enabled {
+            10.0_f32.powf(settings.clamped().output_gain_db / 20.0)
+        } else {
+            1.0
+        };
         let mut proc = Self {
-            sample_rate: sample_rate.max(8000.0),
+            sample_rate: sr,
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
             ear_protection: settings.ear_protection,
             mono: settings.mono,
             balance: settings.balance,
-            output_gain_linear: 1.0,
+            smooth_balance: settings.balance,
+            output_gain_linear: 10.0_f32.powf(settings.clamped().output_gain_db / 20.0),
+            smooth_gain: init_gain,
+            smooth_coeff: 1.0 - (-1.0 / (sr * 0.006)).exp(),
             comp_env: 0.0,
             comp_gain: 1.0,
             stages: [StereoBiquad::new(BiquadCoeffs::IDENTITY); 10],
@@ -250,7 +262,9 @@ impl EqDspProcessor {
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32, settings: &EqSettings) {
-        self.sample_rate = sample_rate.max(8000.0);
+        let sr = sample_rate.max(8000.0);
+        self.sample_rate = sr;
+        self.smooth_coeff = 1.0 - (-1.0 / (sr * 0.006)).exp();
         self.update_settings(settings);
     }
 
@@ -281,13 +295,17 @@ impl EqDspProcessor {
 
     #[inline]
     pub fn process_frame(&mut self, mut left: f32, mut right: f32) -> (f32, f32, bool) {
+        let target_gain = if self.enabled { self.output_gain_linear } else { 1.0 };
+        self.smooth_gain += (target_gain - self.smooth_gain) * self.smooth_coeff;
+        self.smooth_balance += (self.balance - self.smooth_balance) * self.smooth_coeff;
+
         if self.enabled {
             for stage in &mut self.stages {
                 (left, right) = stage.process_stereo(left, right);
             }
-            left *= self.output_gain_linear;
-            right *= self.output_gain_linear;
         }
+        left *= self.smooth_gain;
+        right *= self.smooth_gain;
 
         // Моно и стерео-баланс Л/П работают всегда, даже если полосы EQ временно в обходе
         if self.mono {
@@ -295,7 +313,7 @@ impl EqDspProcessor {
             left = mid;
             right = mid;
         }
-        let bal = self.balance / 100.0;
+        let bal = self.smooth_balance / 100.0;
         if bal < 0.0 {
             right *= 1.0 + bal;
         } else if bal > 0.0 {
@@ -355,7 +373,10 @@ pub struct MultiChannelEqDsp {
     ear_protection: bool,
     mono: bool,
     balance: f32,
+    smooth_balance: f32,
     output_gain_linear: f32,
+    smooth_gain: f32,
+    smooth_coeff: f32,
     comp_env: f32,
     comp_gain: f32,
     coeffs: [BiquadCoeffs; 10],
@@ -366,15 +387,24 @@ pub struct MultiChannelEqDsp {
 
 impl MultiChannelEqDsp {
     pub fn new(sample_rate: f32, channels: usize, settings: &EqSettings) -> Self {
+        let sr = sample_rate.max(8000.0);
+        let init_gain = if settings.enabled {
+            10.0_f32.powf(settings.clamped().output_gain_db / 20.0)
+        } else {
+            1.0
+        };
         let mut proc = Self {
-            sample_rate: sample_rate.max(8000.0),
+            sample_rate: sr,
             channels: channels.clamp(1, 8),
             enabled: settings.enabled,
             limiter_enabled: settings.limiter_enabled,
             ear_protection: settings.ear_protection,
             mono: settings.mono,
             balance: settings.balance,
-            output_gain_linear: 1.0,
+            smooth_balance: settings.balance,
+            output_gain_linear: 10.0_f32.powf(settings.clamped().output_gain_db / 20.0),
+            smooth_gain: init_gain,
+            smooth_coeff: 1.0 - (-1.0 / (sr * 0.006)).exp(),
             comp_env: 0.0,
             comp_gain: 1.0,
             coeffs: [BiquadCoeffs::IDENTITY; 10],
@@ -408,13 +438,19 @@ impl MultiChannelEqDsp {
             return;
         }
         let ch_count = stride.min(self.channels).min(8);
-        let gain = if self.enabled { self.output_gain_linear } else { 1.0 };
+        let target_gain = if self.enabled { self.output_gain_linear } else { 1.0 };
         let limiter = self.limiter_enabled;
         let ear_prot = self.ear_protection;
         let mono = self.mono;
-        let bal = self.balance / 100.0;
+        let target_bal = self.balance;
+        let coeff = self.smooth_coeff;
 
         for f in 0..frames {
+            self.smooth_gain += (target_gain - self.smooth_gain) * coeff;
+            self.smooth_balance += (target_bal - self.smooth_balance) * coeff;
+            let gain = self.smooth_gain;
+            let bal = self.smooth_balance / 100.0;
+
             let base = f * stride;
             if base + ch_count > samples.len() {
                 break;

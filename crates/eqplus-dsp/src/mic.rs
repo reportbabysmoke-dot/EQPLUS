@@ -680,6 +680,8 @@ pub struct MicVoiceDsp {
     enabled: bool,
     noise_suppression: bool,
     input_gain_lin: f32,
+    smooth_input_gain: f32,
+    gain_smooth_coeff: f32,
     gate_thresh_lin: f32,
     comp_amount: f32,
     deess_amount: f32,
@@ -746,6 +748,8 @@ impl MicVoiceDsp {
             enabled: true,
             noise_suppression: true,
             input_gain_lin: 1.0,
+            smooth_input_gain: 1.0,
+            gain_smooth_coeff: 1.0 - (-1.0 / (sr * 0.006)).exp(),
             gate_thresh_lin: 10.0_f32.powf(-46.0 / 20.0),
             comp_amount: 0.0,
             deess_amount: 0.0,
@@ -1083,7 +1087,8 @@ impl MicVoiceDsp {
             }
 
             // 5. Итоговое усиление + Делей + Реверб + Саундборд + мягкий защитный лимитер (-0.8 dBFS ceiling)
-            let total_gain = self.input_gain_lin * self.gate_gain * comp_total;
+            self.smooth_input_gain += (self.input_gain_lin - self.smooth_input_gain) * self.gain_smooth_coeff;
+            let total_gain = self.smooth_input_gain * self.gate_gain * comp_total;
             let sb_sample = self.soundboard.next_frame(self.sample_rate as f64);
             for ch in 0..channels {
                 let mut s = buf[base + ch] * total_gain;
