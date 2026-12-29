@@ -890,9 +890,12 @@ pub fn set_master_volume(_device_id: Option<&str>, volume: u8, muted: bool) -> R
         ep_vol
             .SetMasterVolumeLevelScalar(scalar, std::ptr::null())
             .map_err(|e| e.to_string())?;
-        ep_vol
-            .SetMute(muted, std::ptr::null())
-            .map_err(|e| e.to_string())?;
+        let cur_muted = ep_vol.GetMute().map(|b| b.as_bool()).unwrap_or(muted);
+        if cur_muted != muted {
+            ep_vol
+                .SetMute(muted, std::ptr::null())
+                .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -134,6 +134,15 @@ export function TrayMixerView() {
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
+  const masterThrottleRef = useRef<{
+    timer: number | null
+    lastSentAt: number
+    lastKey: string
+    pending: { vol: number; muted: boolean } | null
+  }>({ timer: null, lastSentAt: 0, lastKey: '', pending: null })
+  const channelThrottleRef = useRef<
+    Map<string, { timer: number | null; lastSentAt: number; lastKey: string; pending: { vol: number; muted: boolean } | null }>
+  >(new Map())
 
   const refreshDevicesAndMaster = useCallback(async () => {
     const [master, devs] = await Promise.all([fetchMasterVolume(), fetchOutputDevices()])
@@ -270,13 +279,79 @@ export function TrayMixerView() {
     const clamped = Math.max(0, Math.min(100, Math.round(nextVol)))
     setMasterVol(clamped)
     setMasterMuted(nextMuted)
-    void pushMasterVolume(clamped, nextMuted)
+    const key = `${clamped}:${nextMuted ? 1 : 0}`
+    const slot = masterThrottleRef.current
+    if (key === slot.lastKey && !slot.pending) return
+    const now = performance.now()
+    const elapsed = now - slot.lastSentAt
+    if (elapsed >= 35) {
+      if (slot.timer !== null) {
+        window.clearTimeout(slot.timer)
+        slot.timer = null
+      }
+      slot.pending = null
+      slot.lastSentAt = now
+      slot.lastKey = key
+      void pushMasterVolume(clamped, nextMuted)
+    } else {
+      slot.pending = { vol: clamped, muted: nextMuted }
+      if (slot.timer === null) {
+        slot.timer = window.setTimeout(() => {
+          slot.timer = null
+          const p = slot.pending
+          slot.pending = null
+          if (p) {
+            const pKey = `${p.vol}:${p.muted ? 1 : 0}`
+            if (pKey !== slot.lastKey) {
+              slot.lastSentAt = performance.now()
+              slot.lastKey = pKey
+              void pushMasterVolume(p.vol, p.muted)
+            }
+          }
+        }, 35 - elapsed)
+      }
+    }
   }
 
   const handleChannelChange = (id: string, nextVol: number, nextMuted: boolean) => {
     const clamped = Math.max(0, Math.min(200, Math.round(nextVol)))
     setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, volume: clamped, muted: nextMuted } : c)))
-    void pushMixerChannel(id, clamped, nextMuted)
+    let slot = channelThrottleRef.current.get(id)
+    if (!slot) {
+      slot = { timer: null, lastSentAt: 0, lastKey: '', pending: null }
+      channelThrottleRef.current.set(id, slot)
+    }
+    const key = `${clamped}:${nextMuted ? 1 : 0}`
+    if (key === slot.lastKey && !slot.pending) return
+    const now = performance.now()
+    const elapsed = now - slot.lastSentAt
+    if (elapsed >= 35) {
+      if (slot.timer !== null) {
+        window.clearTimeout(slot.timer)
+        slot.timer = null
+      }
+      slot.pending = null
+      slot.lastSentAt = now
+      slot.lastKey = key
+      void pushMixerChannel(id, clamped, nextMuted)
+    } else {
+      slot.pending = { vol: clamped, muted: nextMuted }
+      if (slot.timer === null) {
+        slot.timer = window.setTimeout(() => {
+          slot!.timer = null
+          const p = slot!.pending
+          slot!.pending = null
+          if (p) {
+            const pKey = `${p.vol}:${p.muted ? 1 : 0}`
+            if (pKey !== slot!.lastKey) {
+              slot!.lastSentAt = performance.now()
+              slot!.lastKey = pKey
+              void pushMixerChannel(id, p.vol, p.muted)
+            }
+          }
+        }, 35 - elapsed)
+      }
+    }
   }
 
   const handleDeviceChange = (nextId: string) => {
