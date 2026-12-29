@@ -61,8 +61,8 @@ export function BandSliders({ bands, enabled, onChange, className }: BandSliders
                 step={0.5}
                 bipolar
                 disabled={!enabled}
-                label={`Усиление ${label}`}
-                valueText={`${formatDb(value)} дБ`}
+                label={`${t('Усиление', 'Gain')} ${label}`}
+                valueText={`${formatDb(value)} ${t('дБ', 'dB')}`}
                 onChange={(v) => onChange(i, v)}
                 className="min-h-0 flex-1"
               />

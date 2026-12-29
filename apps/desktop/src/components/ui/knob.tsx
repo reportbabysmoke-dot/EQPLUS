@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { clamp, formatDb } from '../../lib/eq'
 import { cn } from '../../lib/cn'
+import { useT } from '../../lib/i18n'
 
 type KnobProps = {
   value: number
@@ -44,6 +45,7 @@ export function Knob({
   disabled,
   size = 72,
 }: KnobProps) {
+  const t = useT()
   const drag = useRef<{ x: number; y: number; value: number } | null>(null)
   const knobRef = useRef<HTMLDivElement>(null)
   const latestRef = useRef({ value, step, min, max, disabled, onChange })
@@ -121,7 +123,7 @@ export function Knob({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
-        aria-valuetext={`${formatDb(value)} дБ`}
+        aria-valuetext={`${formatDb(value)} ${t('дБ', 'dB')}`}
         aria-disabled={disabled || undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -139,7 +141,7 @@ export function Knob({
           if (onReset) onReset()
           else commit(defaultValue)
         }}
-        title="Тяните вверх/вправо или крутите колесо. ПКМ / двойной клик — сброс на 0"
+        title={t('Тяните вверх/вправо или крутите колесо. ПКМ / двойной клик — сброс на 0', 'Drag up/right or scroll. Right-click / double-click to reset to 0')}
         className={cn(
           'select-none touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-grab active:cursor-grabbing',
@@ -181,7 +183,7 @@ export function Knob({
           value === 0 ? 'text-muted' : 'text-accent-soft',
         )}
       >
-        {formatValue ? formatValue(value) : `${formatDb(value)} дБ`}
+        {formatValue ? formatValue(value) : `${formatDb(value)} ${t('дБ', 'dB')}`}
       </span>
     </div>
   )

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import { BAND_FREQS, BAND_LIMIT, buildFilters, clamp, formatDb, formatFreq, responseDb, type EqSettings } from '../../lib/eq'
 import { cn } from '../../lib/cn'
+import { useT } from '../../lib/i18n'
 
 const MIN_F = 20
 const MAX_F = 20000
@@ -25,6 +26,7 @@ type ResponseGraphProps = {
 }
 
 export function ResponseGraph({ settings, enabled, onBandChange, className }: ResponseGraphProps) {
+  const t = useT()
   const plotRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<number | null>(null)
   const filters = useMemo(() => buildFilters(settings), [settings])
@@ -153,7 +155,7 @@ export function ResponseGraph({ settings, enabled, onBandChange, className }: Re
                       i === 0 ? 'left-0' : i === BAND_FREQS.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2',
                     )}
                   >
-                    {formatFreq(f)} · {formatDb(value)} дБ
+                    {formatFreq(f)} · {formatDb(value)} {t('дБ', 'dB')}
                   </span>
                 )}
               </div>
@@ -162,7 +164,7 @@ export function ResponseGraph({ settings, enabled, onBandChange, className }: Re
 
         {!enabled && (
           <span className="absolute right-3 top-3 rounded border border-line bg-raised px-2.5 py-0.5 font-pixel text-xs uppercase tracking-[0.1em] text-muted">
-            Отключён
+            {t('Отключён', 'Bypassed')}
           </span>
         )}
       </div>
