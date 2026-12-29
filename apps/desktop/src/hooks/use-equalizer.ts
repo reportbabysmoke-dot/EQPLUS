@@ -447,6 +447,10 @@ export function useEqualizer() {
 
   const setDeviceId = useCallback(
     (id: string) => {
+      const target = devices.find((d) => d.id === id)
+      if (id === deviceId && target?.isDefault) {
+        return
+      }
       setDeviceIdState(id)
       if (preferences.perDevice) {
         const mapped = devicePresetsRef.current[id]
@@ -458,7 +462,7 @@ export function useEqualizer() {
         void pushOutputDevice(id)
       }
     },
-    [preferences.perDevice, applyPreset],
+    [deviceId, devices, preferences.perDevice, applyPreset],
   )
 
   const refreshDevices = useCallback(async () => {
