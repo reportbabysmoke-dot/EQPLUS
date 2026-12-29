@@ -478,3 +478,13 @@ export async function pushMicPro(enabled: boolean): Promise<boolean> {
   if (!isTauriRuntime()) return enabled
   return invoke<boolean>('set_mic_pro', { enabled })
 }
+
+export async function fetchDeviceBattery(deviceName: string, deviceDriver: string): Promise<number | null> {
+  if (!isTauriRuntime()) return null
+  try {
+    const val = await invoke<number | null>('get_device_battery', { deviceName, deviceDriver })
+    return typeof val === 'number' && val >= 0 && val <= 100 ? val : null
+  } catch {
+    return null
+  }
+}

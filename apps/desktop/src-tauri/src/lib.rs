@@ -172,6 +172,11 @@ fn get_output_devices(app: State<'_, AppState>) -> Vec<AudioDeviceInfo> {
 }
 
 #[tauri::command]
+fn get_device_battery(app: State<'_, AppState>, device_name: String, device_driver: String) -> Option<u8> {
+    app.engine.get_device_battery(&device_name, &device_driver)
+}
+
+#[tauri::command]
 fn get_input_devices(app: State<'_, AppState>) -> Vec<InputDeviceInfo> {
     app.engine.list_input_devices()
 }
@@ -2173,6 +2178,7 @@ pub fn run() {
             set_eq_settings,
             set_output_device,
             get_output_devices,
+            get_device_battery,
             get_input_devices,
             get_mixer_channels,
             set_mixer_channel,

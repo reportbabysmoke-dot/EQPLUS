@@ -2305,3 +2305,201 @@ pub fn play_stereo_clip(
         Ok(())
     }
 }
+
+/// Читает уровень заряда подключённой Bluetooth-гарнитуры (0..=100%) через Windows SetupAPI
+/// (`DEVPKEY_Bluetooth_Battery` = `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`).
+/// Возвращает `None`, если устройство не Bluetooth или не отдаёт процент заряда.
+pub fn get_bluetooth_battery(device_name: &str, device_driver: &str) -> Option<u8> {
+    use std::ffi::c_void;
+    use windows::core::GUID;
+
+    #[repr(C)]
+    struct SpDevInfoData {
+        cb_size: u32,
+        class_guid: GUID,
+        dev_inst: u32,
+        reserved: usize,
+    }
+
+    #[repr(C)]
+    struct DevPropKey {
+        fmtid: GUID,
+        pid: u32,
+    }
+
+    #[link(name = "setupapi")]
+    extern "system" {
+        fn SetupDiGetClassDevsW(
+            class_guid: *const GUID,
+            enumerator: *const u16,
+            hwnd_parent: *mut c_void,
+            flags: u32,
+        ) -> *mut c_void;
+        fn SetupDiEnumDeviceInfo(
+            dev_info_set: *mut c_void,
+            member_index: u32,
+            dev_info_data: *mut SpDevInfoData,
+        ) -> i32;
+        fn SetupDiGetDevicePropertyW(
+            dev_info_set: *mut c_void,
+            dev_info_data: *const SpDevInfoData,
+            property_key: *const DevPropKey,
+            property_type: *mut u32,
+            property_buffer: *mut u8,
+            property_buffer_size: u32,
+            required_size: *mut u32,
+            flags: u32,
+        ) -> i32;
+        fn SetupDiDestroyDeviceInfoList(dev_info_set: *mut c_void) -> i32;
+    }
+
+    const DIGCF_PRESENT: u32 = 0x0000_0002;
+    const DEVPROP_TYPE_BYTE: u32 = 0x0000_0003;
+    const DEVPROP_TYPE_STRING: u32 = 0x0000_0012;
+    const INVALID_HANDLE: *mut c_void = (-1isize) as *mut c_void;
+
+    const GUID_DEVCLASS_SYSTEM: GUID = GUID::from_u128(0x4d36e97d_e325_11ce_bfc1_08002be10318);
+    const GUID_DEVCLASS_BLUETOOTH: GUID = GUID::from_u128(0xe0cbf06c_cd8b_4647_bb8a_263b43f0f974);
+
+    const DEVPKEY_FRIENDLY_NAME: DevPropKey = DevPropKey {
+        fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+        pid: 14,
+    };
+    const DEVPKEY_BT_BATTERY: DevPropKey = DevPropKey {
+        fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5),
+        pid: 2,
+    };
+
+    fn normalize_bt_name(raw: &str) -> String {
+        let s = raw.trim().to_lowercase();
+        for suffix in [
+            " hands-free ag audio",
+            " hands-free ag",
+            " hands-free",
+            " stereo",
+            " avrcp transport",
+            " audio",
+        ] {
+            if let Some(stripped) = s.strip_suffix(suffix) {
+                return stripped.trim().to_string();
+            }
+        }
+        s
+    }
+
+    let targets: Vec<String> = [device_driver, device_name]
+        .into_iter()
+        .map(normalize_bt_name)
+        .filter(|s| {
+            s.len() >= 2
+                && s != "динамики"
+                && s != "speakers"
+                && s != "наушники"
+                && s != "headphones"
+                && s != "headset"
+        })
+        .collect();
+
+    if targets.is_empty() {
+        return None;
+    }
+
+    unsafe {
+        for class_guid in [&GUID_DEVCLASS_SYSTEM, &GUID_DEVCLASS_BLUETOOTH] {
+            let set = SetupDiGetClassDevsW(class_guid, std::ptr::null(), std::ptr::null_mut(), DIGCF_PRESENT);
+            if set.is_null() || set == INVALID_HANDLE {
+                continue;
+            }
+
+            let mut idx = 0u32;
+            let mut found: Option<u8> = None;
+            loop {
+                let mut info = SpDevInfoData {
+                    cb_size: std::mem::size_of::<SpDevInfoData>() as u32,
+                    class_guid: GUID::zeroed(),
+                    dev_inst: 0,
+                    reserved: 0,
+                };
+                if SetupDiEnumDeviceInfo(set, idx, &mut info) == 0 {
+                    break;
+                }
+                idx += 1;
+
+                let mut bat_type = 0u32;
+                let mut bat_buf = [0u8; 8];
+                let mut bat_req = 0u32;
+                if SetupDiGetDevicePropertyW(
+                    set,
+                    &info,
+                    &DEVPKEY_BT_BATTERY,
+                    &mut bat_type,
+                    bat_buf.as_mut_ptr(),
+                    bat_buf.len() as u32,
+                    &mut bat_req,
+                    0,
+                ) == 0
+                    || bat_type != DEVPROP_TYPE_BYTE
+                    || bat_req == 0
+                {
+                    continue;
+                }
+
+                let pct = bat_buf[0];
+                if pct > 100 {
+                    continue;
+                }
+
+                let mut name_type = 0u32;
+                let mut name_buf = [0u8; 512];
+                let mut name_req = 0u32;
+                if SetupDiGetDevicePropertyW(
+                    set,
+                    &info,
+                    &DEVPKEY_FRIENDLY_NAME,
+                    &mut name_type,
+                    name_buf.as_mut_ptr(),
+                    name_buf.len() as u32,
+                    &mut name_req,
+                    0,
+                ) == 0
+                    || name_type != DEVPROP_TYPE_STRING
+                    || name_req < 2
+                {
+                    continue;
+                }
+
+                let u16_len = ((name_req as usize) / 2).min(name_buf.len() / 2);
+                let wide: Vec<u16> = name_buf[..u16_len * 2]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .take_while(|&c| c != 0)
+                    .collect();
+                let friendly = normalize_bt_name(&String::from_utf16_lossy(&wide));
+                if targets.iter().any(|t| friendly == *t || friendly.contains(t) || t.contains(&friendly)) {
+                    found = Some(pct);
+                    break;
+                }
+            }
+
+            SetupDiDestroyDeviceInfoList(set);
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod bt_battery_tests {
+    use super::*;
+
+    #[test]
+    fn query_bluetooth_battery_is_safe() {
+        let spk = get_bluetooth_battery("Speakers", "Senary Audio");
+        let hp = get_bluetooth_battery("Headphones", "TW-1220");
+        assert_eq!(spk, None);
+        eprintln!("BT battery test: speakers={spk:?}, tw-1220={hp:?}");
+    }
+}

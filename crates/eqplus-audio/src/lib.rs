@@ -256,6 +256,18 @@ impl AudioEngine {
         platform::list_running_processes()
     }
 
+    pub fn get_device_battery(&self, device_name: &str, device_driver: &str) -> Option<u8> {
+        #[cfg(windows)]
+        {
+            windows_backend::get_bluetooth_battery(device_name, device_driver)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (device_name, device_driver);
+            None
+        }
+    }
+
     pub fn mic_apo_status(&self) -> apo_installer::NativeApoStatus {
         let dev = self.effective_mic_device_id();
         apo_installer::get_mic_apo_status(&dev)

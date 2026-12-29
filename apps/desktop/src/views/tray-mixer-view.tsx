@@ -3,6 +3,9 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AudioWaveform,
+  BatteryFull,
+  BatteryLow,
+  BatteryMedium,
   Check,
   ChevronDown,
   Gamepad2,
@@ -25,6 +28,7 @@ import { cn } from '../lib/cn'
 import { translateDeviceName, translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
+  fetchDeviceBattery,
   fetchMasterVolume,
   fetchMixerChannels,
   fetchOutputDevices,
@@ -134,6 +138,7 @@ export function TrayMixerView() {
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
+  const [deviceBattery, setDeviceBattery] = useState<number | null>(null)
   const masterThrottleRef = useRef<{
     timer: number | null
     lastSentAt: number
@@ -374,6 +379,24 @@ export function TrayMixerView() {
 
   const activeDevice = devices.find((d) => d.id === deviceId) ?? devices[0]
 
+  useEffect(() => {
+    if (!visible || !activeDevice || activeDevice.kind !== 'headphones') {
+      if (activeDevice?.kind !== 'headphones') setDeviceBattery(null)
+      return
+    }
+    let cancelled = false
+    const loadBattery = async () => {
+      const pct = await fetchDeviceBattery(activeDevice.name, activeDevice.driver)
+      if (!cancelled) setDeviceBattery(pct)
+    }
+    void loadBattery()
+    const timer = window.setInterval(() => void loadBattery(), 15000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [visible, activeDevice?.id, activeDevice?.name, activeDevice?.driver, activeDevice?.kind])
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-lg border border-accent/35 bg-base text-fg shadow-2xl select-none">
       {/* Шапка мини-микшера */}
@@ -518,10 +541,30 @@ export function TrayMixerView() {
                   {translateDeviceName(maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices), lang)}
                 </span>
               </span>
-              <ChevronDown
-                className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', deviceMenuOpen && 'rotate-180 text-accent')}
-                aria-hidden="true"
-              />
+              <span className="flex shrink-0 items-center gap-1.5">
+                {deviceBattery !== null && (
+                  <span
+                    title={`${t('Заряд наушников', 'Headphone battery')}: ${deviceBattery}%`}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold tabular-nums',
+                      deviceBattery > 40 ? 'text-ok' : deviceBattery >= 20 ? 'text-warn' : 'text-hot',
+                    )}
+                  >
+                    {deviceBattery > 60 ? (
+                      <BatteryFull className="size-3.5" aria-hidden="true" />
+                    ) : deviceBattery >= 25 ? (
+                      <BatteryMedium className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <BatteryLow className="size-3.5" aria-hidden="true" />
+                    )}
+                    {deviceBattery}%
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', deviceMenuOpen && 'rotate-180 text-accent')}
+                  aria-hidden="true"
+                />
+              </span>
             </button>
 
             {deviceMenuOpen && (
