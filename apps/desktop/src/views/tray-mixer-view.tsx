@@ -3,9 +3,6 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AudioWaveform,
-  BatteryFull,
-  BatteryLow,
-  BatteryMedium,
   Check,
   ChevronDown,
   Gamepad2,
@@ -122,6 +119,27 @@ function MeterSlider({ value, max, muted, peakFraction, ariaLabel, onChange, onW
   )
 }
 
+function BatteryBadge({ percent, title }: { percent: number; title: string }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+  const fillWidth = Math.max(clamped > 0 ? 1.2 : 0, (11.4 * clamped) / 100)
+  const colorClass = clamped > 40 ? 'text-ok' : clamped >= 20 ? 'text-warn' : 'text-hot'
+  return (
+    <span
+      title={title}
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold tabular-nums', colorClass)}
+    >
+      <svg viewBox="0 0 20 12" width="16" height="10" className="shrink-0" aria-hidden="true">
+        <rect x="1" y="1" width="15" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" opacity="0.85" />
+        <rect x="17.2" y="3.8" width="1.7" height="4.4" rx="0.8" fill="currentColor" opacity="0.85" />
+        {fillWidth > 0 && (
+          <rect x="2.8" y="2.8" width={fillWidth} height="6.4" rx="1" fill="currentColor" />
+        )}
+      </svg>
+      {clamped}%
+    </span>
+  )
+}
+
 export function TrayMixerView() {
   const [lang] = useLang()
   const t = useT()
@@ -138,7 +156,7 @@ export function TrayMixerView() {
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
-  const [deviceBattery, setDeviceBattery] = useState<number | null>(null)
+  const [deviceBatteries, setDeviceBatteries] = useState<Record<string, number>>({})
   const masterThrottleRef = useRef<{
     timer: number | null
     lastSentAt: number
@@ -378,24 +396,33 @@ export function TrayMixerView() {
   }
 
   const activeDevice = devices.find((d) => d.id === deviceId) ?? devices[0]
+  const activeBattery = activeDevice ? (deviceBatteries[activeDevice.id] ?? null) : null
 
   useEffect(() => {
-    if (!visible || !activeDevice || activeDevice.kind !== 'headphones') {
-      if (activeDevice?.kind !== 'headphones') setDeviceBattery(null)
+    if (!visible) return
+    const btDevices = devices.filter((d) => d.kind === 'headphones')
+    if (btDevices.length === 0) {
+      setDeviceBatteries({})
       return
     }
     let cancelled = false
-    const loadBattery = async () => {
-      const pct = await fetchDeviceBattery(activeDevice.name, activeDevice.driver)
-      if (!cancelled) setDeviceBattery(pct)
+    const loadBatteries = async () => {
+      const next: Record<string, number> = {}
+      await Promise.all(
+        btDevices.map(async (d) => {
+          const pct = await fetchDeviceBattery(d.name, d.driver)
+          if (pct !== null) next[d.id] = pct
+        }),
+      )
+      if (!cancelled) setDeviceBatteries(next)
     }
-    void loadBattery()
-    const timer = window.setInterval(() => void loadBattery(), 15000)
+    void loadBatteries()
+    const timer = window.setInterval(() => void loadBatteries(), 15000)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [visible, activeDevice?.id, activeDevice?.name, activeDevice?.driver, activeDevice?.kind])
+  }, [visible, devices])
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-lg border border-accent/35 bg-base text-fg shadow-2xl select-none">
@@ -542,23 +569,11 @@ export function TrayMixerView() {
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
-                {deviceBattery !== null && (
-                  <span
-                    title={`${t('Заряд наушников', 'Headphone battery')}: ${deviceBattery}%`}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold tabular-nums',
-                      deviceBattery > 40 ? 'text-ok' : deviceBattery >= 20 ? 'text-warn' : 'text-hot',
-                    )}
-                  >
-                    {deviceBattery > 60 ? (
-                      <BatteryFull className="size-3.5" aria-hidden="true" />
-                    ) : deviceBattery >= 25 ? (
-                      <BatteryMedium className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <BatteryLow className="size-3.5" aria-hidden="true" />
-                    )}
-                    {deviceBattery}%
-                  </span>
+                {activeBattery !== null && (
+                  <BatteryBadge
+                    percent={activeBattery}
+                    title={`${t('Заряд наушников', 'Headphone battery')}: ${activeBattery}%`}
+                  />
                 )}
                 <ChevronDown
                   className={cn('size-3.5 shrink-0 text-muted transition-transform duration-150', deviceMenuOpen && 'rotate-180 text-accent')}
@@ -591,7 +606,15 @@ export function TrayMixerView() {
                         )}
                         <span className="truncate">{translateDeviceName(maskDeviceName(d.name, d.kind, hideDevices), lang)}</span>
                       </span>
-                      {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {deviceBatteries[d.id] !== undefined && (
+                          <BatteryBadge
+                            percent={deviceBatteries[d.id]}
+                            title={`${t('Заряд наушников', 'Headphone battery')}: ${deviceBatteries[d.id]}%`}
+                          />
+                        )}
+                        {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
+                      </span>
                     </button>
                   )
                 })}
