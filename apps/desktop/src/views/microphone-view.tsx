@@ -353,6 +353,19 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
   const [exportedPath, setExportedPath] = useState<string | null>(null)
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [proModalOpen, setProModalOpen] = useState(false)
+  const [micHelpPos, setMicHelpPos] = useState<{ top: number; left: number; width: number } | null>(null)
+
+  const openMicHelp = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect()
+    const tipWidth = Math.min(360, Math.max(220, window.innerWidth - 32))
+    const sidebarRight = window.innerWidth >= 700 ? 228 : 16
+    const maxLeft = Math.max(16, window.innerWidth - tipWidth - 16)
+    const minLeft = Math.min(sidebarRight, maxLeft)
+    const desiredLeft = rect.left + rect.width / 2 - tipWidth / 2
+    const left = Math.max(minLeft, Math.min(maxLeft, desiredLeft))
+    const top = Math.min(window.innerHeight - 200, rect.bottom + 8)
+    setMicHelpPos({ top: Math.max(12, top), left, width: tipWidth })
+  }
 
   const [voiceTest, setVoiceTest] = useState<MicVoiceTestStatus>({
     state: 'idle',
@@ -736,39 +749,48 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                   'Применяет усиление (+24 дБ), компрессор, де-эссер, 3-полосный EQ, гейт и эффекты прямо в Windows.',
                   'Applies gain (+24 dB), compressor, de-esser, 3-band EQ, gate, and voice FX directly across Windows.',
                 )}
-            <span className="group relative ml-2 inline-flex align-middle">
+            <span className="ml-2 inline-flex align-middle">
               <button
                 type="button"
                 aria-label={t('Подробнее о модуле микрофона', 'More about the mic module')}
+                onMouseEnter={(e) => openMicHelp(e.currentTarget)}
+                onMouseLeave={() => setMicHelpPos(null)}
+                onFocus={(e) => openMicHelp(e.currentTarget)}
+                onBlur={() => setMicHelpPos(null)}
                 className="inline-flex size-5 items-center justify-center rounded-full border border-accent/50 bg-accent/10 text-[11px] font-bold leading-none text-accent transition-colors hover:border-accent hover:bg-accent/20"
               >
                 <span aria-hidden="true">?</span>
               </button>
-              <div className="pointer-events-none absolute top-full right-0 z-50 mt-2 w-96 max-w-[calc(100vw-3rem)] rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 opacity-0 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)] transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                <p className="mb-1.5 text-[13px] font-bold text-accent">
-                  {t('Как работает системный микрофон?', 'How does system mic processing work?')}
-                </p>
-                <p className="text-fg/80">
-                  {isLinux
-                    ? t(
-                        'EQPlus создаёт виртуальный источник «EQPlus Microphone» в PipeWire с фильтром гула, EQ голоса и усилением. Выберите его в Discord, OBS или игре.',
-                        'EQPlus creates a virtual "EQPlus Microphone" source in PipeWire with rumble cut, voice EQ, and gain. Select it in Discord, OBS, or your game.',
-                      )
-                    : t(
-                        'Модуль встраивается прямо в драйвер выбранного микрофона Windows и обрабатывает голос в реальном времени (компрессор, де-эссер, 3-полосный EQ, гейт, эффекты и лимитер) для Discord, OBS, Telegram и игр без VB-Cable.',
-                        'The module attaches directly to your Windows microphone driver and processes voice in real time (compressor, de-esser, 3-band EQ, gate, FX, and limiter) for Discord, OBS, Telegram, and games without VB-Cable.',
-                      )}
-                </p>
-                {!isLinux && (
-                  <p className="mt-1.5 text-fg/80">
-                    <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
-                    {t(
-                      'после обновлений EQPlus (если обновился драйвер), обновлений Windows или подключения нового USB-микрофона.',
-                      'after EQPlus driver updates, Windows updates, or plugging in a new USB microphone.',
-                    )}
+              {micHelpPos && (
+                <div
+                  style={{ top: micHelpPos.top, left: micHelpPos.left, width: micHelpPos.width }}
+                  className="pointer-events-none fixed z-[100] rounded-md border border-accent/45 bg-[#12121a] p-3.5 text-left text-[13px] font-normal leading-relaxed text-fg/95 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.95),0_0_18px_-8px_rgba(169,155,255,0.45)]"
+                >
+                  <p className="mb-1.5 text-[13px] font-bold text-accent">
+                    {t('Как работает системный микрофон?', 'How does system mic processing work?')}
                   </p>
-                )}
-              </div>
+                  <p className="text-fg/80">
+                    {isLinux
+                      ? t(
+                          'EQPlus создаёт виртуальный источник «EQPlus Microphone» в PipeWire с фильтром гула, EQ голоса и усилением. Выберите его в Discord, OBS или игре.',
+                          'EQPlus creates a virtual "EQPlus Microphone" source in PipeWire with rumble cut, voice EQ, and gain. Select it in Discord, OBS, or your game.',
+                        )
+                      : t(
+                          'Модуль встраивается прямо в драйвер выбранного микрофона Windows и обрабатывает голос в реальном времени (компрессор, де-эссер, 3-полосный EQ, гейт, эффекты и лимитер) для Discord, OBS, Telegram и игр без VB-Cable.',
+                          'The module attaches directly to your Windows microphone driver and processes voice in real time (compressor, de-esser, 3-band EQ, gate, FX, and limiter) for Discord, OBS, Telegram, and games without VB-Cable.',
+                        )}
+                  </p>
+                  {!isLinux && (
+                    <p className="mt-1.5 text-fg/80">
+                      <span className="font-semibold text-white">{t('Когда переустанавливать:', 'When to reinstall:')}</span>{' '}
+                      {t(
+                        'после обновлений EQPlus (если обновился драйвер), обновлений Windows или подключения нового USB-микрофона.',
+                        'after EQPlus driver updates, Windows updates, or plugging in a new USB microphone.',
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
             </span>
           </p>
           <span className="text-xs leading-relaxed text-fg/65">

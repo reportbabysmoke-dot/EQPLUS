@@ -22,7 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { translateSystemChannelName, useLang, useT } from '../lib/i18n'
+import { translateDeviceName, translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
   fetchMasterVolume,
@@ -440,7 +440,7 @@ export function TrayMixerView() {
                   <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                 )}
                 <span className="truncate">
-                  {maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices)}
+                  {translateDeviceName(maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices), lang)}
                 </span>
               </span>
               <ChevronDown
@@ -471,7 +471,7 @@ export function TrayMixerView() {
                         ) : (
                           <Speaker className={cn('size-3.5 shrink-0', isCurrent ? 'text-accent' : 'text-muted')} aria-hidden="true" />
                         )}
-                        <span className="truncate">{maskDeviceName(d.name, d.kind, hideDevices)}</span>
+                        <span className="truncate">{translateDeviceName(maskDeviceName(d.name, d.kind, hideDevices), lang)}</span>
                       </span>
                       {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
                     </button>
@@ -484,7 +484,7 @@ export function TrayMixerView() {
           <div className="flex items-center gap-2 text-xs font-semibold text-fg/90">
             <Speaker className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
             <span className="truncate">
-              {maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices)}
+              {translateDeviceName(maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices), lang)}
             </span>
           </div>
         )}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Bluetooth, Check, ChevronUp, Headphones, Monitor, Power, RefreshCw, Settings, ShieldCheck, ShieldOff, Speaker, type LucideIcon } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import type { DeviceKind } from '../lib/devices'
-import { translateApoMessage, translateEngineMode, useLang, useT } from '../lib/i18n'
+import { translateApoMessage, translateAudioFormat, translateDeviceName, translateEngineMode, useLang, useT } from '../lib/i18n'
 import type { ApoInstallMode } from '../services/tauri'
 import { PageHeader } from '../components/shell/page-header'
 import { Panel } from '../components/ui/panel'
@@ -91,7 +91,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                 {eq.apoStatus.attachedMode}
               </span>
             )}
-            <span className="truncate text-xs text-muted">· {eq.device.name}</span>
+            <span className="truncate text-xs text-muted">· {translateDeviceName(eq.device.name, lang)}</span>
             {eq.apoMessage && <span className="text-xs font-medium text-ok">· {translateApoMessage(eq.apoMessage, lang)}</span>}
           </div>
           <button
@@ -380,7 +380,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-fg">
-                    {maskDeviceName(d.name, d.kind, hideDevices)}
+                    {translateDeviceName(maskDeviceName(d.name, d.kind, hideDevices), lang)}
                   </span>
                   {d.isDefault && (
                     <span className="border border-ok/40 bg-ok/10 px-1.5 font-pixel text-[10px] uppercase text-ok">
@@ -393,7 +393,7 @@ export function DevicesView({ eq }: { eq: Equalizer }) {
                 </span>
               </div>
               <span className="font-mono text-xs text-muted">
-                {d.format.replace(/кГц/g, t('кГц', 'kHz')).replace(/бит/g, t('бит', 'bit'))}
+                {translateAudioFormat(d.format, lang)}
               </span>
               <span
                 className={cn(

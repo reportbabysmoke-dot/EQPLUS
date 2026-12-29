@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { translateEngineMode, useLang, useT, type AppLang } from '../../lib/i18n'
+import { translateAudioFormat, translateDeviceName, translateEngineMode, useLang, useT, type AppLang } from '../../lib/i18n'
 import { QUICK_GAME_TEMPLATES, useAppProfiles } from '../../lib/app-profiles'
 import { SelectField } from '../ui/select-field'
 import {
@@ -787,8 +787,8 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                   <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-[10pt] leading-tight">
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">{t('Устройство вывода', 'Output device')}</span>
-                      <span className="truncate font-semibold text-fg" title={maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}>
-                        {maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames)}
+                      <span className="truncate font-semibold text-fg" title={translateDeviceName(maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames), lang)}>
+                        {translateDeviceName(maskDeviceName(eq.device.name, eq.device.kind, streamerActive && streamer.hideDeviceNames), lang)}
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5">
@@ -797,7 +797,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">{t('Формат Windows', 'Windows format')}</span>
-                      <span className="font-semibold text-fg">{eq.device.format}</span>
+                      <span className="font-semibold text-fg">{translateAudioFormat(eq.device.format, lang)}</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-xs font-normal text-fg/60">{t('Задержка тракта', 'Pipeline latency')}</span>

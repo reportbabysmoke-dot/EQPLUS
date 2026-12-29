@@ -70,6 +70,26 @@ export function translateSystemChannelName(name: string, lang: AppLang): string 
   return name
 }
 
+export function translateDeviceName(name: string, lang: AppLang): string {
+  if (lang !== 'en' || !name) return name
+  return name
+    .replace(/^Динамики$/i, 'Speakers')
+    .replace(/^Динамики \(/, 'Speakers (')
+    .replace(/^Наушники$/i, 'Headphones')
+    .replace(/^Наушники \(/, 'Headphones (')
+    .replace(/^Микрофон$/i, 'Microphone')
+    .replace(/^Микрофон \(/, 'Microphone (')
+    .replace(/^Головной телефон$/i, 'Headset')
+    .replace(/^Головной телефон \(/, 'Headset (')
+    .replace(/^Линейный вход$/i, 'Line In')
+    .replace(/^Линейный выход$/i, 'Line Out')
+}
+
+export function translateAudioFormat(fmt: string, lang: AppLang): string {
+  if (lang !== 'en' || !fmt) return fmt
+  return fmt.replace(/кГц/g, 'kHz').replace(/Гц/g, 'Hz').replace(/-бит/g, '-bit').replace(/бит/g, 'bit')
+}
+
 export function translateApoMessage(msg: string, lang: AppLang): string {
   if (lang !== 'en' || !msg) return msg
   const m1 = msg.match(/Системный драйвер EQPLUS APO активирован \(режим ([^)]+)\)/)

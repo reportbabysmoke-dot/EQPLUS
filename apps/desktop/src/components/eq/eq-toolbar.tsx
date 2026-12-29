@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, Download, FileUp, FolderOpen, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
-import { translateEngineMode, useLang, useT } from '../../lib/i18n'
+import { translateAudioFormat, translateDeviceName, translateEngineMode, useLang, useT } from '../../lib/i18n'
 import {
   exportPresetToAutoEqTxt,
   exportPresetToJson,
@@ -102,7 +102,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
       <div className="flex min-w-0 flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight text-fg">{t('Эквалайзер', 'Equalizer')}</h1>
         <p className="text-sm text-muted">
-          {translateEngineMode(eq.telemetry.engineMode, lang)} · {eq.device.format} · {eq.enabled ? t('Обработка', 'Processing') : t('Обход', 'Bypass')}
+          {translateEngineMode(eq.telemetry.engineMode, lang)} · {translateAudioFormat(eq.device.format, lang)} · {eq.enabled ? t('Обработка', 'Processing') : t('Обход', 'Bypass')}
         </p>
       </div>
 
@@ -113,7 +113,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           onChange={eq.setDeviceId}
           options={eq.devices.map((d) => ({
             value: d.id,
-            label: hideDevices ? maskDeviceName(d.name, d.kind, true) : `${d.name} — ${d.driver}`,
+            label: hideDevices ? maskDeviceName(d.name, d.kind, true) : `${translateDeviceName(d.name, lang)} — ${d.driver}`,
           }))}
           icon={<Headphones className="size-4" aria-hidden="true" />}
           className="w-60"
