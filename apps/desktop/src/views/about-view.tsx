@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw, X } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
-import eqplusLogo from '../assets/eqplus-logo.png'
+import { EqPlusLogo } from '../components/ui/eqplus-logo'
 import { useT } from '../lib/i18n'
 import { maskUserPath, useStreamerSettings } from '../lib/streamer'
 import {
@@ -136,9 +136,9 @@ export function AboutView() {
 
       <div className="flex flex-col gap-4 pl-3">
         <div className="flex items-center gap-4 py-2">
-          <img src={eqplusLogo} alt="" className="size-12 shrink-0 rounded-xl" aria-hidden="true" />
+          <EqPlusLogo className="size-12" />
           <span className="text-5xl font-bold tracking-wide text-fg">
-            EQ<span className="text-[#a99bff]">Plus</span>
+            EQ<span className="text-accent">Plus</span>
           </span>
         </div>
 
@@ -322,8 +322,8 @@ export function AboutView() {
                   className="size-16 rounded-2xl object-cover transition-transform duration-150 group-hover:scale-105"
                 />
               ) : (
-                <div className="flex size-16 items-center justify-center overflow-hidden rounded-2xl border border-[#a99bff]/35 bg-[#a99bff]/10 transition-transform duration-150 group-hover:scale-105 group-hover:border-[#a99bff]/65">
-                  <img src={eqplusLogo} alt="" className="size-16 object-cover" aria-hidden="true" />
+                <div className="flex size-16 items-center justify-center overflow-hidden rounded-2xl transition-transform duration-150 group-hover:scale-105">
+                  <EqPlusLogo className="size-16" />
                 </div>
               )}
               <div className="flex flex-col items-center gap-0.5">

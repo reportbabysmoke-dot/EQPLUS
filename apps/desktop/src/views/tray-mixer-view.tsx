@@ -22,7 +22,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import eqplusLogo from '../assets/eqplus-logo.png'
+import { EqPlusLogo } from '../components/ui/eqplus-logo'
 import { cn } from '../lib/cn'
 import { PRESETS, deriveQuickFromBands, getPresetName } from '../lib/eq'
 import { translateDeviceName, translateSystemChannelName, useLang, useT } from '../lib/i18n'
@@ -500,7 +500,7 @@ export function TrayMixerView() {
       {/* Шапка мини-микшера */}
       <header className="flex h-10 shrink-0 items-center justify-between gap-1.5 border-b border-line bg-panel px-2">
         <div className="flex shrink-0 items-center gap-1.5">
-          <img src={eqplusLogo} alt="" className="size-[18px] shrink-0 rounded-[4px]" aria-hidden="true" />
+          <EqPlusLogo className="size-[18px]" />
           <span className="whitespace-nowrap text-sm font-bold tracking-wide text-fg">
             EQ<span className="text-accent">Plus</span>
           </span>
