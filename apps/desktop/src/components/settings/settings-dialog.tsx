@@ -550,6 +550,22 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
 
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div className="flex flex-col gap-0.5">
+                      <span className="text-[10pt] font-semibold leading-tight text-fg">
+                        {t('Новогоднее оформление 🎄', 'Holiday decoration 🎄')}
+                      </span>
+                      <span className="text-xs font-normal text-fg/65">
+                        {t('Гирлянда в шапке окна, колпак Санты на логотипе и лёгкий снег', 'Top garland lights, Santa hat on the logo, and gentle falling snow')}
+                      </span>
+                    </div>
+                    <Switch
+                      checked={appearance.festiveMode}
+                      onChange={(v) => updateAppearance({ festiveMode: v })}
+                      label={t('Новогоднее оформление', 'Holiday decoration')}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div className="flex flex-col gap-0.5">
                       <span className="text-[10pt] font-semibold leading-tight text-fg">{t('Плавные анимации интерфейса', 'Smooth UI animations')}</span>
                       <span className="text-xs font-normal text-fg/65">
                         {t('Отключите для мгновенного отклика и снижения нагрузки на GPU', 'Disable for instant response and lower GPU usage')}
@@ -620,7 +636,7 @@ export function SettingsDialog({ open, standalone = false, onClose, eq }: Settin
                       <button
                         key={theme.id}
                         type="button"
-                        onClick={() => updateAppearance({ surface: theme.id })}
+                        onClick={() => updateAppearance(theme.id === 'newyear' ? { surface: theme.id, festiveMode: true } : { surface: theme.id })}
                         className={cn(
                           'flex flex-col gap-2.5 rounded-lg border p-3.5 text-left transition-all',
                           selected

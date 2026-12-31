@@ -16,6 +16,7 @@ import {
 import { SettingsDialog } from './components/settings/settings-dialog'
 import { Sidebar, type ViewId } from './components/shell/sidebar'
 import { TitleBar } from './components/shell/title-bar'
+import { FestiveOverlay } from './components/ui/festive-overlay'
 import { DevicesView } from './views/devices-view'
 import { EqualizerView } from './views/equalizer-view'
 import { MicrophoneView } from './views/microphone-view'
@@ -358,6 +359,7 @@ function MainApp({ isSettingsWindow }: { isSettingsWindow: boolean }) {
   return (
     <div className="flex h-screen w-screen overflow-hidden flex-col bg-base">
       <TitleBar />
+      <FestiveOverlay />
       <div className="flex min-h-0 flex-1">
         <Sidebar
           active={view}

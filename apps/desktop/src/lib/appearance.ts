@@ -1,6 +1,6 @@
 // Управление темами оформления, акцентными цветами и параметрами отображения EQPlus
 
-export type SurfaceThemeId = 'midnight' | 'graphite' | 'obsidian' | 'slate'
+export type SurfaceThemeId = 'midnight' | 'graphite' | 'obsidian' | 'slate' | 'newyear'
 export type AccentColorId = 'violet' | 'mint' | 'cyan' | 'amber' | 'rose' | 'mono'
 
 export type AppearanceSettings = {
@@ -10,6 +10,7 @@ export type AppearanceSettings = {
   animations: boolean
   showZoomHint: boolean
   compactMode: boolean
+  festiveMode: boolean
 }
 
 export const APPEARANCE_KEY = 'eqplus.appearance.v1'
@@ -22,6 +23,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   animations: true,
   showZoomHint: true,
   compactMode: false,
+  festiveMode: true,
 }
 
 export const SURFACE_THEMES: {
@@ -99,6 +101,21 @@ export const SURFACE_THEMES: {
       muted: '#8b9db5',
     },
   },
+  {
+    id: 'newyear',
+    name: 'Новогодняя ночь ❄',
+    nameEn: 'New Year Night ❄',
+    description: 'Глубокая морозно-зимняя палитра с гирляндой и снегом',
+    descriptionEn: 'Deep frosty winter palette with garland lights & snow',
+    vars: {
+      base: '#070b14',
+      panel: '#0c1324',
+      raised: '#131e36',
+      line: '#223456',
+      fg: '#f0f5ff',
+      muted: '#8ca3c8',
+    },
+  },
 ]
 
 export const ACCENT_COLORS: {
@@ -131,6 +148,7 @@ export function loadAppearance(): AppearanceSettings {
       animations: typeof parsed.animations === 'boolean' ? parsed.animations : DEFAULT_APPEARANCE.animations,
       showZoomHint: typeof parsed.showZoomHint === 'boolean' ? parsed.showZoomHint : DEFAULT_APPEARANCE.showZoomHint,
       compactMode: typeof parsed.compactMode === 'boolean' ? parsed.compactMode : DEFAULT_APPEARANCE.compactMode,
+      festiveMode: typeof parsed.festiveMode === 'boolean' ? parsed.festiveMode : DEFAULT_APPEARANCE.festiveMode,
     }
   } catch {
     return DEFAULT_APPEARANCE
@@ -156,6 +174,7 @@ export function applyAppearanceToDom(settings: AppearanceSettings): void {
   root.dataset.dotGrid = settings.showDotGrid ? 'true' : 'false'
   root.dataset.reducedMotion = settings.animations ? 'false' : 'true'
   root.dataset.compact = settings.compactMode ? 'true' : 'false'
+  root.dataset.festive = settings.festiveMode ? 'true' : 'false'
 }
 
 export function saveAppearance(next: AppearanceSettings): void {

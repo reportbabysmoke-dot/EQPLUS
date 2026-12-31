@@ -281,3 +281,41 @@ select option {
   background-size: 220% 100%;
   animation: micproShimmer 4.8s ease-in-out infinite;
 }
+
+/* Новогодняя гирлянда и лёгкий падающий снег */
+@keyframes eqGarlandBulb {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+
+@keyframes eqGarlandHalo {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.06; }
+}
+
+@keyframes eqSnowFall {
+  0% {
+    transform: translate3d(0, -12px, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 104vh, 0);
+  }
+}
+
+.eq-garland-bulb {
+  animation: eqGarlandBulb 2.4s ease-in-out infinite;
+}
+
+.eq-garland-halo {
+  animation: eqGarlandHalo 2.4s ease-in-out infinite;
+}
+
+.eq-snowflake {
+  animation-name: eqSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
