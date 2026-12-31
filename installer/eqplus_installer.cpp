@@ -83,6 +83,7 @@ struct AppCtx {
 
     bool installing = false;
     bool failed = false;
+    bool isRu = false;
     float animPhase = 0.0f;
 
     RECT rcClose{};
@@ -92,6 +93,10 @@ struct AppCtx {
 };
 
 static AppCtx g_ctx;
+
+static const wchar_t* tr(const wchar_t* ru, const wchar_t* en) {
+    return g_ctx.isRu ? ru : en;
+}
 
 static int sx(int px) {
     return static_cast<int>(std::lround(px * g_ctx.dpiScale));
@@ -414,7 +419,7 @@ static void pickInstallFolder(HWND owner) {
     if (SUCCEEDED(dlg->GetOptions(&opts))) {
         dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
     }
-    dlg->SetTitle(L"Выберите папку для установки EQPlus by RBS");
+    dlg->SetTitle(tr(L"Выберите папку для установки EQPlus by RBS", L"Choose installation folder for EQPlus by RBS"));
 
     if (SUCCEEDED(dlg->Show(owner))) {
         IShellItem* item = nullptr;
@@ -676,29 +681,39 @@ static void paintWindow(HWND hwnd) {
 
         if (!g_ctx.installing) {
             std::wstring title;
-            const wchar_t* primaryLabel = L"Установить";
+            const wchar_t* primaryLabel = tr(L"Установить", L"Install");
             switch (g_ctx.mode) {
                 case InstallMode::Upgrade:
-                    title = L"Обновить EQPlus до " + g_ctx.version + L"?";
-                    primaryLabel = L"Обновить";
+                    title = g_ctx.isRu
+                        ? (L"Обновить EQPlus до " + g_ctx.version + L"?")
+                        : (L"Update EQPlus to " + g_ctx.version + L"?");
+                    primaryLabel = tr(L"Обновить", L"Update");
                     break;
                 case InstallMode::Reinstall:
-                    title = L"EQPlus " + g_ctx.version + L" уже установлен";
-                    primaryLabel = L"Переустановить";
+                    title = g_ctx.isRu
+                        ? (L"EQPlus " + g_ctx.version + L" уже установлен")
+                        : (L"EQPlus " + g_ctx.version + L" is already installed");
+                    primaryLabel = tr(L"Переустановить", L"Reinstall");
                     break;
                 case InstallMode::Downgrade:
-                    title = L"Установлен EQPlus " + g_ctx.installedVersion + L" (новее)";
-                    primaryLabel = L"Заменить";
+                    title = g_ctx.isRu
+                        ? (L"Установлен EQPlus " + g_ctx.installedVersion + L" (новее)")
+                        : (L"EQPlus " + g_ctx.installedVersion + L" is installed (newer)");
+                    primaryLabel = tr(L"Заменить", L"Replace");
                     break;
                 default:
-                    title = L"Установить EQPlus by RBS " + g_ctx.version + L"?";
-                    primaryLabel = L"Установить";
+                    title = g_ctx.isRu
+                        ? (L"Установить EQPlus by RBS " + g_ctx.version + L"?")
+                        : (L"Install EQPlus by RBS " + g_ctx.version + L"?");
+                    primaryLabel = tr(L"Установить", L"Install");
                     break;
             }
             g.DrawString(title.c_str(), -1, &titleFont, RectF(textX, static_cast<REAL>(sx(28)), textW, static_cast<REAL>(sx(28))), &leftFmt, &fgBrush);
 
             g.DrawString(
-                g_ctx.mode == InstallMode::Fresh ? L"Папка:" : L"Текущая папка (настройки сохранятся):",
+                g_ctx.mode == InstallMode::Fresh
+                    ? tr(L"Папка:", L"Folder:")
+                    : tr(L"Текущая папка (настройки сохранятся):", L"Current folder (settings will be kept):"),
                 -1, &labelFont, RectF(textX, static_cast<REAL>(sx(63)), textW + sx(18), static_cast<REAL>(sx(20))), &leftFmt, &mutedBrush
             );
             g.DrawString(g_ctx.installDir.c_str(), -1, &pathFont, RectF(textX, static_cast<REAL>(sx(84)), textW + sx(18), static_cast<REAL>(sx(22))), &pathFmt, &pathBrush);
@@ -712,18 +727,23 @@ static void paintWindow(HWND hwnd) {
                 g_ctx.hover == HitTarget::Install, g_ctx.pressed == HitTarget::Install, btnFont
             );
             drawButton(
-                g, g_ctx.rcBrowse, L"Выбрать папку", false,
+                g, g_ctx.rcBrowse, tr(L"Выбрать папку", L"Choose folder"), false,
                 g_ctx.hover == HitTarget::Browse, g_ctx.pressed == HitTarget::Browse, btnSecFont
             );
             drawButton(
-                g, g_ctx.rcCancel, L"Отмена", false,
+                g, g_ctx.rcCancel, tr(L"Отмена", L"Cancel"), false,
                 g_ctx.hover == HitTarget::Cancel, g_ctx.pressed == HitTarget::Cancel, btnSecFont
             );
         } else {
-            std::wstring title = L"Установка EQPlus by RBS " + g_ctx.version + L"...";
+            std::wstring title = g_ctx.isRu
+                ? (L"Установка EQPlus by RBS " + g_ctx.version + L"...")
+                : (L"Installing EQPlus by RBS " + g_ctx.version + L"...");
             g.DrawString(title.c_str(), -1, &titleFont, RectF(textX, static_cast<REAL>(sx(34)), textW + sx(20), static_cast<REAL>(sx(30))), &leftFmt, &fgBrush);
 
-            g.DrawString(L"Распаковка файлов и настройка системного модуля...", -1, &labelFont, RectF(textX, static_cast<REAL>(sx(72)), textW + sx(20), static_cast<REAL>(sx(22))), &leftFmt, &mutedBrush);
+            g.DrawString(
+                tr(L"Распаковка файлов и настройка системного модуля...", L"Extracting files and configuring system module..."),
+                -1, &labelFont, RectF(textX, static_cast<REAL>(sx(72)), textW + sx(20), static_cast<REAL>(sx(22))), &leftFmt, &mutedBrush
+            );
             g.DrawString(g_ctx.installDir.c_str(), -1, &pathFont, RectF(textX, static_cast<REAL>(sx(96)), textW + sx(20), static_cast<REAL>(sx(22))), &pathFmt, &pathBrush);
 
             // Плавный лавандовый прогресс-бар
@@ -901,8 +921,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 g_ctx.installing = false;
                 g_ctx.failed = true;
                 g_ctx.errorText = (code == ERROR_CANCELLED)
-                    ? L"Установка отменена пользователем."
-                    : (L"Ошибка установки (код " + std::to_wstring(code) + L"). Попробуйте другую папку.");
+                    ? tr(L"Установка отменена пользователем.", L"Installation cancelled by user.")
+                    : (g_ctx.isRu
+                        ? (L"Ошибка установки (код " + std::to_wstring(code) + L"). Попробуйте другую папку.")
+                        : (L"Installation failed (code " + std::to_wstring(code) + L"). Try a different folder."));
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
@@ -926,6 +948,17 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR lpCmdLine, int) {
         DWORD code = runEmbeddedInstaller(L"", true);
         CoUninitialize();
         return static_cast<int>(code);
+    }
+
+    // Автоопределение языка интерфейса Windows (русский -> RU, все остальные -> EN).
+    // Поддерживаются флаги --en / --ru для ручной проверки.
+    if (cmd.find(L"--en") != std::wstring::npos) {
+        g_ctx.isRu = false;
+    } else if (cmd.find(L"--ru") != std::wstring::npos) {
+        g_ctx.isRu = true;
+    } else {
+        LANGID langId = GetUserDefaultUILanguage();
+        g_ctx.isRu = (PRIMARYLANGID(langId) == LANG_RUSSIAN);
     }
 
     GdiplusStartupInput gdiInput;
@@ -967,7 +1000,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR lpCmdLine, int) {
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         wc.lpszClassName,
-        L"Установка EQPlus by RBS",
+        tr(L"Установка EQPlus by RBS", L"Install EQPlus by RBS"),
         WS_POPUP | WS_CLIPCHILDREN,
         posX, posY, winW, winH,
         nullptr, nullptr, hInst, nullptr

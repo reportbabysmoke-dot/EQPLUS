@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, Download, Grid2x2, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
+import { Download, Grid2x2, Mic, MicOff, Radio, Settings, SlidersHorizontal, SlidersVertical, Speaker, type LucideIcon } from 'lucide-react'
 import { listen } from '@tauri-apps/api/event'
 import { APPEARANCE_EVENT, loadAppearance, type AppearanceSettings } from '../../lib/appearance'
 import { useT } from '../../lib/i18n'
 import { useStreamerSettings } from '../../lib/streamer'
+import eqplusLogo from '../../assets/eqplus-logo.png'
 import { cn } from '../../lib/cn'
 import {
   installUpdate,
@@ -108,7 +109,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
       <div className="flex h-16 items-center gap-3 px-5">
-        <AudioWaveform className="size-8 shrink-0 text-accent" strokeWidth={2.2} aria-hidden="true" />
+        <img src={eqplusLogo} alt="" className="size-8 shrink-0 rounded-lg" aria-hidden="true" />
         <span className="text-xl font-bold tracking-wide text-fg">
           EQ<span className="text-accent">Plus</span>
         </span>

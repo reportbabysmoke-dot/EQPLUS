@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AudioWaveform, Download } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { getVersion } from '@tauri-apps/api/app'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import eqplusLogo from '../../assets/eqplus-logo.png'
 import { useT } from '../../lib/i18n'
 import { openSettingsWindow, type UpdateInfo } from '../../services/tauri'
 
@@ -49,7 +50,7 @@ export function TitleBar() {
       className="flex h-8 shrink-0 items-center justify-between border-b border-line bg-base pl-3"
     >
       <div data-tauri-drag-region className="flex items-center gap-2 text-xs text-muted">
-        <AudioWaveform className="size-3.5 text-accent" aria-hidden="true" />
+        <img src={eqplusLogo} alt="" className="size-4 shrink-0 rounded-[4px]" aria-hidden="true" />
         <span className="font-pixel text-fg">EQPlus</span>
         <span className="font-pixel">{version}</span>
         {pendingUpdate && (
