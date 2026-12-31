@@ -43,6 +43,9 @@
   CreateDirectory "$APPDATA\EQPlus\backups"
   CreateDirectory "$LOCALAPPDATA\EQPlus"
   CreateDirectory "$LOCALAPPDATA\EQPlus\temp"
+
+  ; 3. Notify Windows Shell to refresh desktop/Start Menu/taskbar icon cache after upgrades
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
