@@ -111,12 +111,22 @@ fn get_initial_state(app: State<'_, AppState>) -> InitialPayload {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EqUpdatedPayload {
+    #[serde(flatten)]
+    eq: EqSettings,
+    preset_id: String,
+    source: String,
+}
+
 #[tauri::command]
 fn set_eq_settings(
     app_handle: tauri::AppHandle,
     app: State<'_, AppState>,
     settings: EqSettings,
     preset_id: String,
+    source: Option<String>,
 ) -> EqSettings {
     let applied = app.engine.update_eq(settings);
     if let Err(err) = app.engine.set_master_balance(applied.balance) {
@@ -151,7 +161,47 @@ fn set_eq_settings(
             );
         }
     }
-    let _ = app_handle.emit("eq-settings-updated", &applied);
+    let _ = app_handle.emit(
+        "eq-settings-updated",
+        &EqUpdatedPayload {
+            eq: applied.clone(),
+            preset_id,
+            source: source.unwrap_or_else(|| "main".to_string()),
+        },
+    );
+    applied
+}
+
+#[tauri::command]
+fn toggle_eq_enabled(app_handle: tauri::AppHandle, app: State<'_, AppState>) -> EqSettings {
+    let (applied, preset_id) = if let Ok(mut guard) = app.persisted.lock() {
+        guard.eq.enabled = !guard.eq.enabled;
+        let applied = app.engine.update_eq(guard.eq.clone());
+        guard.eq = applied.clone();
+        let preset_id = guard.preset_id.clone();
+        if let Err(err) = save_persisted_state(&guard) {
+            debug_log::log_line("ERROR", "config", &format!("save_persisted_state failed: {err}"));
+        }
+        debug_log::log_line(
+            "INFO",
+            "eq",
+            &format!(
+                "eq toggled | preset={} enabled={} gain={:+.1}dB",
+                preset_id, applied.enabled, applied.output_gain_db
+            ),
+        );
+        (applied, preset_id)
+    } else {
+        (EqSettings::default(), "flat".to_string())
+    };
+    let _ = app_handle.emit(
+        "eq-settings-updated",
+        &EqUpdatedPayload {
+            eq: applied.clone(),
+            preset_id,
+            source: "backend".to_string(),
+        },
+    );
     applied
 }
 
@@ -1857,13 +1907,21 @@ pub fn run() {
                                         guard.eq.enabled = !guard.eq.enabled;
                                         let applied = st.engine.update_eq(guard.eq.clone());
                                         guard.eq = applied.clone();
+                                        let preset_id = guard.preset_id.clone();
                                         let _ = save_persisted_state(&guard);
-                                        Some(applied)
+                                        Some((applied, preset_id))
                                     } else {
                                         None
                                     };
-                                    if let Some(eq) = updated {
-                                        let _ = app_handle.emit("eq-settings-updated", &eq);
+                                    if let Some((eq, preset_id)) = updated {
+                                        let _ = app_handle.emit(
+                                            "eq-settings-updated",
+                                            &EqUpdatedPayload {
+                                                eq,
+                                                preset_id,
+                                                source: "backend".to_string(),
+                                            },
+                                        );
                                     }
                                 }
                                 _ => {}
@@ -2176,6 +2234,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_initial_state,
             set_eq_settings,
+            toggle_eq_enabled,
             set_output_device,
             get_output_devices,
             get_device_battery,

@@ -19,26 +19,30 @@ export type EqSettings = {
 
 export type QuickKey = 'bass' | 'clarity' | 'treble'
 
-export type Preset = EqSettings & { id: string; name: string }
+export type Preset = EqSettings & { id: string; name: string; nameEn?: string }
 
 export const PRESETS: Preset[] = [
-  { id: 'flat', name: 'Стоковый', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
-  { id: 'studio', name: 'Студийное тепло', bands: [2.5, 2, 1, 0, -0.5, 0, 0.5, 1, 1.5, 1], bass: 1, clarity: 0.5, treble: 0 },
-  { id: 'gaming-steps', name: 'CS2 / Valorant (Шаги)', bands: [-4, -3, -1.5, 0, 1, 2.5, 4.5, 5.5, 3.5, 1], bass: -2, clarity: 4, treble: 2 },
-  { id: 'movies', name: 'Фильмы и кино', bands: [4.5, 3.5, 2, 0.5, 0, 1.5, 2.5, 2, 1.5, 2], bass: 3, clarity: 2, treble: 1.5 },
-  { id: 'bass', name: 'Усиление баса', bands: [7, 6, 4.5, 2, 0, 0, 0, 0, 0, 0], bass: 4, clarity: 0, treble: 0 },
-  { id: 'vocal', name: 'Чистый вокал', bands: [-2, -1.5, -1, 0.5, 2, 3.5, 4, 3, 1.5, 0], bass: 0, clarity: 1.5, treble: 0 },
-  { id: 'rock', name: 'Рок', bands: [4.5, 3.5, 2, 0, -1.5, -1, 1.5, 3, 4, 4.5], bass: 0, clarity: 0, treble: 1 },
-  { id: 'electronic', name: 'Электроника', bands: [6, 5, 2, 0, -2, 0, 1, 2.5, 4.5, 5], bass: 2, clarity: 0, treble: 1 },
-  { id: 'acoustic', name: 'Акустика', bands: [2, 2, 1.5, 1, 1, 0.5, 1.5, 2.5, 2, 1.5], bass: 0, clarity: 1, treble: 0 },
-  { id: 'podcast', name: 'Подкаст и речь', bands: [-6, -4, -1, 1, 2.5, 3, 3, 2, 0, -2], bass: -1, clarity: 2, treble: 0 },
-  { id: 'night', name: 'Ночной режим', bands: [5, 4, 2, 0, 0, 0, 0, 1.5, 3, 4], bass: 0, clarity: 0, treble: -1 },
-  { id: 'autoeq-hyperx-cloud', name: 'AutoEQ · HyperX Cloud II/III', bands: [3.5, 2.5, 0.5, -1.5, 0.5, 1.0, 2.0, -1.0, -2.5, 1.5], bass: 2, clarity: 0.5, treble: -0.5 },
-  { id: 'autoeq-logitech-gpro', name: 'AutoEQ · Logitech G Pro X', bands: [4.0, 2.0, -1.5, -2.0, 0.5, 1.5, 3.0, 2.0, -1.0, 2.5], bass: 1.5, clarity: 2, treble: 0.5 },
-  { id: 'autoeq-dt770', name: 'AutoEQ · Beyerdynamic DT 770', bands: [4.5, 2.0, -1.0, 1.0, 1.5, 0.5, 2.5, 3.0, -4.5, -1.5], bass: 2, clarity: 2, treble: -3 },
-  { id: 'autoeq-sony-xm4', name: 'AutoEQ · Sony WH-1000XM4/5', bands: [-1.5, -3.5, -4.0, -2.0, 0.5, 1.5, 3.0, 3.5, 2.0, 3.0], bass: -3, clarity: 2.5, treble: 2.5 },
-  { id: 'autoeq-airpods-pro', name: 'AutoEQ · AirPods Pro 2', bands: [1.5, 1.0, 0.0, -1.0, 0.0, 0.5, 1.5, 1.0, 2.0, 1.5], bass: 1, clarity: 1, treble: 1.5 },
+  { id: 'flat', name: 'Стоковый', nameEn: 'Flat', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, clarity: 0, treble: 0 },
+  { id: 'studio', name: 'Студийное тепло', nameEn: 'Studio Warmth', bands: [2.5, 2, 1, 0, -0.5, 0, 0.5, 1, 1.5, 1], bass: 1, clarity: 0.5, treble: 0 },
+  { id: 'gaming-steps', name: 'CS2 / Valorant (Шаги)', nameEn: 'CS2 / Valorant (Footsteps)', bands: [-4, -3, -1.5, 0, 1, 2.5, 4.5, 5.5, 3.5, 1], bass: -2, clarity: 4, treble: 2 },
+  { id: 'movies', name: 'Фильмы и кино', nameEn: 'Movies & Cinema', bands: [4.5, 3.5, 2, 0.5, 0, 1.5, 2.5, 2, 1.5, 2], bass: 3, clarity: 2, treble: 1.5 },
+  { id: 'bass', name: 'Усиление баса', nameEn: 'Bass Boost', bands: [7, 6, 4.5, 2, 0, 0, 0, 0, 0, 0], bass: 4, clarity: 0, treble: 0 },
+  { id: 'vocal', name: 'Чистый вокал', nameEn: 'Clear Vocals', bands: [-2, -1.5, -1, 0.5, 2, 3.5, 4, 3, 1.5, 0], bass: 0, clarity: 1.5, treble: 0 },
+  { id: 'rock', name: 'Рок', nameEn: 'Rock', bands: [4.5, 3.5, 2, 0, -1.5, -1, 1.5, 3, 4, 4.5], bass: 0, clarity: 0, treble: 1 },
+  { id: 'electronic', name: 'Электроника', nameEn: 'Electronic', bands: [6, 5, 2, 0, -2, 0, 1, 2.5, 4.5, 5], bass: 2, clarity: 0, treble: 1 },
+  { id: 'acoustic', name: 'Акустика', nameEn: 'Acoustic', bands: [2, 2, 1.5, 1, 1, 0.5, 1.5, 2.5, 2, 1.5], bass: 0, clarity: 1, treble: 0 },
+  { id: 'podcast', name: 'Подкаст и речь', nameEn: 'Podcast & Speech', bands: [-6, -4, -1, 1, 2.5, 3, 3, 2, 0, -2], bass: -1, clarity: 2, treble: 0 },
+  { id: 'night', name: 'Ночной режим', nameEn: 'Night Mode', bands: [5, 4, 2, 0, 0, 0, 0, 1.5, 3, 4], bass: 0, clarity: 0, treble: -1 },
+  { id: 'autoeq-hyperx-cloud', name: 'AutoEQ · HyperX Cloud II/III', nameEn: 'AutoEQ · HyperX Cloud II/III', bands: [3.5, 2.5, 0.5, -1.5, 0.5, 1.0, 2.0, -1.0, -2.5, 1.5], bass: 2, clarity: 0.5, treble: -0.5 },
+  { id: 'autoeq-logitech-gpro', name: 'AutoEQ · Logitech G Pro X', nameEn: 'AutoEQ · Logitech G Pro X', bands: [4.0, 2.0, -1.5, -2.0, 0.5, 1.5, 3.0, 2.0, -1.0, 2.5], bass: 1.5, clarity: 2, treble: 0.5 },
+  { id: 'autoeq-dt770', name: 'AutoEQ · Beyerdynamic DT 770', nameEn: 'AutoEQ · Beyerdynamic DT 770', bands: [4.5, 2.0, -1.0, 1.0, 1.5, 0.5, 2.5, 3.0, -4.5, -1.5], bass: 2, clarity: 2, treble: -3 },
+  { id: 'autoeq-sony-xm4', name: 'AutoEQ · Sony WH-1000XM4/5', nameEn: 'AutoEQ · Sony WH-1000XM4/5', bands: [-1.5, -3.5, -4.0, -2.0, 0.5, 1.5, 3.0, 3.5, 2.0, 3.0], bass: -3, clarity: 2.5, treble: 2.5 },
+  { id: 'autoeq-airpods-pro', name: 'AutoEQ · AirPods Pro 2', nameEn: 'AutoEQ · AirPods Pro 2', bands: [1.5, 1.0, 0.0, -1.0, 0.0, 0.5, 1.5, 1.0, 2.0, 1.5], bass: 1, clarity: 1, treble: 1.5 },
 ]
+
+export function getPresetName(preset: { name: string; nameEn?: string }, lang: 'ru' | 'en'): string {
+  return lang === 'en' ? (preset.nameEn ?? preset.name) : preset.name
+}
 
 export function deriveQuickFromBands(bands: number[]): { bass: number; clarity: number; treble: number } {
   const avg = (indices: readonly number[]) => {

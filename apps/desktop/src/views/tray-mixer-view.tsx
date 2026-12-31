@@ -15,13 +15,16 @@ import {
   Music,
   Power,
   Radio,
+  SlidersHorizontal,
   Speaker,
+  Star,
   Volume2,
   VolumeX,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { PRESETS, deriveQuickFromBands, getPresetName } from '../lib/eq'
 import { translateDeviceName, translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { maskAppName, maskDeviceName, useStreamerSettings } from '../lib/streamer'
 import {
@@ -30,6 +33,7 @@ import {
   fetchMixerChannels,
   fetchOutputDevices,
   fetchTelemetry,
+  fetchUserPresetFiles,
   getInitialState,
   isTauriRuntime,
   pushEqSettings,
@@ -38,9 +42,12 @@ import {
   pushOutputDevice,
   quitApp,
   showMainWindow,
+  toggleEqEnabled,
   type BackendEqSettings,
+  type BackendEqUpdatedPayload,
   type BackendMixerChannel,
   type BackendOutputDevice,
+  type BackendUserPreset,
 } from '../services/tauri'
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -154,6 +161,8 @@ export function TrayMixerView() {
   const [devices, setDevices] = useState<BackendOutputDevice[]>([])
   const [deviceId, setDeviceId] = useState('')
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
+  const [presetMenuOpen, setPresetMenuOpen] = useState(false)
+  const [userPresets, setUserPresets] = useState<BackendUserPreset[]>([])
   const [eqState, setEqState] = useState<BackendEqSettings | null>(null)
   const [presetId, setPresetId] = useState('flat')
   const [deviceBatteries, setDeviceBatteries] = useState<Record<string, number>>({})
@@ -196,7 +205,20 @@ export function TrayMixerView() {
   }, [])
 
   const loadEqState = useCallback(async () => {
-    const init = await getInitialState()
+    const [init, diskPresets] = await Promise.all([getInitialState(), fetchUserPresetFiles()])
+    if (diskPresets.length > 0) {
+      setUserPresets(diskPresets)
+    } else {
+      try {
+        const raw = window.localStorage.getItem('eqplus.user-presets.v1')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (Array.isArray(parsed)) setUserPresets(parsed)
+        }
+      } catch {
+        // ignore
+      }
+    }
     if (!init) return
     setEqState(init.state.eq)
     setPresetId(init.state.presetId || 'flat')
@@ -235,9 +257,12 @@ export function TrayMixerView() {
       unlistenDev = fn
     })
 
-    void listen<BackendEqSettings>('eq-settings-updated', (ev) => {
-      if (ev.payload) {
+    void listen<BackendEqUpdatedPayload>('eq-settings-updated', (ev) => {
+      if (ev.payload && ev.payload.source !== 'tray') {
         setEqState(ev.payload)
+        if (typeof ev.payload.presetId === 'string' && ev.payload.presetId) {
+          setPresetId(ev.payload.presetId)
+        }
       }
     }).then((fn) => {
       unlistenEq = fn
@@ -390,9 +415,55 @@ export function TrayMixerView() {
 
   const handleToggleEq = () => {
     if (!eqState) return
-    const next = { ...eqState, enabled: !eqState.enabled }
-    setEqState(next)
-    void pushEqSettings(next, presetId)
+    setEqState((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))
+    void toggleEqEnabled().then((applied) => {
+      if (applied) setEqState(applied)
+    })
+  }
+
+  const allTrayPresets = [
+    ...userPresets.map((p) => ({
+      id: p.id,
+      name: p.name,
+      nameEn: p.name,
+      bands: p.bands,
+      outputGainDb: p.outputGainDb,
+      isUser: true,
+    })),
+    ...PRESETS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      nameEn: p.nameEn,
+      bands: p.bands,
+      outputGainDb: undefined as number | undefined,
+      isUser: false,
+    })),
+  ]
+
+  const activePresetObj = allTrayPresets.find((p) => p.id === presetId)
+  const activePresetLabel = activePresetObj
+    ? getPresetName(activePresetObj, lang)
+    : t('Свой', 'Custom')
+
+  const handlePresetChange = (nextId: string) => {
+    const preset = allTrayPresets.find((p) => p.id === nextId)
+    if (!preset || !eqState) {
+      setPresetMenuOpen(false)
+      return
+    }
+    const quick = deriveQuickFromBands(preset.bands)
+    const nextEq: BackendEqSettings = {
+      ...eqState,
+      bands: [...preset.bands],
+      bass: quick.bass,
+      clarity: quick.clarity,
+      treble: quick.treble,
+      outputGainDb: typeof preset.outputGainDb === 'number' ? preset.outputGainDb : eqState.outputGainDb,
+    }
+    setPresetId(nextId)
+    setEqState(nextEq)
+    setPresetMenuOpen(false)
+    void pushEqSettings(nextEq, nextId, 'tray')
   }
 
   const activeDevice = devices.find((d) => d.id === deviceId) ?? devices[0]
@@ -553,7 +624,10 @@ export function TrayMixerView() {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setDeviceMenuOpen((v) => !v)}
+              onClick={() => {
+                setPresetMenuOpen(false)
+                setDeviceMenuOpen((v) => !v)
+              }}
               aria-expanded={deviceMenuOpen}
               aria-label={t('Выбрать устройство вывода', 'Select output device')}
               className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-xs font-semibold text-fg transition-colors hover:border-accent/55"
@@ -627,6 +701,57 @@ export function TrayMixerView() {
             <span className="truncate">
               {translateDeviceName(maskDeviceName(activeDevice?.name ?? t('Динамики', 'Speakers'), activeDevice?.kind, hideDevices), lang)}
             </span>
+          </div>
+        )}
+
+        {eqState && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setDeviceMenuOpen(false)
+                setPresetMenuOpen((v) => !v)
+              }}
+              aria-expanded={presetMenuOpen}
+              aria-label={t('Выбрать пресет эквалайзера', 'Select EQ preset')}
+              className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-raised/85 px-2.5 py-1 text-left text-[11px] font-medium text-fg/90 transition-colors hover:border-accent/55"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <SlidersHorizontal className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                <span className="truncate">{activePresetLabel}</span>
+              </span>
+              <ChevronDown
+                className={cn('size-3 shrink-0 text-muted transition-transform duration-150', presetMenuOpen && 'rotate-180 text-accent')}
+                aria-hidden="true"
+              />
+            </button>
+
+            {presetMenuOpen && (
+              <div className="absolute top-full right-0 left-0 z-40 mt-1 flex max-h-52 flex-col overflow-y-auto rounded-md border border-accent/45 bg-panel p-1 shadow-[0_12px_28px_-6px_rgba(0,0,0,0.9)]">
+                {allTrayPresets.map((p) => {
+                  const isCurrent = p.id === presetId
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handlePresetChange(p.id)}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors',
+                        isCurrent
+                          ? 'bg-accent/18 font-semibold text-fg'
+                          : 'text-fg/80 hover:bg-raised hover:text-fg',
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {p.isUser && <Star className="size-3 shrink-0 fill-accent/70 text-accent" aria-hidden="true" />}
+                        <span className="truncate">{getPresetName(p, lang)}</span>
+                      </span>
+                      {isCurrent && <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 

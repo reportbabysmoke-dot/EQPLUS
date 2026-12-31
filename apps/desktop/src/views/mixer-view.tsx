@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
-import { translateSystemChannelName, useLang, useT } from '../lib/i18n'
+import { translateDeviceName, translateSystemChannelName, useLang, useT } from '../lib/i18n'
 import { useMeterSignal } from '../hooks/use-meter-signal'
 import { PageHeader } from '../components/shell/page-header'
 import { LevelMeter } from '../components/ui/level-meter'
@@ -592,6 +592,7 @@ export function MixerView({ eq }: { eq: Equalizer }) {
             <button
               type="button"
               onClick={() => void refresh()}
+              title={t('Обновить список активных аудиоприложений', 'Refresh active audio applications')}
               className="btn-pixel flex h-9 items-center gap-2 border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70"
             >
               <RefreshCw className="size-3.5 text-accent" aria-hidden="true" />
@@ -660,8 +661,8 @@ export function MixerView({ eq }: { eq: Equalizer }) {
 
           <span className="font-mono text-sm tabular-nums text-accent-soft">{masterVol}%</span>
 
-          <div className="h-7 w-full text-center text-[11px] leading-7 text-muted truncate" title={eq.device.name}>
-            {eq.device.name}
+          <div className="h-7 w-full text-center text-[11px] leading-7 text-muted truncate" title={translateDeviceName(eq.device.name, lang)}>
+            {translateDeviceName(eq.device.name, lang)}
           </div>
 
           <button

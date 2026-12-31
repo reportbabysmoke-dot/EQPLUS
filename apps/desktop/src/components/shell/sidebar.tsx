@@ -99,7 +99,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
       await installUpdate()
     } catch (err) {
       setUpdating(false)
-      setUpdateErr(typeof err === 'string' ? err : 'Не удалось обновить')
+      setUpdateErr(typeof err === 'string' ? err : t('Не удалось обновить', 'Update failed'))
     }
   }
 
@@ -186,7 +186,7 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
               updateStreamer({ micMuted: false })
               void pushMicMute(false)
             }}
-            title="Нажмите или Ctrl + Shift + M, чтобы включить микрофон"
+            title={t('Нажмите или Ctrl + Shift + M, чтобы включить микрофон', 'Click or press Ctrl + Shift + M to unmute mic')}
             className="flex w-full items-center justify-between gap-2 rounded-lg border border-hot/60 bg-hot/15 px-2.5 py-2 text-left transition-colors hover:bg-hot/25"
           >
             <div className="flex items-center gap-2">
@@ -229,14 +229,14 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
           <button
             type="button"
             onClick={() => (window as ZoomWindow).__EQPLUS_SET_ZOOM__?.(1)}
-            title="Нажмите или используйте Ctrl + 0, чтобы вернуть 100%"
+            title={t('Нажмите или используйте Ctrl + 0, чтобы вернуть 100%', 'Click or press Ctrl + 0 to reset zoom to 100%')}
             className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-2 text-left transition-colors hover:border-accent/60 hover:bg-accent/15"
           >
             <div className="flex flex-col">
               <span className="text-[11px] font-medium leading-tight text-accent-soft">
-                Масштаб {zoomPercent}%
+                {t('Масштаб', 'Zoom')} {zoomPercent}%
               </span>
-              <span className="text-[10px] text-muted">Вернуть 100%:</span>
+              <span className="text-[10px] text-muted">{t('Вернуть 100%:', 'Reset 100%:')}</span>
             </div>
             <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
               <kbd className="inline-flex h-5 items-center rounded border border-accent/45 border-b-2 bg-raised px-1.5 font-mono text-[10px] font-semibold text-fg shadow-[0_1px_0_rgba(0,0,0,0.4)]">
@@ -257,7 +257,13 @@ export function Sidebar({ active, onNavigate, settingsOpen, onOpenSettings, enab
             type="button"
             disabled={updating}
             onClick={() => void handleInstallSidebarUpdate()}
-            title={pendingUpdate.body || `Нажмите, чтобы скачать и установить EQPlus by RBS v${pendingUpdate.version}`}
+            title={
+              pendingUpdate.body ||
+              t(
+                `Нажмите, чтобы скачать и установить EQPlus by RBS v${pendingUpdate.version}`,
+                `Click to download and install EQPlus by RBS v${pendingUpdate.version}`,
+              )
+            }
             className="flex w-full items-center justify-between gap-2 rounded-lg border border-accent/60 bg-accent/15 px-2.5 py-2 text-left transition-colors hover:border-accent hover:bg-accent/25 disabled:opacity-70"
           >
             <div className="flex min-w-0 items-center gap-2">

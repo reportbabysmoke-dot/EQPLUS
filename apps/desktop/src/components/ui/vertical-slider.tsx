@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { clamp } from '../../lib/eq'
+import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 
 type VerticalSliderProps = {
@@ -29,6 +30,7 @@ export function VerticalSlider({
   disabled = false,
   className,
 }: VerticalSliderProps) {
+  const t = useT()
   const trackRef = useRef<HTMLDivElement>(null)
 
   const commit = (next: number) => {
@@ -97,7 +99,7 @@ export function VerticalSlider({
         e.preventDefault()
         if (!disabled) commit(defaultValue)
       }}
-      title="Правый клик или двойной клик — сброс"
+      title={t('Правый клик или двойной клик — сброс', 'Right-click or double-click to reset')}
       className={cn(
         'group flex h-full w-9 touch-none justify-center rounded-md py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
         disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',

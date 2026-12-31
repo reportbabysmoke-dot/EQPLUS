@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, Download, FileUp, FolderOpen, Headphones, Play, Plus, Power, RotateCcw, SlidersHorizontal, Square, Trash2, Upload, X } from 'lucide-react'
 import { CUSTOM_PRESET_ID, type Equalizer } from '../../hooks/use-equalizer'
+import { getPresetName } from '../../lib/eq'
 import { translateAudioFormat, translateDeviceName, translateEngineMode, useLang, useT } from '../../lib/i18n'
 import {
   exportPresetToAutoEqTxt,
@@ -33,7 +34,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
     ...(eq.presetId === CUSTOM_PRESET_ID ? [{ value: CUSTOM_PRESET_ID, label: t('Свой', 'Custom') }] : []),
     ...eq.allPresets.map((p) => ({
       value: p.id,
-      label: p.name,
+      label: getPresetName(p, lang),
       star: p.id.startsWith('user-'),
       featured: p.id === 'flat',
     })),
@@ -145,6 +146,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                   type="button"
                   onClick={handleSave}
                   title={t('Сохранить пресет', 'Save preset')}
+                  aria-label={t('Сохранить пресет', 'Save preset')}
                   className="flex h-9 w-9 items-center justify-center rounded-md border border-ok/50 bg-ok/15 text-ok transition-all duration-150 hover:border-ok hover:bg-ok/25 active:scale-95"
                 >
                   <Check className="size-4" aria-hidden="true" />
@@ -156,6 +158,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                     setDraftName('')
                   }}
                   title={t('Отмена', 'Cancel')}
+                  aria-label={t('Отмена', 'Cancel')}
                   className="flex h-9 w-9 items-center justify-center rounded-md border border-line bg-raised text-muted transition-all duration-150 hover:border-accent/40 hover:text-fg active:scale-95"
                 >
                   <X className="size-4" aria-hidden="true" />
@@ -175,7 +178,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
               <button
                 type="button"
                 onClick={() => setCreating(true)}
-                title={t('Сохранить текущие настройки как свой пресет', 'Save current settings as a custom preset')}
+                title={t('Сохранить как свой пресет', 'Save as custom preset')}
                 aria-label={t('Сохранить свой пресет', 'Save custom preset')}
                 className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent outline-none hover:border-accent hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60"
               >
@@ -188,7 +191,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                   setExportedPath(null)
                   setIoOpen(true)
                 }}
-                title={t('Импорт / Экспорт пресетов (AutoEQ .txt / EQPlus .json)', 'Import / Export presets (AutoEQ .txt / EQPlus .json)')}
+                title={t('Импорт / Экспорт (AutoEQ .txt / .json)', 'Import / Export (AutoEQ .txt / .json)')}
                 aria-label={t('Импорт и экспорт пресетов', 'Import and export presets')}
                 className="btn-pixel flex h-9 w-9 items-center justify-center border border-accent/40 bg-raised text-accent outline-none hover:border-accent hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60"
               >
@@ -198,9 +201,10 @@ export function EqToolbar({ eq }: EqToolbarProps) {
                 <button
                   type="button"
                   onClick={() => eq.deleteCustomPreset(eq.presetId)}
-                  title={t('Удалить выбранный пресет', 'Delete selected preset')}
+                  title={t('Удалить пресет', 'Delete preset')}
+                  data-tip-danger="true"
                   aria-label={t('Удалить выбранный пресет', 'Delete selected preset')}
-                  className="btn-pixel flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot outline-none hover:border-hot focus-visible:ring-2 focus-visible:ring-hot/60"
+                  className="btn-pixel-red flex h-9 w-9 items-center justify-center border border-hot/40 bg-raised text-hot outline-none hover:border-hot focus-visible:ring-2 focus-visible:ring-hot/60"
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
                 </button>
@@ -212,7 +216,12 @@ export function EqToolbar({ eq }: EqToolbarProps) {
         <button
           type="button"
           onClick={() => void eq.toggleTestSound()}
-          title={t('Включить встроенный тест DSP-движка (бас + аккорд + хэт)', 'Play built-in DSP test loop (bass + chord + hi-hat)')}
+          title={
+            eq.testSoundPlaying
+              ? t('Остановить тест звука', 'Stop test loop')
+              : t('Тест DSP (бас + аккорд + хэт)', 'DSP test loop (bass + chord + hi-hat)')
+          }
+          aria-label={t('Включить встроенный тест DSP-движка', 'Play built-in DSP test loop')}
           className={cn(
             'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
             eq.testSoundPlaying
@@ -230,6 +239,8 @@ export function EqToolbar({ eq }: EqToolbarProps) {
         <button
           type="button"
           onClick={() => eq.applyPreset('flat')}
+          title={t('Сбросить полосы в 0 дБ', 'Reset bands to 0 dB')}
+          aria-label={t('Сбросить эквалайзер', 'Reset equalizer')}
           className="btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border border-accent/40 bg-raised px-3 font-pixel text-xs uppercase text-fg outline-none hover:border-accent/70 focus-visible:ring-2 focus-visible:ring-accent/60"
         >
           <RotateCcw className="size-4 shrink-0 text-accent" aria-hidden="true" />
@@ -239,6 +250,7 @@ export function EqToolbar({ eq }: EqToolbarProps) {
           type="button"
           role="switch"
           aria-checked={eq.enabled}
+          title={eq.enabled ? t('Выключить обработку EQ', 'Bypass EQ processing') : t('Включить обработку EQ', 'Enable EQ processing')}
           onClick={() => eq.setEnabled(!eq.enabled)}
           className={cn(
             'btn-pixel flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border px-3 font-pixel text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-accent/60',

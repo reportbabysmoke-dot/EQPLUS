@@ -116,9 +116,23 @@ export async function getInitialState(): Promise<InitialPayload | null> {
   return invoke<InitialPayload>('get_initial_state')
 }
 
-export async function pushEqSettings(settings: BackendEqSettings, presetId: string): Promise<void> {
+export type BackendEqUpdatedPayload = BackendEqSettings & {
+  presetId?: string
+  source?: string
+}
+
+export async function pushEqSettings(
+  settings: BackendEqSettings,
+  presetId: string,
+  source: 'main' | 'tray' = 'main',
+): Promise<void> {
   if (!isTauriRuntime()) return
-  await invoke('set_eq_settings', { settings, presetId })
+  await invoke('set_eq_settings', { settings, presetId, source })
+}
+
+export async function toggleEqEnabled(): Promise<BackendEqSettings | null> {
+  if (!isTauriRuntime()) return null
+  return invoke<BackendEqSettings>('toggle_eq_enabled')
 }
 
 export async function pushOutputDevice(deviceId: string): Promise<void> {

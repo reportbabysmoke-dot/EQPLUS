@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { Equalizer } from '../hooks/use-equalizer'
 import { cn } from '../lib/cn'
-import { useT } from '../lib/i18n'
+import { useLang, useT, type AppLang } from '../lib/i18n'
 import {
   deleteSoundboardPad,
   fetchSoundboardState,
@@ -84,12 +84,30 @@ const DEFAULT_STATE: SoundboardState = {
   ],
 }
 
+const BUILTIN_PAD_NAMES_EN: Record<string, { ru: string; en: string }> = {
+  'builtin:beep': { ru: 'Цензура (Бип)', en: 'Censor (Beep)' },
+  'builtin:ding': { ru: 'Звонок (Динь)', en: 'Bell (Ding)' },
+  'builtin:horn': { ru: 'Горн (Airhorn)', en: 'Airhorn' },
+  'builtin:boom': { ru: 'Эпик (Буум)', en: 'Vine Boom (Epic)' },
+}
+
+function getPadDisplayName(pad: SoundboardPad, lang: AppLang): string {
+  if (lang === 'en' && pad.builtin) {
+    const mapped = BUILTIN_PAD_NAMES_EN[pad.filePath]
+    if (mapped && pad.name === mapped.ru) {
+      return mapped.en
+    }
+  }
+  return pad.name
+}
+
 const RESERVED_HOTKEYS = new Set(['ctrl+shift+m', 'ctrl+shift+s', 'ctrl+shift+e'])
 
-function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '0.0с'
+function formatDuration(ms: number, lang: AppLang): string {
+  const unit = lang === 'en' ? 's' : 'с'
+  if (!Number.isFinite(ms) || ms <= 0) return `0.0${unit}`
   if (ms < 10_000) {
-    return `${(ms / 1000).toFixed(1)}с`
+    return `${(ms / 1000).toFixed(1)}${unit}`
   }
   const totalSec = Math.round(ms / 1000)
   const mins = Math.floor(totalSec / 60)
@@ -250,6 +268,7 @@ type SoundboardViewProps = {
 }
 
 export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
+  const [lang] = useLang()
   const t = useT()
   const [sb, setSb] = useState<SoundboardState>(DEFAULT_STATE)
   const [loaded, setLoaded] = useState(false)
@@ -531,7 +550,10 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
   const maxClipSec = micProActive ? PRO_MAX_SEC : FREE_MAX_SEC
   const atPadLimit = customPadsCount >= maxCustomPads
   const filteredPads = search.trim()
-    ? sb.pads.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? sb.pads.filter((p) => {
+        const q = search.trim().toLowerCase()
+        return p.name.toLowerCase().includes(q) || getPadDisplayName(p, lang).toLowerCase().includes(q)
+      })
     : sb.pads
 
   return (
@@ -545,7 +567,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
         actions={
           <div className="flex shrink-0 items-center gap-2.5">
             <span className="whitespace-nowrap border border-line bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-muted">
-              {customPadsCount}/{maxCustomPads} · {maxClipSec}с
+              {customPadsCount}/{maxCustomPads} · {maxClipSec}{t('с', 's')}
             </span>
             {MIC_PRO_PAYWALL_ENABLED && (
               <MicProBadge active={micProActive} onClick={() => setProModalOpen(true)} />
@@ -820,20 +842,20 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
                         ) : (
                           <div
                             className="truncate text-sm font-medium text-fg"
-                            title={pad.name}
+                            title={getPadDisplayName(pad, lang)}
                             onDoubleClick={(e) => {
                               e.stopPropagation()
                               startRename(pad)
                             }}
                           >
-                            {pad.name}
+                            {getPadDisplayName(pad, lang)}
                           </div>
                         )}
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
                           <span className="font-mono tabular-nums">
                             {!micProActive && pad.durationMs > FREE_MAX_SEC * 1000
-                              ? `${FREE_MAX_SEC}.0с / ${formatDuration(pad.durationMs)}`
-                              : formatDuration(pad.durationMs)}
+                              ? `${FREE_MAX_SEC}.0${t('с', 's')} / ${formatDuration(pad.durationMs, lang)}`
+                              : formatDuration(pad.durationMs, lang)}
                           </span>
                           {!micProActive && pad.durationMs > FREE_MAX_SEC * 1000 && (
                             <button
@@ -845,7 +867,7 @@ export function SoundboardView({ eq, onOpenMic }: SoundboardViewProps) {
                               title={t('Без MicPro обрезается до 10 сек. С MicPro — до 60 сек.', 'Trimmed to 10s without MicPro. Unlock 60s with MicPro.')}
                               className="micpro-crystal-badge border border-slate-300/45 bg-slate-200/10 px-1.5 py-0.5 font-pixel text-[8px] uppercase tracking-wider text-slate-200 hover:border-white/70 hover:bg-slate-200/20"
                             >
-                              MicPro 60с
+                              MicPro 60{t('с', 's')}
                             </button>
                           )}
                           {pad.builtin && (

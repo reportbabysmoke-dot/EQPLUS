@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Star } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { useT } from '../../lib/i18n'
 
 export type SelectOption = {
   value: string
@@ -19,6 +20,7 @@ type SelectFieldProps = {
 }
 
 export function SelectField({ label, value, options, onChange, icon, className }: SelectFieldProps) {
+  const t = useT()
   const id = useId()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -116,7 +118,7 @@ export function SelectField({ label, value, options, onChange, icon, className }
                 </span>
                 {o.featured && (
                   <span className="shrink-0 rounded border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-accent-soft">
-                    База
+                    {t('База', 'Base')}
                   </span>
                 )}
               </button>

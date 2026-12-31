@@ -3,6 +3,7 @@ import { AudioWaveform, Download } from 'lucide-react'
 import { getVersion } from '@tauri-apps/api/app'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useT } from '../../lib/i18n'
 import { openSettingsWindow, type UpdateInfo } from '../../services/tauri'
 
 function isTauri() {
@@ -10,6 +11,7 @@ function isTauri() {
 }
 
 export function TitleBar() {
+  const t = useT()
   const [version, setVersion] = useState('0.1.0')
   const [pendingUpdate, setPendingUpdate] = useState<UpdateInfo | null>(null)
 
@@ -54,18 +56,18 @@ export function TitleBar() {
           <button
             type="button"
             onClick={() => void openSettingsWindow()}
-            title="Доступно обновление — откройте «О программе» для установки"
+            title={t('Доступно обновление — откройте «О программе» для установки', 'Update available — open About to install')}
             className="ml-2 inline-flex items-center gap-1 rounded border border-accent/60 bg-accent/15 px-2 py-0.5 font-pixel text-[10px] uppercase text-accent-soft transition-colors hover:bg-accent hover:text-base"
           >
             <Download className="size-3" aria-hidden="true" />
-            Обновление v{pendingUpdate.version}
+            {t('Обновление', 'Update')} v{pendingUpdate.version}
           </button>
         )}
       </div>
       <div className="flex h-full">
         <button
           type="button"
-          aria-label="Свернуть"
+          aria-label={t('Свернуть', 'Minimize')}
           onClick={handleMinimize}
           className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
@@ -75,7 +77,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          aria-label="Развернуть"
+          aria-label={t('Развернуть', 'Maximize')}
           onClick={handleToggleMaximize}
           className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-fg"
         >
@@ -85,7 +87,7 @@ export function TitleBar() {
         </button>
         <button
           type="button"
-          aria-label="Закрыть"
+          aria-label={t('Закрыть', 'Close')}
           onClick={handleClose}
           className="flex h-full w-12 items-center justify-center text-muted transition-colors hover:bg-hot hover:text-fg"
         >

@@ -6,11 +6,13 @@ import {
   QUICK_BAND_GROUPS,
   clamp,
   deriveQuickFromBands,
+  getPresetName,
   settingsFromPreset,
   type EqSettings,
   type Preset,
   type QuickKey,
 } from '../lib/eq'
+import { useLang } from '../lib/i18n'
 import { INPUT_DEVICES, OUTPUT_DEVICES, type OutputDevice } from '../lib/devices'
 import {
   deleteUserPresetFile,
@@ -156,6 +158,7 @@ export function useEqualizer() {
   const devicePresetsRef = useRef<Record<string, string>>({})
 
   const hydratedRef = useRef(false)
+  const lastSyncedEqKeyRef = useRef('')
 
   // Загружаем сохранённое состояние и реальные аудиоустройства Windows из Rust-бэкенда.
   useEffect(() => {
@@ -283,21 +286,31 @@ export function useEqualizer() {
     if (preferences.perDevice && deviceId) {
       devicePresetsRef.current[deviceId] = presetId
     }
-    void pushEqSettings(
-      {
-        enabled,
-        bands: settings.bands,
-        bass: settings.bass,
-        clarity: settings.clarity,
-        treble: settings.treble,
-        outputGainDb: outputGain,
-        limiterEnabled: preferences.limiter,
-        earProtection: Boolean(preferences.earProtection),
-        mono,
-        balance,
-      },
+    const payload: BackendEqSettings = {
+      enabled,
+      bands: settings.bands,
+      bass: settings.bass,
+      clarity: settings.clarity,
+      treble: settings.treble,
+      outputGainDb: outputGain,
+      limiterEnabled: preferences.limiter,
+      earProtection: Boolean(preferences.earProtection),
+      mono,
+      balance,
+    }
+    const syncKey = JSON.stringify([
+      payload.enabled,
+      payload.bands.map((b) => Number(b.toFixed(2))),
+      Number(payload.outputGainDb.toFixed(2)),
+      payload.limiterEnabled,
+      payload.earProtection,
+      payload.mono,
+      Number(payload.balance.toFixed(1)),
       presetId,
-    )
+    ])
+    if (syncKey === lastSyncedEqKeyRef.current) return
+    lastSyncedEqKeyRef.current = syncKey
+    void pushEqSettings(payload, presetId, 'main')
   }, [enabled, settings, outputGain, mono, balance, preferences.limiter, preferences.earProtection, preferences.perDevice, deviceId, presetId])
 
   const setBand = useCallback((index: number, value: number) => {
@@ -505,10 +518,43 @@ export function useEqualizer() {
       unlistenDevice = fn
     })
 
-    void listen<BackendEqSettings>('eq-settings-updated', (event) => {
+    void listen<BackendEqSettings & { presetId?: string; source?: string }>('eq-settings-updated', (event) => {
       const next = event.payload
-      if (!next) return
+      if (!next || next.source === 'main') return
+      const nextBands = Array.isArray(next.bands) && next.bands.length === 10 ? next.bands : null
+      const nextPreset = typeof next.presetId === 'string' && next.presetId ? next.presetId : undefined
+      if (nextBands) {
+        lastSyncedEqKeyRef.current = JSON.stringify([
+          next.enabled,
+          nextBands.map((b) => Number(b.toFixed(2))),
+          Number((typeof next.outputGainDb === 'number' ? next.outputGainDb : 0).toFixed(2)),
+          Boolean(next.limiterEnabled),
+          Boolean(next.earProtection),
+          Boolean(next.mono),
+          Number((typeof next.balance === 'number' ? next.balance : 0).toFixed(1)),
+          nextPreset ?? presetId,
+        ])
+      }
       setEnabledState((prev) => (prev === next.enabled ? prev : next.enabled))
+      if (nextBands) {
+        setSettings((prev) => {
+          const same = prev.bands.every((b, i) => Math.abs(b - nextBands[i]) < 1e-4)
+          if (same) return prev
+          return { bands: [...nextBands], ...deriveQuickFromBands(nextBands) }
+        })
+      }
+      if (typeof next.outputGainDb === 'number' && Number.isFinite(next.outputGainDb)) {
+        setOutputGainState((prev) => (Math.abs(prev - next.outputGainDb) < 1e-4 ? prev : next.outputGainDb))
+      }
+      if (typeof next.mono === 'boolean') {
+        setMono((prev) => (prev === next.mono ? prev : Boolean(next.mono)))
+      }
+      if (typeof next.balance === 'number' && Number.isFinite(next.balance)) {
+        setBalance((prev) => (Math.abs(prev - next.balance) < 1e-4 ? prev : next.balance))
+      }
+      if (nextPreset) {
+        setPresetId((prev) => (prev === nextPreset ? prev : nextPreset))
+      }
     }).then((fn) => {
       unlistenEq = fn
     })
@@ -629,7 +675,9 @@ export function useEqualizer() {
     () => devices.find((d) => d.id === deviceId) ?? devices[0] ?? FALLBACK_OUTPUT_DEVICES[0],
     [devices, deviceId],
   )
-  const presetName = allPresets.find((p) => p.id === presetId)?.name ?? 'Свой'
+  const [lang] = useLang()
+  const activePresetObj = allPresets.find((p) => p.id === presetId)
+  const presetName = activePresetObj ? getPresetName(activePresetObj, lang) : lang === 'en' ? 'Custom' : 'Свой'
 
   const averageBoost = useMemo(() => {
     const bandAvg = settings.bands.reduce((a, b) => a + b, 0) / settings.bands.length

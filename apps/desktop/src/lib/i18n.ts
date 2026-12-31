@@ -5,12 +5,22 @@ export type AppLang = 'ru' | 'en'
 const LANG_KEY = 'eqplus.lang.v1'
 export const LANG_EVENT = 'eqplus-lang-changed'
 
+function detectDefaultLang(): AppLang {
+  try {
+    const nav = (window.navigator?.language || '').toLowerCase()
+    return nav.startsWith('ru') ? 'ru' : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
 export function loadLang(): AppLang {
   try {
     const raw = window.localStorage.getItem(LANG_KEY)
-    return raw === 'en' ? 'en' : 'ru'
+    if (raw === 'ru' || raw === 'en') return raw
+    return detectDefaultLang()
   } catch {
-    return 'ru'
+    return detectDefaultLang()
   }
 }
 
@@ -35,7 +45,7 @@ export function useLang(): [AppLang, (lang: AppLang) => void] {
     }
     const onStorage = (e: StorageEvent) => {
       if (e.key === LANG_KEY) {
-        setLangState(e.newValue === 'en' ? 'en' : 'ru')
+        setLangState(e.newValue === 'ru' || e.newValue === 'en' ? e.newValue : detectDefaultLang())
       }
     }
     window.addEventListener(LANG_EVENT, onCustom)

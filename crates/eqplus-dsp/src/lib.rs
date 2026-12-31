@@ -422,7 +422,11 @@ impl MultiChannelEqDsp {
         self.ear_protection = s.ear_protection;
         self.mono = s.mono;
         self.balance = s.balance;
-        self.output_gain_linear = 10.0_f32.powf(s.output_gain_db / 20.0);
+        self.output_gain_linear = if s.output_gain_db.is_finite() {
+            10.0_f32.powf(s.output_gain_db / 20.0)
+        } else {
+            1.0
+        };
 
         for (i, &freq) in BAND_FREQS.iter().enumerate() {
             self.coeffs[i] = BiquadCoeffs::peaking(self.sample_rate, freq, s.bands[i], 1.41);
@@ -431,10 +435,13 @@ impl MultiChannelEqDsp {
 
     /// Обрабатывает чередующийся `f32`-буфер на месте (`frames * stride` сэмплов).
     pub fn process_interleaved(&mut self, samples: &mut [f32], frames: usize, stride: usize) {
-        if (!self.enabled && !self.ear_protection && !self.mono && self.balance.abs() < 0.5)
-            || stride == 0
-            || frames == 0
-        {
+        let bypass_settled = !self.enabled
+            && !self.ear_protection
+            && !self.mono
+            && self.balance.abs() < 0.5
+            && (self.smooth_gain - 1.0).abs() < 1e-4
+            && self.smooth_balance.abs() < 0.5;
+        if bypass_settled || stride == 0 || frames == 0 {
             return;
         }
         let ch_count = stride.min(self.channels).min(8);

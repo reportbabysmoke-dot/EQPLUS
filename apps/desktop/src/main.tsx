@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { App } from './App'
+import { GlobalTooltip } from './components/ui/global-tooltip'
 import { initAppearance } from './lib/appearance'
 import './index.css'
 
@@ -80,5 +81,6 @@ window.addEventListener('keydown', (e) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <GlobalTooltip />
   </StrictMode>,
 )

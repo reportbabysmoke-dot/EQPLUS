@@ -43,7 +43,7 @@ export function BandSliders({ bands, enabled, onChange, className }: BandSliders
       <div className="grid flex-1 grid-cols-10">
         {BAND_FREQS.map((freq, i) => {
           const value = bands[i]
-          const label = `${formatFreq(freq)} Гц`
+          const label = `${formatFreq(freq)} ${t('Гц', 'Hz')}`
           return (
             <div key={freq} className="flex min-h-0 flex-col items-center">
               <span

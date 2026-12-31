@@ -800,7 +800,7 @@ private:
                 CloseHandle(hFile);
 
                 if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_MIC_MAGIC) {
-                    if (force || cfg.version != m_lastVersion) {
+                    if (force || cfg.version != m_lastVersion || std::memcmp(&cfg, &m_sharedMicCfg, sizeof(cfg)) != 0) {
                         m_lastVersion = cfg.version;
                         const uint32_t s = m_micCfgSeq.load(std::memory_order_relaxed);
                         m_micCfgSeq.store(s + 1, std::memory_order_release);
@@ -831,7 +831,7 @@ private:
         CloseHandle(hFile);
 
         if (ok && bytesRead == sizeof(cfg) && cfg.magic == LIVE_DSP_MAGIC) {
-            if (force || cfg.version != m_lastVersion) {
+            if (force || cfg.version != m_lastVersion || std::memcmp(&cfg, &m_sharedCfg, sizeof(cfg)) != 0) {
                 m_lastVersion = cfg.version;
                 const uint32_t s = m_cfgSeq.load(std::memory_order_relaxed);
                 m_cfgSeq.store(s + 1, std::memory_order_release);

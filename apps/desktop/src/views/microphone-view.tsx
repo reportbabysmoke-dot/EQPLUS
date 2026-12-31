@@ -1221,10 +1221,10 @@ export function MicrophoneView({ eq }: { eq: Equalizer }) {
                         )}
                       </p>
                       <p className="mt-1.5 text-fg/80">
-                        <span className="font-semibold text-white">80 Гц</span> —{' '}
+                        <span className="font-semibold text-white">{t('80 Гц', '80 Hz')}</span> —{' '}
                         {t('мягко, сохраняет глубину голоса.', 'gentle, keeps voice warmth.')}
                         <br />
-                        <span className="font-semibold text-white">120 Гц</span> —{' '}
+                        <span className="font-semibold text-white">{t('120 Гц', '120 Hz')}</span> —{' '}
                         {t('жёстче, максимум чистоты для игр и Discord.', 'tighter, cleanest for games & Discord.')}
                       </p>
                     </div>

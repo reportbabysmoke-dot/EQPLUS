@@ -1,5 +1,6 @@
 // Управление «Режимом стримера»: приватность, авто-мут уведомлений, авто-детект OBS и Panic Mute микрофона
 import { useCallback, useEffect, useState } from 'react'
+import { loadLang } from './i18n'
 
 export type StreamerSettings = {
   /** Ручное включение Режима стримера */
@@ -135,28 +136,30 @@ export function maskUserPath(path: string, shouldMask: boolean): string {
 /** Заменяет реальное название приложения в микшере на нейтральное для стрима */
 export function maskAppName(name: string, iconHint: string, shouldMask: boolean): string {
   if (!shouldMask) return name
+  const en = loadLang() === 'en'
   const lower = name.toLowerCase()
-  if (iconHint === 'system' || lower.includes('системн') || lower.includes('system')) return 'Системные звуки'
-  if (iconHint === 'browser' || /firefox|chrome|edge|opera|yandex|brave|vivaldi/.test(lower)) return 'Браузер'
-  if (iconHint === 'chat' || /telegram|ayugram|kotatogram|discord|whatsapp|viber|skype|teams|slack/.test(lower)) return 'Мессенджер'
-  if (iconHint === 'music' || /spotify|aimp|foobar|vlc|yandexmusic/.test(lower)) return 'Музыка'
-  return 'Приложение'
+  if (iconHint === 'system' || lower.includes('системн') || lower.includes('system')) return en ? 'System Sounds' : 'Системные звуки'
+  if (iconHint === 'browser' || /firefox|chrome|edge|opera|yandex|brave|vivaldi/.test(lower)) return en ? 'Browser' : 'Браузер'
+  if (iconHint === 'chat' || /telegram|ayugram|kotatogram|discord|whatsapp|viber|skype|teams|slack/.test(lower)) return en ? 'Messenger' : 'Мессенджер'
+  if (iconHint === 'music' || /spotify|aimp|foobar|vlc|yandexmusic/.test(lower)) return en ? 'Music' : 'Музыка'
+  return en ? 'Application' : 'Приложение'
 }
 
 /** Заменяет модель аудиоустройства на нейтральное название для стрима */
 export function maskDeviceName(name: string, kind: string | undefined, shouldMask: boolean): string {
   if (!shouldMask) return name
+  const en = loadLang() === 'en'
   switch (kind) {
     case 'headphones':
-      return 'Наушники'
+      return en ? 'Headphones' : 'Наушники'
     case 'display':
-      return 'Монитор (аудио)'
+      return en ? 'Monitor (audio)' : 'Монитор (аудио)'
     case 'bluetooth':
-      return 'Bluetooth-устройство'
+      return en ? 'Bluetooth Device' : 'Bluetooth-устройство'
     case 'mic':
-      return 'Микрофон'
+      return en ? 'Microphone' : 'Микрофон'
     default:
-      return 'Динамики'
+      return en ? 'Speakers' : 'Динамики'
   }
 }
 
